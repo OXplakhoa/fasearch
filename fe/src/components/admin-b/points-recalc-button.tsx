@@ -1,5 +1,6 @@
 "use client";
 
+import { useIsDemo } from "./use-admin-role";
 import { InfoHint } from "./info-hint";
 import { useCallback, useEffect, useState } from "react";
 import { formatMoney, formatNumber } from "@/lib/admin-format";
@@ -22,18 +23,25 @@ const BLOCKED_TEXT: Record<string, string> = {
  */
 export function PointsRecalcButton({ orderId, onDone }: { orderId: string | number; onDone?: () => void }) {
   const toast = useToast();
+  const isDemo = useIsDemo();
   const [preview, setPreview] = useState<EarnRecalc | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const load = useCallback((signal?: AbortSignal) => {
+    if (isDemo) return;
     previewEarnRecalc(orderId, signal).then(setPreview).catch(() => { if (!signal?.aborted) setPreview(null); });
-  }, [orderId]);
-  useEffect(() => { const ctrl = new AbortController(); load(ctrl.signal); return () => ctrl.abort(); }, [load]);
+  }, [isDemo, orderId]);
+  useEffect(() => {
+    if (isDemo) return;
+    const ctrl = new AbortController();
+    load(ctrl.signal);
+    return () => ctrl.abort();
+  }, [isDemo, load]);
 
   async function confirm() {
-    if (busy) return;
+    if (isDemo || busy) return;
     setBusy(true); setError("");
     try {
       const result = await applyEarnRecalc(orderId);
@@ -45,6 +53,7 @@ export function PointsRecalcButton({ orderId, onDone }: { orderId: string | numb
     } finally { setBusy(false); }
   }
 
+  if (isDemo) return null;
   const blocked = preview && !preview.eligible && preview.reason ? BLOCKED_TEXT[preview.reason] : undefined;
   if (blocked) return <span className="meta pts-recalc-blocked">Không tính lại điểm được <InfoHint align="end">{blocked}</InfoHint></span>;
   if (!preview?.eligible) return null;

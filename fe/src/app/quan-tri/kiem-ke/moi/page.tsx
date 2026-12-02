@@ -36,7 +36,7 @@ export default function NewStocktakePage() {
     if (existing) {
       const q = /^\d+$/.test(existing.actualCount) ? Number(existing.actualCount) : 0; const next = q + 1;
       if (next > MAX_COUNT) return { ok: false, message: `${skuLabel(stock)}: tối đa ${MAX_COUNT.toLocaleString("vi-VN")}.` };
-      const out = cur.map((l) => l.key === existing.key ? { ...l, actualCount: String(next) } : l); linesRef.current = out; setLines(out); setPicked((m) => ({ ...m, [existing.key]: stock })); flashLine(existing.key);
+      const out = cur.map((l) => l.key === existing.key ? { ...l, actualCount: String(next) } : l); linesRef.current = out; setLines(out); setPicked((m) => ({ ...m, [existing.key]: m[existing.key] ?? stock })); flashLine(existing.key);
       return { ok: true, message: `${skuLabel(stock)}: đếm ${next}.` };
     }
     const blank = cur.find((l) => l.skuId === ""); let key: number;
@@ -74,7 +74,11 @@ export default function NewStocktakePage() {
       if (target) focus(target);
       return;
     }
-    const records = lines.map((l) => ({ skuId: Number(l.skuId), actualCount: Number(l.actualCount) }));
+    const records = lines.map((l) => ({
+      skuId: Number(l.skuId),
+      actualCount: Number(l.actualCount),
+      balanceVersion: picked[l.key]?.balanceVersion ?? undefined,
+    }));
     busyRef.current = true; setBusy(true); setError(""); setUncertain(false);
     try { const saved = await createStocktake({ note, records }); toast.success("Đã ghi nhận phiếu kiểm kê."); router.push(`/quan-tri/kiem-ke/${saved.stocktakeId}`); return; }
     catch (failure) {
@@ -87,7 +91,7 @@ export default function NewStocktakePage() {
   const totalDiff = lines.reduce((n, l) => { const s = picked[l.key]; const a = /^\d+$/.test(l.actualCount) ? Number(l.actualCount) : null; return s && s.physicalStock !== null && a !== null ? n + Math.abs(a - s.physicalStock) : n; }, 0);
   return <AdminShellB active="stocktakes" title="Tạo phiếu kiểm kê">
     <Link className="back-link" href="/quan-tri/kiem-ke">← Kiểm kê</Link>
-    <PageHeader title="Tạo phiếu kiểm kê" hint="Ghi nhận số đếm thực tế; phiếu không trừ hoặc cộng tồn kho. Kiểm kê chọn được cả SKU tồn 0, mỗi SKU chỉ nhập một lần. Hệ thống chốt số lệch khi lưu." />
+    <PageHeader title="Tạo phiếu kiểm kê" />
     {role && !canWrite ? <div className="order-empty"><strong>Chỉ Quản trị viên hoặc Quản lý được tạo phiếu kiểm kê</strong><p>Tài khoản hiện tại không có quyền ghi nhận.</p><Link className="secondary" href="/quan-tri/kiem-ke">Về danh sách</Link></div> : !role ? <p className="meta" role="status">Đang kiểm tra quyền…</p> : (
       <form className="catalog-form stocktake-form rc-form" onSubmit={submit} aria-busy={busy}>
         <div className="form-layout">

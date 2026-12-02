@@ -43,6 +43,8 @@ type Props = {
 export function AdminProductsClient({ initialKeyword, initialCategoryId, initialStatus, initialPage }: Props) {
   const can = useAdminCan();
   const [categories, setCategories] = useState<Category[]>([]);
+  const [categoryError, setCategoryError] = useState(false);
+  const [categoryRetry, setCategoryRetry] = useState(0);
   const [categoryId, setCategoryId] = useState(initialCategoryId);
   const [status, setStatus] = useState(initialStatus);
   const live = useLiveSearch<ProductPage>({
@@ -67,9 +69,9 @@ export function AdminProductsClient({ initialKeyword, initialCategoryId, initial
 
   useEffect(() => {
     const controller = new AbortController();
-    getCategories(controller.signal).then(setCategories).catch(() => setCategories([]));
+    getCategories(controller.signal).then((items) => { setCategories(items); setCategoryError(false); }).catch(() => { if (!controller.signal.aborted) setCategoryError(true); });
     return () => controller.abort();
-  }, []);
+  }, [categoryRetry]);
 
   // The address bar also wins if a cached Back payload carries older filter props.
   useEffect(() => {
@@ -114,7 +116,8 @@ export function AdminProductsClient({ initialKeyword, initialCategoryId, initial
   const manage = can("PRODUCT_EDIT"); const canImport = can("PRODUCT_IMPORT");
   const filtered = categoryId !== "" || status !== "" || live.term !== "";
   return <AdminShellB active="products" title="Sản phẩm" eyebrow="Vận hành · sản phẩm">
-    <PageHeader title="Sản phẩm" hint={manage ? undefined : "Tài khoản hiện tại chỉ đọc."} actions={<><CsvExportButton dataset="products" query={productCsvQuery({ keyword: live.term, categoryId, status })} />{canImport ? <Link className="secondary" href="/quan-tri/san-pham/nhap-csv">Import CSV</Link> : null}{manage ? <Link className="primary" href="/quan-tri/san-pham/new">Tạo sản phẩm</Link> : null}</>} />
+    <PageHeader title="Sản phẩm" hint={manage ? undefined : "Tài khoản hiện tại chỉ đọc."} actions={<><Link className="secondary" href="/quan-tri/san-pham/nhap">Bản nháp</Link><CsvExportButton dataset="products" query={productCsvQuery({ keyword: live.term, categoryId, status })} />{canImport ? <Link className="secondary" href="/quan-tri/san-pham/nhap-csv">Import CSV</Link> : null}{manage ? <Link className="primary" href="/quan-tri/san-pham/new">Tạo sản phẩm</Link> : null}</>} />
+    {categoryError ? <p className="catalog-error" role="alert">Không tải được danh mục. <button type="button" className="secondary btn-sm" onClick={() => setCategoryRetry((n) => n + 1)}>Thử lại</button></p> : null}
     <form className="orders-filters pl-filters" onSubmit={(e) => { e.preventDefault(); live.searchNow(); }}>
       <LiveSearchField
         id="p-keyword"

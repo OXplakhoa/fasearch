@@ -1,0 +1,84 @@
+.admB .pos-grid,
+.admB .pos-column {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  align-content: start;
+}
+
+.admB .pos-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+}
+
+.admB .pos-column .form-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.admB .pos-row,
+.admB .pos-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.admB .pos-item {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+.admB .pos-grow { flex: 1 1 130px; min-width: 0; }
+.admB .pos-qty { width: 72px; }
+.admB .pos-item .meta { margin: 3px 0 0; }
+.admB .pos-price { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 0; }
+.admB .pos-price del { color: var(--muted); }
+
+.admB .pos-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.admB .pos-payment { align-items: end; }
+.admB .pos-change { margin: 8px 0 0; }
+.admB #pos-cart { scroll-margin-top: 68px; }
+.admB .pos-screen .pos-cart-jump { display: none; }
+.admB .pos-totals { margin: 14px 0; font-variant-numeric: tabular-nums; }
+.admB .pos-totals div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
+.admB .pos-totals dd { margin: 0; text-align: end; }
+.admB .pos-totals .pos-due { border-top: 1px solid var(--line); margin-top: 5px; padding-top: 9px; font-weight: 700; }
+
+@media (max-width: 900px) {
+  .admB .pos-grid { grid-template-columns: minmax(0, 1fr); }
+  .admB .pos-screen .pos-cart-jump { display: inline-flex; }
+}
+
+@media (max-width: 600px) {
+  .admB .pos-screen :is(input, textarea) { font-size: 16px; }
+}
+
+@media print {
+  body:has(.pos-receipt) > :not(.admB),
+  .admB:has(.pos-receipt) :is(.sidebar, .appbar, .skip, .logout-error, .toast-stack, .pos-screen > :not(.pos-grid), .pos-column > :not(.pos-receipt)),
+  .admB .pos-receipt button {
+    display: none !important;
+  }
+
+  body:has(.pos-receipt) > .admB {
+    display: block !important;
+    background: white;
+  }
+
+  .admB:has(.pos-receipt) :is(.shell, .workspace, .pos-grid, .pos-column) {
+    display: block;
+    min-height: 0;
+  }
+
+  .admB:has(.pos-receipt) main#main { padding: 0; }
+  .admB .pos-receipt { background: white; color: black; border: 0; }
+  .admB .pos-receipt .meta { color: black; }
+}

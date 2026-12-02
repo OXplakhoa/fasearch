@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Đơn hàng | FaSearch Admin" };
 export default async function AdminOrdersPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ status?: string; keyword?: string; orderCode?: string; customerPhone?: string; page?: string; from?: string; to?: string }>;
+  searchParams?: Promise<{ status?: string; keyword?: string; orderCode?: string; customerPhone?: string; page?: string; from?: string; to?: string; sort?: string }>;
 }) {
   const params = (await searchParams) ?? {};
   const one = (value: string | undefined) => typeof value === "string" ? value : "";
@@ -20,6 +20,7 @@ export default async function AdminOrdersPage({
       initialStatus={one(params.status)}
       initialFrom={day(params.from)}
       initialTo={day(params.to)}
+      initialSort={params.sort === "asc" ? "asc" : "desc"}
       initialPage={Number.isFinite(page) && page > 0 ? Math.trunc(page) : 0}
     />
   );

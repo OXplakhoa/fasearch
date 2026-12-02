@@ -1,4 +1,4 @@
-export type Customer = { id: number; firstName: string | null; lastName: string; gender: string | null; phoneNumber: string; dob: string | null; address: string | null; accumulatePoint: number; tierId: number | null; tierName: string | null };
+export type Customer = { id: number; firstName: string | null; lastName: string; gender: string | null; phoneNumber: string; dob: string | null; address: string | null; accumulatePoint?: number; tierId: number | null; tierName: string | null };
 export type Page<T> = { content: T[]; pageNumber: number; pageSize: number; totalElements: number; totalPages: number; last: boolean };
 export class CustomerAdminError extends Error { status: number; code: string | number; constructor(message: string, status: number, code: string | number = "CUSTOMER_ADMIN_ERROR") { super(message); this.name = "CustomerAdminError"; this.status = status; this.code = code; } }
 type Envelope<T> = { success?: boolean; message?: string; code?: string | number; result?: T };

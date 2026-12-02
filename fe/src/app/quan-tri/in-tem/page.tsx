@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { AdminShellB } from "@/components/admin-b/admin-shell";
 import { PageHeader } from "@/components/admin-b/page-header";
 import { Icon } from "@/components/admin-b/icons";
@@ -25,6 +25,7 @@ export default function LabelPrintPage() {
   const toast = useToast();
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [size, setSize] = useState<LabelSizeKey>("r35");
   const [startCell, setStartCell] = useState("1");
   const [from, setFrom] = useState("");
@@ -71,16 +72,28 @@ export default function LabelPrintPage() {
     return () => { alive = false; abort.current?.abort(); abort.current = null; document.getElementById("s2-print-root")?.remove(); };
   }, [load]);
 
-  function chooseSize(k: LabelSizeKey) { setSize(k); try { window.localStorage.setItem(SIZE_KEY, k); } catch {} }
-  function setQty(skuId: number, qty: string) { setRows((rs) => rs.map((r) => (r.skuId === skuId ? { ...r, qty: qty.replace(/\D/g, "").slice(0, 3) } : r))); }
-  function remove(skuId: number) { setRows((rs) => rs.filter((r) => r.skuId !== skuId)); }
+  function chooseSize(k: LabelSizeKey) { if (refreshing) return; setSize(k); try { window.localStorage.setItem(SIZE_KEY, k); } catch {} }
+  function setQty(skuId: number, qty: string) { if (refreshing) return; setRows((rs) => rs.map((r) => (r.skuId === skuId ? { ...r, qty: qty.replace(/\D/g, "").slice(0, 3) } : r))); }
+  function remove(skuId: number) { if (refreshing) return; setRows((rs) => rs.filter((r) => r.skuId !== skuId)); }
   function addSku(skuId: string) {
+    if (refreshing) return;
     const id = Number(skuId);
     if (!Number.isSafeInteger(id) || id < 1) return;
     setPickKey((k) => k + 1);
     if (rows.some((r) => r.skuId === id)) { setRows((rs) => rs.map((r) => (r.skuId === id ? { ...r, qty: String(Math.min(999, (qtyOf(r) || 0) + 1)) } : r))); toast.success("SKU đã có trong danh sách, tăng số tem thêm 1."); return; }
     setRows((rs) => [...rs, { skuId: id, qty: "1" }]);
     void load([id]);
+  }
+
+  async function printFresh() {
+    if (refreshing) return;
+    setRefreshing(true);
+    const results = await Promise.all(rows.map(async (row) => {
+      try { return { ...row, item: await loadLabelItem(row.skuId), error: undefined }; }
+      catch (error) { return { ...row, item: undefined, error: error instanceof Error ? error.message : "Không đọc được SKU." }; }
+    }));
+    flushSync(() => { setRows(results); setRefreshing(false); });
+    if (results.every((row) => row.item && qtyOf(row) > 0)) window.print();
   }
 
   const cfg = LABEL_SIZES[size];
@@ -99,13 +112,13 @@ export default function LabelPrintPage() {
 
   const tooMany = total > MAX_LABELS;
   const anyLoading = rows.some((r) => !r.item && !r.error);
-  const canPrint = ready.length > 0 && !tooMany && !anyLoading;
+  const canPrint = ready.length > 0 && !tooMany && !anyLoading && rows.every((r) => !!r.item && qtyOf(r) > 0);
   const narrow = (r: Row) => { const b = r.item ? encodeBarcode(r.item.barcode) : null; return b ? moduleWidthMm(b, cfg) < MIN_MODULE_MM : false; };
   const narrowCount = ready.filter(narrow).length;
 
   return <AdminShellB active="products" title="In tem Barcode">
     <Link className="back-link" href="/quan-tri/san-pham">← Sản phẩm</Link>
-    <PageHeader title="In tem Barcode" hint="Chọn SKU và số tem, chọn khổ tem rồi in. Barcode dùng chuẩn EAN-13 khi mã là 13 chữ số hợp lệ, còn lại dùng Code128. Máy in cần để tỉ lệ 100%, tắt Fit to page." actions={<button className="primary" type="button" disabled={!canPrint} onClick={() => window.print()}>In {total > 0 ? `${total} tem` : "tem"}</button>} />
+    <PageHeader title="In tem Barcode" hint="Chọn SKU và số tem, chọn khổ tem rồi in. Barcode dùng chuẩn EAN-13 khi mã là 13 chữ số hợp lệ, còn lại dùng Code128. Máy in cần để tỉ lệ 100%, tắt Fit to page." actions={<button className="primary" type="button" disabled={!canPrint || refreshing} onClick={() => void printFresh()}>In {total > 0 ? `${total} tem` : "tem"}</button>} />
     <div className="s2-layout">
       <div className="s2-main">
         <section className="form-card">
@@ -122,11 +135,12 @@ export default function LabelPrintPage() {
                   <td className="cell-title">{r.item ? <><span className="st-name">{r.item.productName}</span><small className="meta">SKU {r.skuId}{[r.item.color, r.item.size].filter(Boolean).length ? ` · ${[r.item.color, r.item.size].filter(Boolean).join(" / ")}` : ""}</small></> : <span>SKU {r.skuId}{r.error ? ` · ${r.error}` : " · đang tải…"}</span>}</td>
                   <td className="s2-code-cell">{r.item ? <>{r.item.barcode}{narrow(r) ? <span className="s2-warn" title="Mã dài so với khổ tem, có thể khó quét. Chọn tem lớn hơn."><Icon name="circle-alert" size={14} />Mã dài</span> : null}</> : null}</td>
                   <td className="num">{r.item ? formatLabelPrice(r.item.price) : null}</td>
-                  <td className="num"><input className="catalog-input s2-qty" inputMode="numeric" aria-label={`Số tem SKU ${r.skuId}`} value={r.qty} onChange={(e) => setQty(r.skuId, e.target.value)} onBlur={() => { if (!qtyOf(r)) setQty(r.skuId, "1"); }} /></td>
-                  <td className="num"><button className="icon-btn" type="button" aria-label={`Xóa SKU ${r.skuId} khỏi danh sách`} title="Xóa" onClick={() => remove(r.skuId)}><Icon name="trash-2" size={16} /></button></td>
+                  <td className="num"><input className="catalog-input s2-qty" inputMode="numeric" disabled={refreshing} aria-label={`Số tem SKU ${r.skuId}`} value={r.qty} onChange={(e) => setQty(r.skuId, e.target.value)} onBlur={() => { if (!qtyOf(r)) setQty(r.skuId, "1"); }} /></td>
+                  <td className="num"><button className="icon-btn" type="button" aria-label={`Xóa SKU ${r.skuId} khỏi danh sách`} title="Xóa" disabled={refreshing} onClick={() => remove(r.skuId)}><Icon name="trash-2" size={16} /></button></td>
                 </tr>)}</tbody>
               </table>
             </div>)}
+          {rows.some((r) => r.error) ? <p className="catalog-error" role="alert">Kiểm tra SKU lỗi trước khi in. <button type="button" className="secondary btn-sm" disabled={refreshing} onClick={() => { const failed = rows.filter((r) => r.error).map((r) => r.skuId); setRows((rs) => rs.map((r) => r.error ? { ...r, item: undefined, error: undefined } : r)); void load(failed); }}>Thử lại</button></p> : null}
           {tooMany ? <p className="catalog-error" role="alert">Tối đa {MAX_LABELS} tem mỗi lần in. Giảm số tem hoặc in làm nhiều lần.</p> : null}
         </section>
       </div>
@@ -134,9 +148,9 @@ export default function LabelPrintPage() {
         <section className="form-card">
           <h2>Khổ tem <InfoHint>Tem cuộn in nguyên khổ, mỗi hàng một trang. Tem A4 3 × 8 là 70 × 37 mm, không lề.</InfoHint></h2>
           <div className="s2-sizes" role="radiogroup" aria-label="Khổ tem">
-            {Object.values(LABEL_SIZES).map((s) => <label key={s.key} className="s2-size"><input type="radio" name="label-size" checked={size === s.key} onChange={() => chooseSize(s.key)} /><span><strong>{s.name}</strong><small>{s.detail}</small></span></label>)}
+            {Object.values(LABEL_SIZES).map((s) => <label key={s.key} className="s2-size"><input type="radio" disabled={refreshing} name="label-size" checked={size === s.key} onChange={() => chooseSize(s.key)} /><span><strong>{s.name}</strong><small>{s.detail}</small></span></label>)}
           </div>
-          {size === "a4" ? <div className="catalog-field" style={{ marginTop: "var(--s-3)" }}><label htmlFor="label-start">Bắt đầu từ ô số (1–24)</label><input id="label-start" className="catalog-input" inputMode="numeric" value={startCell} onChange={(e) => setStartCell(e.target.value.replace(/\D/g, "").slice(0, 2))} /></div> : null}
+          {size === "a4" ? <div className="catalog-field" style={{ marginTop: "var(--s-3)" }}><label htmlFor="label-start">Bắt đầu từ ô số (1–24)</label><input id="label-start" className="catalog-input" disabled={refreshing} inputMode="numeric" value={startCell} onChange={(e) => setStartCell(e.target.value.replace(/\D/g, "").slice(0, 2))} /></div> : null}
         </section>
         <section className="form-card">
           <h2>Xem trước</h2>

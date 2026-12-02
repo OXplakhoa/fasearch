@@ -1,0 +1,38 @@
+.removed {
+  display: grid;
+  gap: var(--s-2);
+  margin: var(--s-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.removed li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  min-width: 0;
+  padding-block: var(--s-2);
+  border-top: 1px solid var(--line);
+}
+
+.removed li > span:first-child {
+  flex: 1 1 10rem;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .removed li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    justify-items: start;
+  }
+
+  .removed li > span:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .removed li > button {
+    justify-self: end;
+  }
+}

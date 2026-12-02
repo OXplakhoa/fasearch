@@ -35,6 +35,23 @@ export function campaignBody(body: Record<string, unknown>, create: boolean): Re
     if (!Array.isArray(body.maSpApDung) || !body.maSpApDung.every((id) => Number.isSafeInteger(id) && (id as number) > 0)) return null;
     result.maSpApDung = body.maSpApDung;
   }
+  if ("rules" in body) {
+    const rules = body.rules;
+    if (typeof rules !== "object" || rules === null || Array.isArray(rules)) return null;
+    const values = Object.fromEntries(Object.entries(rules));
+    const money = (value: unknown) => value === null || (typeof value === "number"
+      && value > 0 && value < 1e13 && /^\d+(?:\.\d{1,2})?$/.test(String(value)));
+    if (!money(values.minimumSubtotal) || !money(values.maximumDiscount)
+      || (values.customerUseLimit !== null && (typeof values.customerUseLimit !== "number"
+        || !Number.isInteger(values.customerUseLimit) || values.customerUseLimit < 1 || values.customerUseLimit > 2_147_483_647))
+      || typeof values.excludeSaleItems !== "boolean") return null;
+    result.rules = {
+      minimumSubtotal: values.minimumSubtotal,
+      maximumDiscount: values.maximumDiscount,
+      customerUseLimit: values.customerUseLimit,
+      excludeSaleItems: values.excludeSaleItems,
+    };
+  }
   if (!create && "trangThai" in body) {
     if (body.trangThai !== "HOAT_DONG" && body.trangThai !== "TAM_DUNG") return null;
     result.trangThai = body.trangThai;

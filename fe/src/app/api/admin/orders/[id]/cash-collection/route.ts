@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { readBoundedJsonObject } from "@/lib/server/bounded-json";
 import { positiveId } from "@/lib/server/admin-stock";
-import { recordCashCollection } from "@/lib/server/admin-order";
+import { reconcileCash, recordCashCollection } from "@/lib/server/admin-order";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 const bad = (message: string, status: number, code: string) => Response.json({ success: false, code, message, result: null }, { status, headers: { "cache-control": "no-store" } });
@@ -13,5 +13,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const amountPaid = parsed.body.amountPaid;
   const note = parsed.body.note;
   if (typeof amountPaid !== "number" || !Number.isFinite(amountPaid) || amountPaid < 0 || (note !== null && note !== undefined && typeof note !== "string")) return bad("Thông tin thu tiền chưa hợp lệ.", 400, "INVALID_PAYMENT");
+  if (parsed.body.intent === "RECONCILE") {
+    if (typeof note !== "string" || !note.trim() || note.trim().length > 500) {
+      return bad("Nhập chứng từ đối soát (1–500 ký tự).", 400, "INVALID_EVIDENCE");
+    }
+    return reconcileCash(request, id, amountPaid, note.trim());
+  }
+  if (parsed.body.intent !== undefined) return bad("Thông tin thu tiền chưa hợp lệ.", 400, "INVALID_PAYMENT");
   return recordCashCollection(request, id, amountPaid, typeof note === "string" ? note : null);
 }

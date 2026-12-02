@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useT } from "@/i18n/provider";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/admin-b/toast";
@@ -11,12 +12,15 @@ import { Num } from "@/components/admin-b/status-badge";
 import { SkuPicker, skuLabel } from "@/components/admin-b/sku-picker";
 import { BarcodeScanInput, type ScanResult } from "@/components/admin-b/barcode-scan-input";
 import { createExport, ExportError } from "@/lib/admin-export-client";
+import { receiptKey, type ReceiptKeySlot } from "@/lib/receipt-key";
 import type { Stock } from "@/lib/admin-stock-client";
 type Line = { key: number; skuId: string; quantity: string; reason: string };
-const TYPE: Array<[string, string]> = [["DAMAGED", "Hàng hỏng"], ["OTHER", "Khác"]];
+const TYPE: Array<[string, string]> = [["DAMAGED", "Hàng hỏng"], ["OTHER", "Khác"], ["TRANSFER", "Xuất điều chuyển"]];
 export default function NewExportPage() {
+  const t = useT();
   const role = useAdminRole(); const can = useAdminCan(); const router = useRouter(); const toast = useToast(); const [type, setType] = useState("DAMAGED"); const [note, setNote] = useState(""); const [lines, setLines] = useState<Line[]>([{ key: 1, skuId: "", quantity: "1", reason: "" }]); const [picked, setPicked] = useState<Record<number, Stock | null>>({}); const [error, setError] = useState(""); const [uncertain, setUncertain] = useState(false); const [tried, setTried] = useState(false); const [busy, setBusy] = useState(false); const busyRef = useRef(false); const nextKey = useRef(2);
   const linesRef = useRef(lines); useEffect(() => { linesRef.current = lines; });
+  const submitKey = useRef<ReceiptKeySlot["current"]>(null);
   const [hit, setHit] = useState<number | null>(null); const hitTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(hitTimer.current), []);
   function flashLine(key: number) { setHit(key); window.clearTimeout(hitTimer.current); hitTimer.current = window.setTimeout(() => setHit(null), 1400); window.requestAnimationFrame(() => document.querySelector(`[data-line-key="${key}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" })); }
@@ -67,13 +71,14 @@ export default function NewExportPage() {
     }
     const items = lines.map((l) => ({ skuId: Number(l.skuId), quantity: Number(l.quantity), reason: l.reason }));
     busyRef.current = true; setBusy(true); setError(""); setUncertain(false);
-    try { const receipt = await createExport({ exportType: type, note, items }); toast.success("Đã tạo phiếu xuất kho. Tồn kho đã được trừ."); router.push(`/quan-tri/phieu-xuat/${receipt.receiptId}`); return; }
+    const body = { exportType: type, note, items };
+    try { const receipt = await createExport(body, receiptKey(submitKey, body)); toast.success("Đã tạo phiếu xuất kho. Tồn kho đã được trừ."); router.push(`/quan-tri/phieu-xuat/${receipt.receiptId}`); return; }
     catch (failure) { if (failure instanceof ExportError) setError(failure.message); else { setUncertain(true); setError("Chưa xác định được phiếu đã được tạo hay chưa. Không gửi lại tự động; mở danh sách phiếu xuất để đối soát."); } busyRef.current = false; setBusy(false); }
   }
   const totalQty = lines.reduce((n, l) => n + (Number.isFinite(Number(l.quantity)) ? Number(l.quantity) : 0), 0);
   return <AdminShellB active="exports" title="Tạo phiếu xuất">
     <Link className="back-link" href="/quan-tri/phieu-xuat">← Phiếu xuất</Link>
-    <PageHeader title="Tạo phiếu xuất" hint="Tạo xong là hoàn tất và trừ tồn kho ngay; phiếu chỉ được tạo một lần. Tìm SKU theo mã, tên sản phẩm hoặc Barcode, mỗi SKU một dòng. Số khả dụng được kiểm tra lại khi lưu." />
+    <PageHeader title="Tạo phiếu xuất"  />
     {role && !can("INVENTORY_RECEIPT_CREATE") ? <div className="order-empty"><strong>Chỉ Quản trị viên hoặc Quản lý được tạo phiếu xuất</strong><p>Tài khoản hiện tại chỉ đọc.</p><Link className="secondary" href="/quan-tri/phieu-xuat">Về danh sách</Link></div> : !role ? <p className="meta" role="status">Đang kiểm tra quyền…</p> : (
       <form className="catalog-form rc-form" onSubmit={submit} aria-busy={busy}>
         <div className="form-layout">
@@ -81,7 +86,7 @@ export default function NewExportPage() {
             <section className="form-card">
               <h2>Thông tin</h2>
               <div className="rc-head-fields">
-                <div className="catalog-field"><label htmlFor="exp-type">Loại xuất *</label><select id="exp-type" className="catalog-input" value={type} onChange={(e) => { touch(); setType(e.target.value); }}>{TYPE.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+                <div className="catalog-field"><label htmlFor="exp-type">Loại xuất *</label><select id="exp-type" className="catalog-input" value={type} onChange={(e) => { touch(); setType(e.target.value); }}>{TYPE.map(([v, l]) => <option key={v} value={v}>{t.text(l)}</option>)}</select></div>
                 <div className="catalog-field"><label htmlFor="exp-note">Ghi chú</label><input id="exp-note" className="catalog-input" value={note} onChange={(e) => { touch(); setNote(e.target.value); }} /></div>
               </div>
             </section>

@@ -1,14 +1,14 @@
 import type { NextRequest } from "next/server";
 import { requireJsonPost, authError, readJsonObject } from "@/lib/server/customer-auth";
 import { stockRead, stockWrite, positiveId } from "@/lib/server/admin-stock";
-const TYPES = new Set(["DAMAGED", "OTHER"]);
+const TYPES = new Set(["DAMAGED", "OTHER", "TRANSFER"]);
 export const dynamic = "force-dynamic"; export const runtime = "nodejs";
 export async function GET(request: NextRequest, path: string) { return stockRead(request, path); }
 export async function POST(request: NextRequest) {
   const guard = requireJsonPost(request); if (guard) return guard;
   const parsed = await readJsonObject(request); if (!parsed.ok) return parsed.response;
   const b = parsed.body; const type = typeof b.exportType === "string" ? b.exportType : ""; const note = typeof b.note === "string" ? b.note : "";
-  if (!TYPES.has(type)) return authError("Phiếu xuất chỉ hỗ trợ DAMAGED hoặc OTHER; TRANSFER chưa có hợp đồng kho đích.", 400, "UNSUPPORTED_EXPORT_TYPE");
+  if (!TYPES.has(type)) return authError("Loại xuất kho chưa hợp lệ.", 400, "UNSUPPORTED_EXPORT_TYPE");
   if (!Array.isArray(b.items) || b.items.length === 0 || b.items.length > 50) return authError("Phiếu xuất phải có từ 1 đến 50 dòng.", 400);
   const seen = new Set<number>(); const items: Array<{ skuId: number; quantity: number; reason?: string }> = [];
   for (const raw of b.items) {

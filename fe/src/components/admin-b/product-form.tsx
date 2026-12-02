@@ -7,12 +7,17 @@ import { InfoHint } from "./info-hint";
 import { MoneyInput } from "./money-input";
 import { StatusBadge } from "./status-badge";
 import { useToast } from "./toast";
+import { useIsDemo } from "./use-admin-role";
+import { DEMO_READ_ONLY_TOOLTIP } from "@/lib/demo-guard";
 import { formatNumber } from "@/lib/admin-format";
 import { MONEY_INVALID } from "@/lib/money-input";
 import {
   CatalogAdminError,
   createDraft,
+  getDraft,
   listDrafts,
+  rawDraftImageUrl,
+  type AdminDraft,
   updateDraft,
   uploadDraftImage,
   type Category,
@@ -39,18 +44,33 @@ const PUBLICATION_LABEL: Record<string, { label: string; tone: "green" | "gray" 
 };
 const NAMES: Record<string, string> = { productName: "productName", categoryId: "categoryId", price: "price", material: "material", style: "style", description: "description", imageUrl: "imageUrl" };
 
-export function ProductForm({ mode, product, categories }: { mode: "create" | "edit"; product?: Product; categories: Category[] }) {
+export function ProductForm({ mode, product, categories, draft: openDraft, onDraftChange }: { mode: "create" | "edit" | "draft"; product?: Product; categories: Category[]; draft?: AdminDraft; onDraftChange?: (draft: AdminDraft) => void }) {
   const router = useRouter();
   const toast = useToast();
-  const initial = useMemo(() => ({
-    productName: product?.productName ?? "",
-    categoryId: String(product?.categoryId ?? categories[0]?.id ?? ""),
-    material: product?.material ?? "",
-    style: product?.style ?? "",
-    description: product?.description ?? "",
-    price: product ? String(product.price) : "",
-    imageUrl: product?.imageUrl ?? "",
-  }), [product, categories]);
+  const isDemo = useIsDemo();
+  const initial = useMemo(() => {
+    if (mode === "draft" && openDraft) {
+      const text = (v: unknown) => (typeof v === "string" ? v : "");
+      return {
+        productName: text(openDraft.productName),
+        categoryId: String(typeof openDraft.categoryId === "number" ? openDraft.categoryId : categories[0]?.id ?? ""),
+        material: text(openDraft.material),
+        style: text(openDraft.style),
+        description: text(openDraft.description),
+        price: typeof openDraft.price === "number" ? String(openDraft.price) : "",
+        imageUrl: text(openDraft.imageUrl),
+      };
+    }
+    return {
+      productName: product?.productName ?? "",
+      categoryId: String(product?.categoryId ?? categories[0]?.id ?? ""),
+      material: product?.material ?? "",
+      style: product?.style ?? "",
+      description: product?.description ?? "",
+      price: product ? String(product.price) : "",
+      imageUrl: product?.imageUrl ?? "",
+    };
+  }, [mode, openDraft, product, categories]);
   const [values, setValues] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -94,7 +114,7 @@ export function ProductForm({ mode, product, categories }: { mode: "create" | "e
       style: values.style.trim(),
       description: values.description,
       price: Number(values.price),
-      imageUrl: values.imageUrl.trim(),
+      imageUrl: rawDraftImageUrl(values.imageUrl.trim()),
     };
   }
 
@@ -114,7 +134,7 @@ export function ProductForm({ mode, product, categories }: { mode: "create" | "e
 
   async function pickFile(file: File) {
     setImageNote("");
-    if (mode === "create" || !product) {
+    if (mode === "create" || (mode !== "draft" && !product)) {
       setPending({ file, url: URL.createObjectURL(file) });
       set("imageUrl", "");
       setUrlOpen(false);
@@ -123,7 +143,14 @@ export function ProductForm({ mode, product, categories }: { mode: "create" | "e
     if (busy || uploading) return;
     setUploading(true);
     try {
-      const drafts = await listDrafts("page=0&size=50");
+      if (mode === "draft" && openDraft) {
+        const result = await uploadDraftImage(openDraft.draftId, file);
+        if (result.imageUrl) { set("imageUrl", rawDraftImageUrl(result.imageUrl)); setImageNote("Đã tải ảnh vào Draft."); }
+        onDraftChange?.(await getDraft(openDraft.draftId));
+        return;
+      }
+      if (!product) return;
+      const drafts = await listDrafts(`page=0&size=1&productId=${product.id}`);
       let draft = drafts.find((d) => d.productId === product.id);
       if (!draft) draft = await createDraft({ ...fields(), productId: product.id });
       const result = await uploadDraftImage(draft.draftId, file);
@@ -144,6 +171,13 @@ export function ProductForm({ mode, product, categories }: { mode: "create" | "e
     if (Object.keys(found).length) { showErrors(found); toast.error("Kiểm tra lại các ô được đánh dấu."); return; }
     setBusy(true); setErrors({}); setConflict("");
     try {
+      if (mode === "draft" && openDraft) {
+        const fresh = await updateDraft(openDraft.draftId, { ...fields(), expectedVersion: openDraft.version });
+        onDraftChange?.(fresh);
+        toast.success("Đã lưu vào Draft.");
+        setBusy(false);
+        return;
+      }
       if (mode === "create") {
         const draft = await createDraft(fields());
         // Bản nháp mới KHÔNG có productId cho tới khi xuất bản — không bao giờ
@@ -157,7 +191,7 @@ export function ProductForm({ mode, product, categories }: { mode: "create" | "e
         return; // stay busy: the page is navigating away
       }
       const id = String(product?.id ?? "");
-      const drafts = await listDrafts("page=0&size=50");
+      const drafts = await listDrafts(`page=0&size=1&productId=${product?.id}`);
       let draft = drafts.find((d) => d.productId === product?.id);
       if (!draft) {
         // BE contract: mở bản nháp sửa phải nhận productId thật (đã nêu trong
@@ -170,7 +204,8 @@ export function ProductForm({ mode, product, categories }: { mode: "create" | "e
       return; // stay busy: the page is navigating away
     } catch (failure) {
       if (failure instanceof CatalogAdminError && failure.status === 409) {
-        const message = "Draft đã thay đổi ở phiên khác. Mở trang chi tiết để tải Draft mới rồi lưu lại; nội dung đang bán không bị ghi đè.";
+        const message = mode === "draft" ? "Draft đã đổi ở nơi khác. Đã tải lại; kiểm tra rồi lưu lại." : "Draft đã thay đổi ở phiên khác. Mở trang chi tiết để tải Draft mới rồi lưu lại; nội dung đang bán không bị ghi đè.";
+        if (mode === "draft" && openDraft) { try { onDraftChange?.(await getDraft(openDraft.draftId)); } catch { /* keep the conflict message */ } }
         setConflict(message);
         toast.error(message);
         setBusy(false);
@@ -289,7 +324,7 @@ export function ProductForm({ mode, product, categories }: { mode: "create" | "e
             ) : null}
           </section>
 
-          <section className="form-card" aria-labelledby="pf-h-status">
+          {mode === "draft" ? null : <section className="form-card" aria-labelledby="pf-h-status">
             <h2 id="pf-h-status">Trạng thái</h2>
             <div className="pf-status">
               <StatusBadge status={statusKey} label={statusLabel} />
@@ -299,7 +334,7 @@ export function ProductForm({ mode, product, categories }: { mode: "create" | "e
               Thay đổi được lưu vào Draft, nội dung đang bán chỉ đổi khi bạn Publish.
               <InfoHint align="end">SKU được thêm hoặc sửa riêng ở trang chi tiết để giữ mã đã dùng trong đơn.</InfoHint>
             </p>
-          </section>
+          </section>}
         </div>
       </div>
 
@@ -308,7 +343,7 @@ export function ProductForm({ mode, product, categories }: { mode: "create" | "e
       <div className="action-bar pf-actions">
         <span className={`pf-dirty${dirty ? " on" : ""}`} role="status" aria-live="polite">{dirty ? <><span className="pf-dirty-dot" aria-hidden="true" />Có thay đổi chưa lưu</> : ""}</span>
         <button className="secondary" type="button" disabled={busy} onClick={() => router.back()}>Hủy</button>
-        <button className="primary" type="submit" disabled={busy || uploading} aria-disabled={busy || uploading}>
+        <button className="primary" type="submit" disabled={busy || uploading || isDemo} aria-disabled={busy || uploading || isDemo} title={isDemo ? DEMO_READ_ONLY_TOOLTIP : undefined} data-demo-tooltip={isDemo ? DEMO_READ_ONLY_TOOLTIP : undefined}>
           {busy ? "Đang lưu…" : mode === "create" ? "Lưu Draft" : "Lưu vào Draft"}
         </button>
       </div>

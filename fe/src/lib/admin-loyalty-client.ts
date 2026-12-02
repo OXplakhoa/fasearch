@@ -25,7 +25,7 @@ export const ADJUST_REASONS: { code: string; label: string }[] = [
 ];
 
 export const ledgerTypeLabel = (type: string): string => ({
-  OPENING: "Số dư mở đầu", HOLD: "Giữ điểm", RELEASE: "Nhả giữ", REDEEM: "Dùng điểm", EARN: "Tích điểm", ADJUST: "Điều chỉnh", RETURN_REVERSE: "Thu hồi điểm đơn trả", RETURN_REDEEM: "Hoàn điểm đã đổi",
+  OPENING: "Số dư mở đầu", HOLD: "Điểm tạm giữ", RELEASE: "Trả lại điểm tạm giữ", REDEEM: "Dùng điểm", EARN: "Tích điểm", ADJUST: "Điều chỉnh", RETURN_REVERSE: "Thu hồi điểm đơn trả", RETURN_REDEEM: "Hoàn điểm đã đổi",
 } as Record<string, string>)[type] ?? type;
 
 export const reasonLabel = (code: string | null): string | null => {

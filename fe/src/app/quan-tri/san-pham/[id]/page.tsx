@@ -15,7 +15,7 @@ import { ConfirmDialog } from "@/components/admin-b/confirm-dialog";
 import { InfoHint } from "@/components/admin-b/info-hint";
 import { useToast } from "@/components/admin-b/toast";
 import { formatNumber } from "@/lib/admin-format";
-import { buildSkuCombinations } from "@/lib/sku-combinations";
+import { buildSkuCombinations, createSkuBatch } from "@/lib/sku-combinations";
 /** A product that is already "Ngừng kinh doanh" must not be told to switch to it again. */
 function withoutStopAdvice(message: string): string {
   const out = message.replace(/,?\s*(?:hoặc\s+)?(?:[Hh]ãy\s+)?dùng\s+"Ngừng kinh doanh"[^.]*\./, "").trim();
@@ -52,6 +52,7 @@ export default function ProductDetailPage() {
   const [genSizes, setGenSizes] = useState("");
   const [genPreview, setGenPreview] = useState<Array<{ color: string | null; size: string | null }> | null>(null);
   const [genSkipped, setGenSkipped] = useState(0);
+  const [genBlocked, setGenBlocked] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ kind: "product"; name: string } | { kind: "variant"; id: number; name: string } | null>(null);
   const [deleteIssue, setDeleteIssue] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -92,12 +93,20 @@ export default function ProductDetailPage() {
   }
   async function generateSkus() {
     if (busy || !genPreview) return; setBusy(true); setError(""); setModalError("");
-    try { for (const row of genPreview) { await createVariant(id, { color: row.color, size: row.size }); } const n = genPreview.length; setGenPreview(null); setGenColors(""); setGenSizes(""); setModal(""); toast.success(`Đã thêm ${n} SKU.`); await load(); }
-    catch (err) { modalFail(err instanceof Error ? err.message : "Không thêm được SKU hàng loạt."); await load(); }
-    finally { setBusy(false); }
+    try {
+    const label = (row: { color: string | null; size: string | null }) => `${row.color ?? ""} / ${row.size ?? ""}`;
+    const outcome = await createSkuBatch(genPreview, (row) => createVariant(id, { color: row.color, size: row.size }));
+    if (!outcome.uncertain) {
+      setGenPreview(null); setGenColors(""); setGenSizes(""); setModal(""); toast.success(`Đã thêm ${outcome.completed.length} SKU.`); await load();
+    } else {
+      setGenPreview(null); setGenBlocked(true);
+      modalFail(`Đã thêm: ${outcome.completed.map(label).join(", ") || "—"}. Chưa xác định: ${label(outcome.uncertain)}. Chưa gửi: ${outcome.unsent.map(label).join(", ") || "—"}. ${outcome.failure instanceof Error ? outcome.failure.message : "Không thêm được SKU."} Tải lại trang và kiểm tra danh sách trước khi thử lại.`);
+      await load();
+    }
+    } finally { setBusy(false); }
   }
   function previewSkus(e: React.FormEvent) {
-    e.preventDefault(); if (busy || !product) return;
+    e.preventDefault(); if (busy || !product || genBlocked) return;
     const colors = genColors.split(",").map((v) => v.trim()).filter(Boolean);
     const sizes = genSizes.split(",").map((v) => v.trim()).filter(Boolean);
     if (!colors.length || !sizes.length) { setModalError("Nhập ít nhất một màu và một cỡ, cách nhau bằng dấu phẩy."); return; }
@@ -132,7 +141,7 @@ export default function ProductDetailPage() {
       setDeleteIssue(message); setStopError(message); toast.error(message);
     } finally { setDeleteBusy(false); }
   }
-  const manage = can("PRODUCT_EDIT"); const canDelete = can("PRODUCT_DELETE"); const canPublish = can("PRODUCT_PUBLISH");
+  const manage = can("PRODUCT_EDIT"); const canDelete = can("PRODUCT_DELETE"); const canPublish = can("PRODUCT_PUBLISH"); const canPrintLabels = can("INVENTORY_VIEW");
   const variants = product?.variants ?? [];
   const desc = product?.description ?? "";
   const longDesc = desc.length > 220 || descriptionLines(desc).length > 3;
@@ -198,7 +207,7 @@ export default function ProductDetailPage() {
         <div className="pd-sku-head">
           <h2>Biến thể / SKU <span className="pd-count">{variants.length}</span>{product.status === "ACTIVE" ? <InfoHint>Sản phẩm đang bán: sửa SKU phải đi qua Draft để không đổi mã đã dùng trong đơn.</InfoHint> : null}</h2>
           {manage ? <div className="pd-sku-actions">
-            {variants.length > 0 ? <Link className="secondary btn-sm s2-print-link" href={`/quan-tri/in-tem?items=${variants.map((v) => `${v.skuId}:1`).join(",")}`}>In tem</Link> : null}
+            {canPrintLabels && variants.length > 0 ? <Link className="secondary btn-sm s2-print-link" href={`/quan-tri/in-tem?items=${variants.map((v) => `${v.skuId}:1`).join(",")}`}>In tem</Link> : null}
             <button className="secondary btn-sm" type="button" onClick={() => openModal("sku")}>Thêm SKU</button>
             <button className="secondary btn-sm" type="button" onClick={() => openModal("bulk")}>Sinh hàng loạt</button>
             <button className="secondary btn-sm" type="button" onClick={() => openModal("image")}>Đổi ảnh</button>
@@ -218,7 +227,7 @@ export default function ProductDetailPage() {
       </AdminModal>
 
       <AdminModal open={modal === "bulk"} title="Sinh SKU hàng loạt" description="Tạo mọi tổ hợp màu và cỡ; tổ hợp đã có được bỏ qua." size="md" busy={busy} onClose={closeModal}
-        footer={<><button className="secondary" type="button" disabled={busy} onClick={closeModal}>Hủy</button>{genPreview && genPreview.length > 0 ? <button className="primary" type="button" disabled={busy} onClick={() => void generateSkus()}>{busy ? "Đang thêm…" : `Thêm ${genPreview.length} SKU`}</button> : <button className="primary" type="submit" form="gen-form" disabled={busy}>Xem trước tổ hợp</button>}</>}>
+        footer={<><button className="secondary" type="button" disabled={busy} onClick={closeModal}>Hủy</button>{genPreview && genPreview.length > 0 ? <button className="primary" type="button" disabled={busy} onClick={() => void generateSkus()}>{busy ? "Đang thêm…" : `Thêm ${genPreview.length} SKU`}</button> : <button className="primary" type="submit" form="gen-form" disabled={busy || genBlocked}>Xem trước tổ hợp</button>}</>}>
         <form id="gen-form" className="catalog-form" aria-label="Sinh SKU theo màu × cỡ" onSubmit={previewSkus} noValidate>
           <div className="catalog-field"><label htmlFor="gen-colors">Màu (cách nhau bằng dấu phẩy)</label><input id="gen-colors" className="catalog-input" value={genColors} maxLength={500} onChange={(e) => { setGenColors(e.target.value); setGenPreview(null); }} placeholder="Đen, Trắng" autoFocus /></div>
           <div className="catalog-field"><label htmlFor="gen-sizes">Cỡ (cách nhau bằng dấu phẩy)</label><input id="gen-sizes" className="catalog-input" value={genSizes} maxLength={500} onChange={(e) => { setGenSizes(e.target.value); setGenPreview(null); }} placeholder="S, M, L" /></div>
@@ -238,7 +247,7 @@ export default function ProductDetailPage() {
       </AdminModal>
 
       <AdminModal open={barcodeFor !== null} title="Barcode" description={barcodeFor ? [product.productName, barcodeFor.color, barcodeFor.size].filter(Boolean).join(" · ") : undefined} size="sm" onClose={() => setBarcodeFor(null)}
-        footer={<>{barcodeFor ? <Link className="secondary" href={`/quan-tri/in-tem?items=${barcodeFor.skuId}:1`}>In tem</Link> : null}<button className="secondary" type="button" onClick={() => setBarcodeFor(null)}>Đóng</button></>}>
+        footer={<>{canPrintLabels && barcodeFor ? <Link className="secondary" href={`/quan-tri/in-tem?items=${barcodeFor.skuId}:1`}>In tem</Link> : null}<button className="secondary" type="button" onClick={() => setBarcodeFor(null)}>Đóng</button></>}>
         {barcodeLoading ? <CardSkeleton height={120} /> : barcodeData ? <div className="pd-barcode-box"><strong className="pd-barcode-text">{barcodeData.text ?? "Chưa có Barcode"}</strong>{barcodeData.image ? (
           // eslint-disable-next-line @next/next/no-img-element -- barcode PNG data from BE, not an uploaded file
           <img src={barcodeData.image} alt="Barcode SKU" />

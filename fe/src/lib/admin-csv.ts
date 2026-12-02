@@ -3,6 +3,8 @@
  * personal-data notice. Kept free of React/DOM so node:test can cover them.
  */
 
+import { normalizeCustomerFilters } from "./admin-customer-filters.ts";
+
 export type CsvDataset = "products" | "stock" | "orders" | "customers";
 
 const DATASET_FILE: Record<CsvDataset, string> = {
@@ -33,9 +35,10 @@ export function productCsvQuery(filters: { keyword?: string; categoryId?: string
 }
 
 /** Query for GET /api/admin/csv/stock — the same filters as the stock list. */
-export function stockCsvQuery(filters: { keyword?: string }): string {
+export function stockCsvQuery(filters: { keyword?: string; status?: string }): string {
   const q = new URLSearchParams();
   put(q, "keyword", keyword(filters.keyword));
+  put(q, "status", filters.status);
   return q.toString();
 }
 
@@ -50,9 +53,12 @@ export function orderCsvQuery(filters: { keyword?: string; status?: string; from
 }
 
 /** Query for GET /api/admin/csv/customers — the same filters as the customer list. */
-export function customerCsvQuery(filters: { keyword?: string }): string {
+export function customerCsvQuery(filters: { keyword?: string; tierId?: string; accountStatus?: string }): string {
   const q = new URLSearchParams();
   put(q, "keyword", keyword(filters.keyword));
+  const { tierId, accountStatus } = normalizeCustomerFilters(filters);
+  put(q, "tierId", tierId);
+  put(q, "accountStatus", accountStatus);
   return q.toString();
 }
 

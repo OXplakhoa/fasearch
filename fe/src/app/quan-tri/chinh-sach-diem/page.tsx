@@ -10,7 +10,7 @@ import { TierBadge } from "@/components/admin-b/tier";
 import { useToast } from "@/components/admin-b/toast";
 import { useAdminRole, useAdminCan } from "@/components/admin-b/use-admin-role";
 import {
-  createLoyaltyPolicy, fetchLoyaltyPolicy, fetchTierList, openLegacyBalance, policyId, updateLoyaltyPolicy,
+  createLoyaltyPolicy, fetchCurrentLoyaltyPolicy, fetchLoyaltyPolicyHistory, fetchTierList, openLegacyBalance, policyId, updateLoyaltyPolicy,
   updateTierThreshold, type LoyaltyPolicyAdmin, type TierInfo,
 } from "@/lib/benefits-client";
 function policyStatusLabel(s: string): string {
@@ -19,12 +19,15 @@ function policyStatusLabel(s: string): string {
   return s;
 }
 import { benefitErrorMessage, type PolicyState } from "@/lib/benefits";
-import { formatMoney, formatNumber } from "@/lib/admin-format";
+import { formatDateTime, formatMoney, formatNumber } from "@/lib/admin-format";
+import { Pager } from "@/components/admin-b/pagination";
 import { Num, StatusBadge } from "@/components/admin-b/status-badge";
+import { useT } from "@/i18n/provider";
 
 const moneyVnd = formatMoney;
 
 export default function LoyaltyPolicyPage() {
+  const t = useT();
   const role = useAdminRole(); const can = useAdminCan(); const canPolicy = can("LOYALTY_POLICY_MANAGE");
   const toast = useToast();
   const [modal, setModal] = useState<"policy" | "legacy" | "tier" | null>(null);
@@ -37,9 +40,14 @@ export default function LoyaltyPolicyPage() {
   const [status, setStatus] = useState<PolicyState>("DISABLED");
   const [maKh, setMaKh] = useState("");
   const [tiers, setTiers] = useState<TierInfo[]>([]);
+  const [history, setHistory] = useState<{ rows: LoyaltyPolicyAdmin[]; totalPages: number; totalElements: number } | null>(null);
+  const [historyPage, setHistoryPage] = useState(0);
+  const [historyIssue, setHistoryIssue] = useState("");
   const [maHang, setMaHang] = useState("");
   const [tiersIssue, setTiersIssue] = useState("");
   const [nguong, setNguong] = useState("");
+  const [discountPercent, setDiscountPercent] = useState("0");
+  const [freeShippingThreshold, setFreeShippingThreshold] = useState("");
   const [issue, setIssue] = useState("");
   const [issueAt, setIssueAt] = useState<"policy" | "legacy" | "tier" | "">("");
   const [busy, setBusy] = useState(false);
@@ -50,8 +58,7 @@ export default function LoyaltyPolicyPage() {
     setError("");
     setMissing(false);
     try {
-      const list = await fetchLoyaltyPolicy();
-      const current = list.find((p) => p.status === "ENABLED") ?? list[0] ?? null;
+      const current = await fetchCurrentLoyaltyPolicy();
       if (!current) {
         setMissing(true);
         setPolicy(null);
@@ -85,6 +92,14 @@ export default function LoyaltyPolicyPage() {
     void Promise.resolve().then(() => load());
   }, [load]);
 
+  useEffect(() => {
+    let alive = true;
+    fetchLoyaltyPolicyHistory(historyPage)
+      .then((value) => { if (alive) { setHistory(value); setHistoryIssue(""); } })
+      .catch((e) => { if (alive) setHistoryIssue(e instanceof Error ? e.message : "Không tải được lịch sử phiên bản."); });
+    return () => { alive = false; };
+  }, [historyPage, policy?.policyId, policy?.version]);
+
   function showIssue(message: string, at: "policy" | "legacy" | "tier") {
     setIssue(message);
     setIssueAt(at);
@@ -94,6 +109,14 @@ export default function LoyaltyPolicyPage() {
     toast.success(message);
     setModal(null);
   }
+  function selectTier(tierId: string) {
+    const tier = tiers.find((row) => String(row.tierId) === tierId);
+    setMaHang(tierId);
+    setNguong(tier?.minimumCumulativePaidSales?.toString() ?? "");
+    setDiscountPercent(String(tier?.discountPercent ?? 0));
+    setFreeShippingThreshold(tier?.freeShippingThreshold?.toString() ?? "");
+  }
+
   function openModal(which: "policy" | "legacy" | "tier", tierId = "") {
     setIssue(""); setIssueAt("");
     if (which === "policy" && policy) {
@@ -101,7 +124,7 @@ export default function LoyaltyPolicyPage() {
       setRedeemCurrencyPerPoint(String(policy.redeemCurrencyPerPoint));
       setStatus(policy.status);
     }
-    if (which === "tier") { setMaHang(tierId); setNguong(""); }
+    if (which === "tier") selectTier(tierId);
     if (which === "legacy") setMaKh("");
     setModal(which);
   }
@@ -202,14 +225,24 @@ export default function LoyaltyPolicyPage() {
       showIssue("Ngưỡng doanh số tích lũy phải là số không âm, tối đa 2 chữ số thập phân (VNĐ).", "tier");
       return;
     }
+    const percent = Number(discountPercent);
+    const shipping = freeShippingThreshold.trim();
+    if (!/^\d{1,3}(?:\.\d{1,2})?$/.test(discountPercent.trim()) || percent > 100) {
+      showIssue(t("Nhập mức giảm từ 0 đến 100%."), "tier");
+      return;
+    }
+    if (shipping && !/^\d{1,17}(?:\.\d{1,2})?$/.test(shipping)) {
+      showIssue(t("Ngưỡng miễn phí vận chuyển phải là số không âm, tối đa 2 chữ số thập phân."), "tier");
+      return;
+    }
     setBusy(true);
     setIssue("");
     try {
-      const saved = await updateTierThreshold(id, selectedTier.version, n);
+      const saved = await updateTierThreshold(id, selectedTier.version, n, {
+        discountPercent: percent, freeShippingThreshold: shipping ? Number(shipping) : null,
+      });
       setTiers((prev) => prev.map((row) => (row.tierId === id ? saved : row)));
-      showNotice(`Đã đặt ngưỡng doanh số tích lũy cho hạng ${selectedTier.name} = ${moneyVnd(n)}.`, "tier");
-      setMaHang("");
-      setNguong("");
+      showNotice(t("Đã lưu quyền lợi hạng {0}.", [selectedTier.name]), "tier");
     } catch (e) {
       const st = (e as { status?: number })?.status ?? 0;
       showIssue(benefitErrorMessage(st, (e as { code?: string })?.code ?? null, e instanceof Error ? e.message : "Đặt ngưỡng thất bại."), "tier");
@@ -252,26 +285,56 @@ export default function LoyaltyPolicyPage() {
           <section className="l3-section" aria-label="Ngưỡng hạng">
             <div className="l3-section-head">
               <h2>Ngưỡng hạng <InfoHint label="Giải thích ngưỡng hạng">Ngưỡng tính theo doanh số đã thanh toán tích lũy; hạng chưa có ngưỡng hiển thị là chưa cấu hình. Ngưỡng mới áp dụng cho lần xếp hạng tiếp theo, không đổi số dư điểm.</InfoHint></h2>
-              {canPolicy ? <button className="secondary" type="button" disabled={tiers.length === 0} onClick={() => openModal("tier")}>Đặt ngưỡng</button> : null}
+              {canPolicy ? <button className="secondary" type="button" disabled={tiers.length === 0} onClick={() => openModal("tier")}>{t("Sửa hạng")}</button> : null}
             </div>
             {tiersIssue ? <p className="catalog-error" role="alert">{tiersIssue} Không thể đặt ngưỡng khi chưa thấy danh sách hạng.</p> : null}
             {tiers.length > 0 ? (
               <div className="table-scroll sticky-head review-table-scroll" tabIndex={0} aria-label="Ngưỡng hạng">
                 <table className="review-orders-table l3-table">
                   <caption className="sr-only">Ngưỡng doanh số tích lũy theo hạng</caption>
-                  <thead><tr><th>Hạng</th><th className="num">Doanh số tích lũy tối thiểu</th><th className="num">Thao tác</th></tr></thead>
+                  <thead><tr><th>Hạng</th><th className="num">Doanh số tích lũy tối thiểu</th><th className="num">{t("Giảm tiền hàng")}</th><th className="num">{t("Miễn phí vận chuyển")}</th><th className="num">Thao tác</th></tr></thead>
                   <tbody>
-                    {tiers.map((t) => (
-                      <tr key={t.tierId}>
-                        <td data-label="Hạng"><TierBadge name={t.name} /></td>
-                        <td data-label="Ngưỡng" className="num">{t.minimumCumulativePaidSales === null ? <span className="empty-value">Chưa cấu hình</span> : <Num value={t.minimumCumulativePaidSales} tone="green" money bold />}</td>
-                        <td data-label="Thao tác" className="num"><div className="row-actions end">{canPolicy ? <button className="secondary btn-sm" type="button" onClick={() => openModal("tier", String(t.tierId))}>Đặt ngưỡng</button> : null}</div></td>
+                    {tiers.map((tier) => (
+                      <tr key={tier.tierId}>
+                        <td data-label="Hạng"><TierBadge name={tier.name} /></td>
+                        <td data-label="Ngưỡng" className="num">{tier.minimumCumulativePaidSales === null ? <span className="empty-value">Chưa cấu hình</span> : <Num value={tier.minimumCumulativePaidSales} tone="green" money bold />}</td>
+                        <td data-label={t("Giảm tiền hàng")} className="num">{(tier.discountPercent ?? 0).toLocaleString(t.locale)}%</td>
+                        <td data-label={t("Miễn phí vận chuyển")} className="num">{tier.freeShippingThreshold == null ? "—"
+                          : tier.freeShippingThreshold === 0 ? t("Mọi đơn") : t("Từ {0}", [moneyVnd(tier.freeShippingThreshold)])}</td>
+                        <td data-label="Thao tác" className="num"><div className="row-actions end">{canPolicy ? <button className="secondary btn-sm" type="button" aria-label={`${t("Sửa hạng")} ${tier.name}`} onClick={() => openModal("tier", String(tier.tierId))}>{t("Sửa hạng")}</button> : null}</div></td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             ) : !tiersIssue ? <div className="order-empty"><strong>Chưa có hạng nào</strong></div> : null}
+          </section>
+          <section className="l3-section" aria-label="Lịch sử phiên bản">
+            <div className="l3-section-head"><h2>Lịch sử phiên bản</h2></div>
+            {historyIssue ? <p className="catalog-error" role="alert">{historyIssue}</p> : null}
+            {history && history.rows.length > 0 ? (
+              <>
+                <div className="table-scroll sticky-head review-table-scroll table-cards" tabIndex={0} aria-label="Lịch sử phiên bản">
+                  <table className="review-orders-table l3-table">
+                    <caption className="sr-only">Các phiên bản chính sách điểm, mới nhất trước</caption>
+                    <thead><tr><th className="num">Chính sách</th><th className="num">Phiên bản</th><th className="num">Tích điểm</th><th className="num">Đổi điểm</th><th>Trạng thái</th><th>Hiệu lực từ</th></tr></thead>
+                    <tbody>
+                      {history.rows.map((v) => (
+                        <tr key={`${v.policyId}-${v.version}`}>
+                          <td data-label="Chính sách" className="num tabnum">#{v.policyId}</td>
+                          <td data-label="Phiên bản" className="num tabnum">{v.version}</td>
+                          <td data-label="Tích điểm" className="num"><Num value={v.earnCurrencyPerPoint} money /></td>
+                          <td data-label="Đổi điểm" className="num"><Num value={v.redeemCurrencyPerPoint} money /></td>
+                          <td data-label="Trạng thái"><StatusBadge status={v.status} label={policyStatusLabel(v.status)} /></td>
+                          <td data-label="Hiệu lực từ" className="tabnum">{formatDateTime(v.createdAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {history.totalPages > 1 ? <Pager page={historyPage} totalPages={history.totalPages} total={history.totalElements} unit="phiên bản" onPage={setHistoryPage} /> : null}
+              </>
+            ) : !historyIssue && history ? <div className="order-empty"><strong>Chưa có phiên bản nào</strong></div> : null}
           </section>
         </>
       ) : null}
@@ -311,12 +374,12 @@ export default function LoyaltyPolicyPage() {
         </form>
       </AdminModal>
 
-      <AdminModal open={modal === "tier"} title="Đặt ngưỡng hạng" size="sm" busy={busy} onClose={closeModal}
-        footer={<><button className="secondary" type="button" disabled={busy} onClick={closeModal}>Hủy</button><button className="primary" type="submit" form="lp-tier-form" disabled={busy || tiers.length === 0}>{busy ? "Đang đặt…" : "Đặt ngưỡng"}</button></>}>
+      <AdminModal open={modal === "tier"} title={t("Sửa hạng")} size="sm" busy={busy} onClose={closeModal}
+        footer={<><button className="secondary" type="button" disabled={busy} onClick={closeModal}>Hủy</button><button className="primary" type="submit" form="lp-tier-form" disabled={busy || tiers.length === 0}>{busy ? t("Đang lưu…") : t("Lưu thay đổi")}</button></>}>
         <form id="lp-tier-form" className="catalog-form" noValidate onSubmit={(e) => { e.preventDefault(); void submitTier(); }}>
           <div className="catalog-field">
             <label htmlFor="lp-tier">Hạng</label>
-            <select id="lp-tier" className="catalog-input" value={maHang} onChange={(e) => setMaHang(e.target.value)}>
+            <select id="lp-tier" className="catalog-input" value={maHang} onChange={(e) => selectTier(e.target.value)}>
               <option value="">— Chọn hạng —</option>
               {tiers.map((t) => (
                 <option key={t.tierId} value={t.tierId}>
@@ -328,6 +391,14 @@ export default function LoyaltyPolicyPage() {
           <div className="catalog-field">
             <label htmlFor="lp-threshold">Ngưỡng doanh số tích lũy mới (VNĐ)</label>
             <input id="lp-threshold" className="catalog-input" value={nguong} onChange={(e) => setNguong(e.target.value)} placeholder="Ví dụ: 2500000" inputMode="decimal" />
+          </div>
+          <div className="catalog-field">
+            <label htmlFor="lp-tier-discount">{t("Giảm tiền hàng (%)")}</label>
+            <input id="lp-tier-discount" className="catalog-input" value={discountPercent} onChange={(e) => setDiscountPercent(e.target.value)} inputMode="decimal" />
+          </div>
+          <div className="catalog-field">
+            <label htmlFor="lp-tier-shipping">{t("Ngưỡng miễn phí vận chuyển (VNĐ)")}</label>
+            <input id="lp-tier-shipping" className="catalog-input" value={freeShippingThreshold} onChange={(e) => setFreeShippingThreshold(e.target.value)} inputMode="decimal" placeholder={t("Không miễn phí")} />
           </div>
           {issue && issueAt === "tier" ? <p className="catalog-error" role="alert">{issue}</p> : null}
         </form>

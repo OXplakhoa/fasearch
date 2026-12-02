@@ -1,4 +1,4 @@
-import { CommerceError, normalizeCartQuote } from "./customer-commerce.ts";
+import { CommerceError, normalizeCartQuote, normalizeTierSnapshot } from "./customer-commerce.ts";
 import type { PosDraft, PosQuote, PosReceipt } from "./commerce.ts";
 import type { Paged, PosCustomer, PosProduct, QuoteBenefitsInput } from "./commerce-client.ts";
 export type { PosCustomer, PosProduct } from "./commerce-client.ts";
@@ -69,30 +69,43 @@ export async function posSearchProducts(q: string): Promise<Paged<PosProduct>> {
 }
 
 export async function posFindCustomer(phone: string): Promise<PosCustomer | null> {
-  const result = record(await request<unknown>(`customers?phone=${encodeURIComponent(phone)}`));
-  if (!Array.isArray(result.content)) throw new CommerceError("Máy chủ trả về danh sách khách POS sai định dạng.", 502);
-  const customer = result.content.map(record).find((item) => item.phoneNumber === phone);
-  if (!customer) return null;
-  const name = `${typeof customer.firstName === "string" ? customer.firstName : ""} ${typeof customer.lastName === "string" ? customer.lastName : ""}`.trim();
-  return {
-    maKh: id(customer.id), hoTen: name, sdt: phone,
-    diemTichLuy: typeof customer.accumulatePoint === "number" ? customer.accumulatePoint : null,
-    tenHang: typeof customer.tierName === "string" ? customer.tierName : null,
-  };
+  try {
+    const customer = record(await request<unknown>(`customers?phone=${encodeURIComponent(phone)}`));
+    return {
+      maKh: id(customer.customerId), hoTen: typeof customer.fullName === "string" ? customer.fullName : "", sdt: phone,
+      diemTichLuy: customer.availablePoints == null ? null : integer(customer.availablePoints),
+      tenHang: typeof customer.tierName === "string" ? customer.tierName : null,
+    };
+  } catch (error) {
+    if (error instanceof CommerceError && error.status === 404) return null;
+    throw error;
+  }
 }
 
-export async function posCreateDraft(body: { customerPhone?: string | null; note?: string; items: Array<{ maSku: number; soLuong: number }> }): Promise<PosDraft> {
+export type PosDraftInput = {
+  customerPhone?: string | null;
+  note?: string;
+  replacesDraftId?: number;
+  items: Array<{ maSku: number; soLuong: number }>;
+};
+
+export async function posCreateDraft(body: PosDraftInput, requestKey: string): Promise<PosDraft> {
   return draft(await request("drafts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
-    ...(body.customerPhone ? { customerPhone: body.customerPhone } : {}), ...(body.note ? { note: body.note } : {}),
+    requestKey,
+    replacesDraftId: body.replacesDraftId,
+    customerPhone: body.customerPhone,
+    note: body.note,
     items: body.items.map(({ maSku, soLuong }) => ({ skuId: maSku, quantity: soLuong })),
   }) }));
 }
 
-export async function posListDrafts(): Promise<Paged<PosDraft>> {
-  const raw = await request<unknown>("drafts");
-  if (!Array.isArray(raw)) throw new CommerceError("Máy chủ trả về danh sách nháp POS sai định dạng.", 502);
-  const data = raw.map(draft);
-  return { data, page: 0, size: data.length, totalElements: data.length, totalPages: data.length ? 1 : 0 };
+export async function posListDrafts(page: number, signal?: AbortSignal): Promise<Paged<PosDraft>> {
+  const raw = record(await request<unknown>(`drafts?page=${page}`, { signal }));
+  if (!Array.isArray(raw.content)) throw new CommerceError("Máy chủ trả về danh sách nháp POS sai định dạng.", 502);
+  return {
+    data: raw.content.map(draft), page: integer(raw.pageNumber), size: integer(raw.pageSize),
+    totalElements: integer(raw.totalElements), totalPages: integer(raw.totalPages),
+  };
 }
 
 export async function posGetDraft(orderId: number): Promise<PosDraft> {
@@ -110,7 +123,8 @@ export async function posQuote(orderId: number, benefits?: QuoteBenefitsInput): 
   const quote = normalizeCartQuote(raw);
   return {
     orderId, items: quote.items, tongTienHang: quote.subTotal,
-    giamGia: quote.voucherDiscount + quote.pointsDiscount, phiVanChuyen: 0,
+    tierName: quote.tierName, tierDiscountPercent: quote.tierDiscountPercent, tierDiscount: quote.tierDiscount,
+    giamGia: quote.voucherDiscount + quote.pointsDiscount + (quote.tierDiscount ?? 0), phiVanChuyen: 0,
     tongThanhToan: quote.merchandiseAmountDue, voucherCode: quote.voucherCode,
     diemSuDung: quote.redeemedPoints, giamVoucher: quote.voucherDiscount,
     giamDiem: quote.pointsDiscount, diemDuocPhep: quote.allowedRedeemedPoints,
@@ -128,6 +142,12 @@ export function normalizePosReceipt(invoiceRaw: unknown, orderRaw: unknown): Pos
   if (id(invoice.orderId) !== orderId || !Array.isArray(order.items)) throw new CommerceError("Máy chủ trả về biên lai POS không khớp đơn hàng.", 502);
   const totalActualPaid = number(invoice.totalActualPaid);
   if (totalActualPaid !== number(order.totalAmount)) throw new CommerceError("Số tiền trên hóa đơn POS không khớp đơn.", 502);
+  const tier = normalizeTierSnapshot(order);
+  const invoiceTier = normalizeTierSnapshot(invoice);
+  if (tier.tierName !== invoiceTier.tierName || tier.tierDiscountPercent !== invoiceTier.tierDiscountPercent
+    || tier.tierDiscount !== invoiceTier.tierDiscount || tier.tierShippingDiscount !== invoiceTier.tierShippingDiscount) {
+    throw new CommerceError("Ảnh chụp ưu đãi hạng trên biên lai không khớp đơn.", 502);
+  }
   const voucherDiscount = number(order.discountAmount);
   const pointsDiscount = order.pointsDiscount == null ? null : number(order.pointsDiscount);
   const redeemedPoints = order.redeemedPoints == null ? null : integer(order.redeemedPoints);
@@ -143,9 +163,11 @@ export function normalizePosReceipt(invoiceRaw: unknown, orderRaw: unknown): Pos
     || (invoice.redeemCurrencyPerPointSnapshot == null ? null : number(invoice.redeemCurrencyPerPointSnapshot)) !== redeemCurrencyPerPointSnapshot) {
     throw new CommerceError("Ảnh chụp điểm trên biên lai không khớp đơn.", 502);
   }
+  let allocatedTierDiscount = 0;
   const items = order.items.map((rawItem) => {
       const item = record(rawItem);
       const skuId = id(item.skuId);
+      allocatedTierDiscount += number(item.tierDiscountAmount ?? 0);
       return {
         maSku: skuId, tenSpSnapshot: typeof item.productName === "string" ? item.productName : `SKU ${skuId}`,
         soLuong: id(item.quantity), tongDong: number(item.totalPrice),
@@ -157,9 +179,13 @@ export function normalizePosReceipt(invoiceRaw: unknown, orderRaw: unknown): Pos
     || Math.round(allocatedPointsDiscount * 100) !== Math.round((pointsDiscount ?? 0) * 100)) {
     throw new CommerceError("Phân bổ điểm trên biên lai không khớp đơn.", 502);
   }
+  if (Math.round(allocatedTierDiscount * 100) !== Math.round((tier.tierDiscount ?? 0) * 100)) {
+    throw new CommerceError("Phân bổ ưu đãi hạng trên biên lai không khớp đơn.", 502);
+  }
   return {
+    ...tier,
     maHoaDon: id(invoice.invoiceId), maDonHang: orderId, tongThanhToan: totalActualPaid, tienThua: number(invoice.cashChange),
-    giamGia: voucherDiscount + (pointsDiscount ?? 0), maVoucher: order.voucherId == null ? null : id(order.voucherId),
+    giamGia: voucherDiscount + (pointsDiscount ?? 0) + (tier.tierDiscount ?? 0), maVoucher: order.voucherId == null ? null : id(order.voucherId),
     diemSuDung: redeemedPoints, giamVoucher: voucherDiscount, giamDiem: pointsDiscount,
     earnedPoints, loyaltyPolicyId, loyaltyPolicyVersion, redeemCurrencyPerPointSnapshot,
     phanBoGiamXacDinh: true, items,
@@ -175,12 +201,12 @@ export async function posPay(orderId: number, body: {
     ...(body.redeemedPoints !== undefined && body.redeemedPoints !== null ? { redeemedPoints: body.redeemedPoints } : {}),
     quoteFingerprint: body.quoteFingerprint,
   }) });
-  const order = await request(`orders/${encodeURIComponent(String(orderId))}`);
+  const order = await request(`receipts/${encodeURIComponent(String(orderId))}`);
   return normalizePosReceipt(invoice, order);
 }
 
 export async function posCancel(orderId: number, reason: string): Promise<PosDraft> {
-  return draft(await request(`orders/${encodeURIComponent(String(orderId))}/cancel`, {
+  return draft(await request(`drafts/${encodeURIComponent(String(orderId))}/cancel`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason }),
   }));
 }

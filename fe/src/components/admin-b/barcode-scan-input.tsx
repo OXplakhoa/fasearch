@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Stock } from "@/lib/admin-stock-client";
 import { isDisabled, skuLabel, type SkuPickerMode } from "./sku-picker";
+import { CameraScanButton } from "./camera-scan";
 import { useToast } from "./toast";
 import "./s2.css";
 
@@ -72,12 +73,16 @@ export function BarcodeScanInput({ mode, onScan, disabled, id = "scan-input" }: 
     setState("bad"); setMessage(msg); toast.error(msg);
   }
 
+  function enqueue(code: string) {
+    queue.current.push(code);
+    void run();
+  }
+
   function submit() {
     const code = value.trim();
     if (!code) return;
     setValue("");
-    queue.current.push(code);
-    void run();
+    enqueue(code);
   }
 
   return (
@@ -101,6 +106,7 @@ export function BarcodeScanInput({ mode, onScan, disabled, id = "scan-input" }: 
           if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); submit(); }
         }}
       />
+      <CameraScanButton disabled={disabled} onCode={enqueue} />
       <span id={`${id}-msg`} className={`s2-scan-msg${state === "ok" ? " ok" : state === "bad" ? " err" : ""}`} role={state === "bad" ? "alert" : "status"} aria-live="polite">{message}</span>
     </div>
   );

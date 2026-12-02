@@ -1,17 +1,18 @@
 import type { NextRequest } from "next/server";
 import { adminIdentity } from "@/lib/server/admin-bff";
 import { authCookie, requireJsonPost } from "@/lib/server/customer-auth";
+import { DEMO_READ_ONLY_CODE, DEMO_READ_ONLY_MESSAGE, isDemoReadOnlyPayload } from "@/lib/demo-guard";
 
 const noStore = { "cache-control": "no-store" };
 const voucherMessages: Record<number, string> = {
-  4101: "Mã voucher không tồn tại.",
-  4102: "Chiến dịch hoặc mã voucher đang tạm dừng.",
+  4101: "Mã voucher chưa đúng. Kiểm tra lại nhé.",
+  4102: "Voucher đang tạm dừng.",
   4103: "Voucher chưa đến thời gian sử dụng.",
   4104: "Voucher đã hết hạn.",
   4105: "Voucher đã hết lượt sử dụng.",
   4106: "Voucher không áp dụng cho giỏ hàng này.",
-  4107: "Giá hoặc ưu đãi đã thay đổi. Hãy báo giá lại trước khi đặt hàng.",
-  4108: "Yêu cầu đặt hàng đã thay đổi. Hãy tải lại giỏ hàng.",
+  4107: "Giá hoặc ưu đãi vừa thay đổi. Kiểm tra lại giỏ hàng trước khi tiếp tục.",
+  4108: "Giỏ hàng vừa thay đổi. Tải lại giỏ hàng rồi đặt tiếp nhé.",
   4109: "Chiến dịch đã được cập nhật. Hãy tải lại trước khi sửa tiếp.",
   4202: "Chưa có chính sách điểm để đổi.",
   4203: "Chính sách điểm đang tắt; số dư vẫn được giữ.",
@@ -19,7 +20,7 @@ const voucherMessages: Record<number, string> = {
   4205: "Số dư khách đã được ghi nhận mở đầu trước đó.",
   4206: "Chính sách đã đổi. Tải lại rồi thử lại.",
   4207: "Ngưỡng hạng đã đổi. Tải lại rồi thử lại.",
-  4208: "Trạng thái điểm đã thay đổi đồng thời. Tải lại báo giá.",
+  4208: "Điểm của bạn vừa thay đổi. Kiểm tra lại giỏ hàng nhé.",
 };
 
 function jsonError(status: number, code: number | string, message: string): Response {
@@ -79,8 +80,9 @@ export async function analyticsUpstream(request: NextRequest, path: string): Pro
 }
 
 async function safeError(upstream: Response): Promise<Response> {
-  let payload: { code?: unknown } | null = null;
+  let payload: { code?: unknown; errorCode?: unknown } | null = null;
   try { payload = await upstream.json(); } catch { /* use the status-only fallback */ }
+  if (isDemoReadOnlyPayload(upstream.status, payload)) return jsonError(403, DEMO_READ_ONLY_CODE, DEMO_READ_ONLY_MESSAGE);
   const code = typeof payload?.code === "number" && Number.isSafeInteger(payload.code) ? payload.code : upstream.status;
   const errors = Array.isArray((payload as { errors?: unknown } | null)?.errors)
     ? ((payload as { errors: unknown[] }).errors).flatMap((entry) => {
@@ -93,10 +95,10 @@ async function safeError(upstream: Response): Promise<Response> {
     ? voucherMessages[code]
     : upstream.status === 401 ? "Vui lòng đăng nhập lại."
       : upstream.status === 403 ? "Bạn không có quyền thực hiện thao tác này."
-        : upstream.status === 404 ? "Không tìm thấy dữ liệu yêu cầu."
-          : upstream.status === 409 ? "Dữ liệu đã thay đổi. Tải lại rồi thử lại."
+        : upstream.status === 404 ? "Không tìm thấy nội dung bạn cần."
+          : upstream.status === 409 ? "Nội dung vừa thay đổi. Tải lại trang rồi thử lại nhé."
             : upstream.status >= 500 ? "Dịch vụ đang bận. Thử lại sau."
-              : "Dữ liệu gửi lên chưa hợp lệ.";
+              : "Chưa thực hiện được. Kiểm tra lại thông tin rồi thử lại.";
   return Response.json({ success: false, code, message, ...(errors?.length ? { errors } : {}), result: null }, { status: upstream.status, headers: noStore });
 }
 

@@ -21,11 +21,13 @@ export function PointsAdjustModal({ open, customerId, customerName, balance, onC
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [requestId, setRequestId] = useState("");
+  const [deltaLeft, setDeltaLeft] = useState(false);
+  const [noteLeft, setNoteLeft] = useState(false);
 
   const [wasOpen, setWasOpen] = useState(false);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open) { setDelta(""); setReason(""); setNote(""); setError(""); setBusy(false); setRequestId(newRequestId()); }
+    if (open) { setDelta(""); setReason(""); setNote(""); setError(""); setBusy(false); setRequestId(newRequestId()); setDeltaLeft(false); setNoteLeft(false); }
   }
 
   const value = useMemo(() => (/^[+-]?\d+$/.test(delta.trim()) ? Number(delta.trim()) : null), [delta]);
@@ -39,6 +41,8 @@ export function PointsAdjustModal({ open, customerId, customerName, balance, onC
     return "";
   })();
   const noteMissing = reason === "KHAC" && !note.trim();
+  // Báo lỗi sau khi rời ô, không chen vào lúc đang gõ (vd. mới gõ dấu "-").
+  const shownProblem = deltaLeft ? problem : "";
   const ready = value !== null && value !== 0 && !problem && reason !== "" && !noteMissing && !busy;
 
   async function submit(event?: React.FormEvent) {
@@ -67,8 +71,9 @@ export function PointsAdjustModal({ open, customerId, customerName, balance, onC
       <div className="catalog-field">
         <label htmlFor="pts-delta">Số điểm thay đổi <InfoHint>Nhập số dương để cộng, số âm để trừ. Số dư không được xuống dưới 0 hoặc thấp hơn số điểm đang giữ cho đơn chưa hoàn tất.</InfoHint></label>
         <input id="pts-delta" className="catalog-input" inputMode="numeric" autoComplete="off" placeholder="Ví dụ 50 hoặc -20" value={delta}
-          aria-invalid={problem ? true : undefined} aria-describedby={problem ? "pts-delta-err" : undefined} onChange={(e) => setDelta(e.target.value)} />
-        {problem ? <p id="pts-delta-err" className="catalog-error" role="alert">{problem}</p> : null}
+          aria-invalid={shownProblem ? true : undefined} aria-describedby={shownProblem ? "pts-delta-err" : undefined}
+          onChange={(e) => { setDelta(e.target.value); if (deltaLeft && !problem) setDeltaLeft(false); }} onBlur={() => setDeltaLeft(delta.trim() !== "")} />
+        {shownProblem ? <p id="pts-delta-err" className="catalog-error" role="alert">{shownProblem}</p> : null}
       </div>
       <div className="catalog-field">
         <label htmlFor="pts-reason">Lý do</label>
@@ -80,7 +85,7 @@ export function PointsAdjustModal({ open, customerId, customerName, balance, onC
       <div className="catalog-field">
         <label htmlFor="pts-note">Ghi chú{reason === "KHAC" ? " *" : ""}</label>
         <textarea id="pts-note" className="catalog-input" rows={3} maxLength={500} value={note} placeholder={reason === "KHAC" ? "Bắt buộc khi chọn lý do Khác" : "Tùy chọn, chỉ nhân viên thấy"}
-          aria-invalid={noteMissing && note.length > 0 ? true : undefined} onChange={(e) => setNote(e.target.value)} />
+          aria-invalid={noteMissing && noteLeft ? true : undefined} onChange={(e) => setNote(e.target.value)} onBlur={() => setNoteLeft(true)} />
         {noteMissing ? <p className="meta">Lý do Khác cần có ghi chú.</p> : null}
       </div>
       {error ? <p className="catalog-error" role="alert">{error}</p> : null}

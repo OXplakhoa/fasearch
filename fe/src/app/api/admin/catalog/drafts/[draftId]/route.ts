@@ -35,6 +35,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
 /** Xóa bản nháp: chỉ xóa hàng nháp, không động đến dữ liệu đã xuất bản/đơn hàng. */
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ draftId: string }> }) {
+  const guard = requireJsonPost(request);
+  if (guard) return guard;
   const { draftId } = await params;
   const n = draftOf({ draftId });
   if (!n) return authError("Mã Draft chưa hợp lệ.", 400);

@@ -74,7 +74,7 @@ function ProductPublicationBody({ product, onChanged }: { product: Product; onCh
   // Pure fetchers: they return the next state and never set it, so an effect can use them directly.
   const fetchMine = useCallback(async (signal?: AbortSignal): Promise<AdminDraft | null> => {
     try {
-      const drafts = await call(() => listDrafts("page=0&size=50", signal), signal);
+      const drafts = await call(() => listDrafts(`page=0&size=1&productId=${product.id}`, signal), signal);
       return drafts.find((d) => d.productId === product.id) ?? null;
     } catch {
       return null;

@@ -12,7 +12,7 @@ export type AdminNavKey = "campaigns" | "loyalty" | "reports" | "audit";
 const NAV: Array<{ key: AdminNavKey; href: string; label: string; icon: UiIcon }> = [
   { key: "campaigns", href: "/quan-tri/khuyen-mai", label: "Khuyến mãi & Voucher", icon: "ticket" },
   { key: "loyalty", href: "/quan-tri/chinh-sach-diem", label: "Chính sách điểm", icon: "spark" },
-  { key: "reports", href: "/quan-tri/bao-cao", label: "Report", icon: "chart" },
+  { key: "reports", href: "/quan-tri/bao-cao", label: "Báo cáo", icon: "chart" },
   { key: "audit", href: "/quan-tri/nhat-ky", label: "Nhật ký hệ thống", icon: "receipt" },
 ];
 

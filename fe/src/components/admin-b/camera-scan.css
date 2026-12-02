@@ -1,0 +1,25 @@
+/* Camera barcode modal. Tokens come from .admB. */
+.admB .cs-open{flex:0 0 auto;border:1px solid var(--line);border-radius:8px;width:36px;height:36px;}
+.admB .cs-stage{position:relative;aspect-ratio:4/3;border-radius:10px;overflow:hidden;background:#0d0c14;display:grid;place-items:center;}
+.admB .cs-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+.admB .cs-stage.cs-off .cs-video{visibility:hidden;}
+.admB .cs-frame{position:absolute;left:10%;right:10%;top:26%;bottom:26%;container-type:size;pointer-events:none;box-shadow:0 0 0 999px #0d0c1480;border-radius:8px;transition:opacity 160ms ease-out;}
+.admB .cs-frame i{position:absolute;width:22px;height:22px;border:3px solid #fff;opacity:.85;transition:border-color 160ms ease-out,opacity 160ms ease-out;}
+.admB .cs-frame.cs-live i{border-color:var(--accent-border);opacity:1;}
+.admB .cs-frame i.tl{left:-2px;top:-2px;border-right:0;border-bottom:0;border-top-left-radius:8px;}
+.admB .cs-frame i.tr{right:-2px;top:-2px;border-left:0;border-bottom:0;border-top-right-radius:8px;}
+.admB .cs-frame i.bl{left:-2px;bottom:-2px;border-right:0;border-top:0;border-bottom-left-radius:8px;}
+.admB .cs-frame i.br{right:-2px;bottom:-2px;border-left:0;border-top:0;border-bottom-right-radius:8px;}
+.admB .cs-line{position:absolute;left:6px;right:6px;top:8%;height:2px;border-radius:2px;background:var(--accent-border);box-shadow:0 0 10px var(--accent-border);animation:cs-sweep 1.8s ease-in-out infinite alternate;}
+/* transform only (compositor), so the sweep stays smooth while zxing runs on the main thread. */
+@keyframes cs-sweep{to{transform:translateY(82cqh);}}
+.admB .cs-hint{position:relative;margin:0;color:#fff;font-size:13px;}
+.admB .cs-error{position:relative;display:flex;flex-direction:column;align-items:center;gap:var(--s-2);padding:var(--s-4);text-align:center;color:#f1eefc;max-width:34ch;}
+.admB .cs-error p{margin:0;font-size:13px;line-height:1.5;}
+.admB .cs-sub{margin:0;min-height:18px;font-size:13px;color:var(--muted,inherit);text-align:center;}
+.admB .cs-actions{display:flex;gap:var(--s-2);justify-content:flex-end;flex-wrap:wrap;}
+.admB .cs-torch[aria-pressed="true"]{background:var(--accent-bg);border-color:var(--accent-border);color:var(--accent-strong);}
+.admB .s2-scan .cs-open{margin-left:auto;}
+@media (max-width:520px){.admB .cs-actions .secondary{flex:1 1 0;min-height:44px;}.admB .cs-open{width:44px;height:44px;}}
+@media (prefers-reduced-motion:reduce){.admB .cs-line{animation:none;top:50%;}.admB .cs-frame,.admB .cs-frame i{transition:none;}}
+html[data-motion="off"] .admB .cs-line{animation:none;top:50%;}

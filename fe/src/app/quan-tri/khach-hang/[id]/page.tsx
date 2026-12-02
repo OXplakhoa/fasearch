@@ -11,11 +11,13 @@ import { TierBadge } from "@/components/admin-b/tier";
 import { useToast } from "@/components/admin-b/toast";
 import { InfoHint } from "@/components/admin-b/info-hint";
 import { PointsAdjustModal } from "@/components/admin-b/points-adjust-modal";
+import { CustomerOrders } from "@/components/admin-b/customer-orders";
 import { PointsHistory } from "@/components/admin-b/points-history";
-import { useAdminCan } from "@/components/admin-b/use-admin-role";
+import { useAdminCan, useIsDemo } from "@/components/admin-b/use-admin-role";
+import { DEMO_READ_ONLY_TOOLTIP } from "@/lib/demo-guard";
 import { deleteCustomer, getCustomer, type Customer } from "@/lib/admin-customer-client";
 export default function AdminCustomerDetailPage() {
-  const { id } = useParams<{ id: string }>(); const can = useAdminCan(); const router = useRouter(); const toast = useToast();
+  const { id } = useParams<{ id: string }>(); const can = useAdminCan(); const isDemo = useIsDemo(); const router = useRouter(); const toast = useToast();
   const [c, setC] = useState<Customer | null>(null); const [error, setError] = useState(""); const [loading, setLoading] = useState(true);
   const [adjusting, setAdjusting] = useState(false); const [historyKey, setHistoryKey] = useState(0);
   const [deleting, setDeleting] = useState(false); const [deleteIssue, setDeleteIssue] = useState(""); const [deleteBusy, setDeleteBusy] = useState(false);
@@ -31,7 +33,7 @@ export default function AdminCustomerDetailPage() {
   return <AdminShellB active="customers" title="Chi tiết khách hàng">
     <div className="page-head pd-head">
       <div className="page-head-title"><div className="l3-title-stack"><Link className="back-link" href="/quan-tri/khach-hang">← Khách hàng</Link><h1>{displayName}</h1></div></div>
-      {c && can("CUSTOMER_DELETE") ? <div className="page-head-actions"><button className="danger" type="button" disabled={deleteBusy} onClick={() => { setDeleteIssue(""); setDeleting(true); }}>Xóa khách hàng</button></div> : null}
+      {c && can("CUSTOMER_DELETE") ? <div className="page-head-actions"><button className="danger" type="button" disabled={deleteBusy || isDemo} title={isDemo ? DEMO_READ_ONLY_TOOLTIP : undefined} data-demo-tooltip={isDemo ? DEMO_READ_ONLY_TOOLTIP : undefined} onClick={() => { setDeleteIssue(""); setDeleting(true); }}>Xóa khách hàng</button></div> : null}
     </div>
     <DeleteReasonPanel
       open={deleting}
@@ -52,16 +54,20 @@ export default function AdminCustomerDetailPage() {
       <div className="form-side"><section className="form-card"><h2 className="l3-card-title">Hạng và điểm <InfoHint>Hạng và điểm do hệ thống tính từ đơn hàng, không sửa tại đây.</InfoHint></h2>
         <dl className="l3-stats">
           <div><dt>Hạng</dt><dd><TierBadge name={c.tierName} /></dd></div>
-          <div><dt>Điểm tích lũy</dt><dd className="l3-big"><Num value={c.accumulatePoint ?? 0} tone="amber" /></dd></div>
+          <div><dt>Điểm tích lũy</dt><dd className="l3-big"><Num value={c.accumulatePoint} tone="amber" /></dd></div>
         </dl>
-        {can("LOYALTY_ADJUST") ? <button className="secondary pts-adjust-btn" type="button" onClick={() => setAdjusting(true)}>Điều chỉnh điểm</button> : null}
+        {!isDemo && can("LOYALTY_ADJUST") ? <button className="secondary pts-adjust-btn" type="button" onClick={() => setAdjusting(true)}>Điều chỉnh điểm</button> : null}
       </section></div>
     </div> : null}
-    {c && can("CUSTOMER_VIEW") ? <section className="form-card pts-card" aria-labelledby="pts-history-title">
+    {c && !isDemo && can("CUSTOMER_VIEW") ? <section className="form-card pts-card" aria-labelledby="pts-history-title">
       <div className="pts-card-head"><h2 id="pts-history-title">Lịch sử điểm <InfoHint>Mỗi dòng là một bút toán không sửa hay xóa được. Điều chỉnh sai thì ghi một điều chỉnh mới ngược lại.</InfoHint></h2></div>
       <PointsHistory customerId={id} refreshKey={historyKey} />
     </section> : null}
-    {c && can("LOYALTY_ADJUST") ? <PointsAdjustModal open={adjusting} customerId={id} customerName={displayName} balance={c.accumulatePoint ?? 0}
+    {c && can("ORDER_VIEW") ? <section className="form-card pts-card" aria-labelledby="cust-orders-title">
+      <div className="pts-card-head"><h2 id="cust-orders-title">Đơn hàng</h2></div>
+      <CustomerOrders customerId={id} />
+    </section> : null}
+    {c && !isDemo && can("LOYALTY_ADJUST") ? <PointsAdjustModal open={adjusting} customerId={id} customerName={displayName} balance={c.accumulatePoint ?? 0}
       onClose={() => setAdjusting(false)}
       onDone={(r) => { setC({ ...c, accumulatePoint: r.balanceAfter ?? c.accumulatePoint }); setHistoryKey((k) => k + 1); setAdjusting(false); }} /> : null}
   </AdminShellB>;

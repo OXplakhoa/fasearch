@@ -8,10 +8,12 @@ import { PageHeader } from "@/components/admin-b/page-header";
 import { TableSkeleton } from "@/components/admin-b/skeleton";
 import { StatusBadge, type Tone } from "@/components/admin-b/status-badge";
 import { useToast } from "@/components/admin-b/toast";
-import { useAdminCan } from "@/components/admin-b/use-admin-role";
+import { useAdminCan, useIsDemo } from "@/components/admin-b/use-admin-role";
 import { Pager } from "@/components/admin-b/pagination";
 import { formatDateTime, formatNumber } from "@/lib/admin-format";
-import { addCampaignCode, createCampaign, fetchCampaign, fetchCampaigns, updateCampaign, type Campaign, type PromotionCode } from "@/lib/promotions-client";
+import { addCampaignCode, createCampaign, fetchCampaign, fetchCampaigns, updateCampaign, type Campaign, type VoucherRules } from "@/lib/promotions-client";
+import { useT } from "@/i18n/provider";
+import { CampaignCodes } from "./campaign-codes";
 import { benefitErrorMessage } from "@/lib/benefits";
 
 type ListState =
@@ -20,20 +22,6 @@ type ListState =
   | { kind: "error"; message: string; status: number };
 
 type StateTone = Tone;
-
-function stateLabel(s: string): string {
-  switch (s) {
-    case "NHAP": return "Draft";
-    case "HOAT_DONG": return "Đang chạy";
-    case "TAM_DUNG": return "Tạm dừng";
-    case "HET_HAN": return "Hết hạn";
-    default: return s;
-  }
-}
-function codeStatusLabel(s: string): string {
-  if (s === "ACTIVE") return "Đang hoạt động";
-  return s;
-}
 
 /** dd/MM/yyyy HH:mm, không microsecond, không hậu tố múi giờ. */
 const fmtDateTime = formatDateTime;
@@ -72,18 +60,26 @@ function campaignPhase(c: Pick<Campaign, "ngayBatDau" | "ngayKetThuc">, now: num
   if (Number.isFinite(start) && now < start) return "upcoming";
   return "running";
 }
-function effectiveStatus(c: Campaign, now: number): { label: string; tone: StateTone; storedDiffers: boolean } {
+function effectiveStatus(c: Campaign, now: number): { label: string; tone: StateTone } {
   const phase = campaignPhase(c, now);
-  const stored = stateLabel(c.trangThai);
-  if (phase === "ended") return { label: "Đã kết thúc", tone: "gray", storedDiffers: stored !== "Đã kết thúc" };
-  if (phase === "upcoming") return { label: "Chưa bắt đầu", tone: "blue", storedDiffers: stored !== "Chưa bắt đầu" };
-  if (c.trangThai === "TAM_DUNG") return { label: "Tạm dừng", tone: "amber", storedDiffers: false };
-  return { label: "Đang chạy", tone: "green", storedDiffers: stored !== "Đang chạy" };
+  if (phase === "ended") return { label: "Đã kết thúc", tone: "gray" };
+  if (phase === "upcoming") return { label: "Chưa bắt đầu", tone: "blue" };
+  if (c.trangThai === "TAM_DUNG") return { label: "Tạm dừng", tone: "amber" };
+  return { label: "Đang chạy", tone: "green" };
 }
 
+type FormValues = { tenCtkm: string; loaiGiam: string; giaTriGiam: string; ngayBatDau: string; ngayKetThuc: string; maSpApDung: string; dieuKienApDung: string; minimumSubtotal: string; maximumDiscount: string; customerUseLimit: string; excludeSaleItems: boolean };
+const EMPTY_FORM: FormValues = { tenCtkm: "", loaiGiam: "PHAN_TRAM", giaTriGiam: "", ngayBatDau: "", ngayKetThuc: "", maSpApDung: "", dieuKienApDung: "", minimumSubtotal: "", maximumDiscount: "", customerUseLimit: "", excludeSaleItems: false };
 
-type FormValues = { tenCtkm: string; loaiGiam: string; giaTriGiam: string; ngayBatDau: string; ngayKetThuc: string; maSpApDung: string; dieuKienApDung: string };
-const EMPTY_FORM: FormValues = { tenCtkm: "", loaiGiam: "PHAN_TRAM", giaTriGiam: "", ngayBatDau: "", ngayKetThuc: "", maSpApDung: "", dieuKienApDung: "" };
+function parseRules(form: FormValues): VoucherRules | null {
+  const minimum = form.minimumSubtotal.trim();
+  const maximum = form.loaiGiam === "FREE_SHIP" ? "" : form.maximumDiscount.trim();
+  const limit = form.customerUseLimit.trim();
+  const validMoney = (value: string) => value === "" || (/^\d{1,13}(?:\.\d{1,2})?$/.test(value) && Number(value) > 0);
+  if (!validMoney(minimum) || !validMoney(maximum) || (limit !== "" && (!/^\d{1,10}$/.test(limit) || Number(limit) < 1 || Number(limit) > 2_147_483_647))) return null;
+  return { minimumSubtotal: minimum ? Number(minimum) : null, maximumDiscount: maximum ? Number(maximum) : null,
+    customerUseLimit: limit ? Number(limit) : null, excludeSaleItems: form.excludeSaleItems };
+}
 
 function valueHint(loai: string): string {
   return loai === "PHAN_TRAM" ? "Phần trăm giảm trên giá trị đơn, tối đa 100%." : loai === "SO_TIEN" ? "Số tiền giảm cố định cho mỗi đơn, đơn vị VND." : "Miễn phí giao hàng cho đơn áp dụng; không cần nhập giá trị.";
@@ -91,6 +87,7 @@ function valueHint(loai: string): string {
 
 /** Same fields for create and edit: name, discount and the two dates share one row. */
 function CampaignFields({ prefix, form, setForm }: { prefix: string; form: FormValues; setForm: (next: FormValues) => void }) {
+  const t = useT();
   return (
     <>
       <div className="catalog-field">
@@ -120,9 +117,24 @@ function CampaignFields({ prefix, form, setForm }: { prefix: string; form: FormV
         </div>
       </div>
       <div className="catalog-field">
-        <label htmlFor={`${prefix}-condition`}>Điều kiện áp dụng</label>
-        <input id={`${prefix}-condition`} className="catalog-input" value={form.dieuKienApDung} onChange={(e) => setForm({ ...form, dieuKienApDung: e.target.value })} placeholder="Ví dụ: đơn từ 2 sản phẩm" />
+        <label htmlFor={`${prefix}-condition`}>{t("Mô tả hiển thị")}</label>
+        <input id={`${prefix}-condition`} className="catalog-input" value={form.dieuKienApDung} onChange={(e) => setForm({ ...form, dieuKienApDung: e.target.value })} maxLength={1000} />
       </div>
+      <div className="l3-grid4">
+        <div className="catalog-field">
+          <label htmlFor={`${prefix}-minimum`}>{t("Tiền hàng áp dụng tối thiểu (₫)")}</label>
+          <input id={`${prefix}-minimum`} className="catalog-input" inputMode="decimal" value={form.minimumSubtotal} onChange={(e) => setForm({ ...form, minimumSubtotal: e.target.value })} />
+        </div>
+        {form.loaiGiam !== "FREE_SHIP" ? <div className="catalog-field">
+          <label htmlFor={`${prefix}-maximum`}>{t("Mức giảm tối đa (₫)")}</label>
+          <input id={`${prefix}-maximum`} className="catalog-input" inputMode="decimal" value={form.maximumDiscount} onChange={(e) => setForm({ ...form, maximumDiscount: e.target.value })} />
+        </div> : null}
+        <div className="catalog-field">
+          <label htmlFor={`${prefix}-limit`}>{t("Lượt dùng mỗi khách")}</label>
+          <input id={`${prefix}-limit`} className="catalog-input" inputMode="numeric" value={form.customerUseLimit} onChange={(e) => setForm({ ...form, customerUseLimit: e.target.value })} />
+        </div>
+      </div>
+      <label><input type="checkbox" checked={form.excludeSaleItems} onChange={(e) => setForm({ ...form, excludeSaleItems: e.target.checked })} /> {t("Loại trừ sản phẩm đang sale")}</label>
       <div className="catalog-field">
         <label htmlFor={`${prefix}-products`}>Mã sản phẩm áp dụng <InfoHint label="Giải thích phạm vi">Danh sách mã sản phẩm (số), cách nhau bởi dấu phẩy. Để trống nghĩa là áp dụng cho tất cả sản phẩm.</InfoHint></label>
         <input id={`${prefix}-products`} className="catalog-input" value={form.maSpApDung} onChange={(e) => setForm({ ...form, maSpApDung: e.target.value })} placeholder="Ví dụ: 101, 102 — để trống là mọi sản phẩm" />
@@ -131,22 +143,12 @@ function CampaignFields({ prefix, form, setForm }: { prefix: string; form: FormV
   );
 }
 
-/** Limit-aware usage: blue used, violet held, thin bar when a limit exists. */
-function Usage({ code }: { code: PromotionCode }) {
-  const limit = code.soLuongPhatHanh;
-  if (limit === null) return <span className="meta">Không giới hạn</span>;
-  const usedPct = Math.min(100, (code.daSuDung / limit) * 100);
-  const heldPct = Math.min(100 - usedPct, (code.soLuongGiuCho / limit) * 100);
-  return (
-    <span className="l3-usage" role="img" aria-label={`Đã dùng ${code.daSuDung}, đang giữ ${code.soLuongGiuCho} trên ${limit}`}>
-      <span className="l3-usage-bar"><span className="l3-usage-used" style={{ width: `${usedPct}%` }} /><span className="l3-usage-held" style={{ width: `${heldPct}%` }} /></span>
-      <span className="l3-usage-text">{formatNumber(code.daSuDung + code.soLuongGiuCho)}/{formatNumber(limit)}</span>
-    </span>
-  );
-}
-
 export default function CampaignsPage() {
-  const toast = useToast(); const can = useAdminCan(); const canManagePromo = can("PROMOTION_MANAGE");
+  const toast = useToast();
+  const t = useT();
+  const can = useAdminCan();
+  const demo = useIsDemo();
+  const canManagePromo = can("PROMOTION_MANAGE") && !demo;
   const [loai, setLoai] = useState("");
   const [trangThai, setTrangThai] = useState("");
   const [page, setPage] = useState(0);
@@ -163,6 +165,7 @@ export default function CampaignsPage() {
   const [issue, setIssue] = useState("");
   const [codeForm, setCodeForm] = useState({ maCode: "", soLuong: "" });
   const [createdCode, setCreatedCode] = useState("");
+  const [codeRevision, refreshCodes] = useState(0);
   const [createdNotice, setCreatedNotice] = useState<{ maKm: number; ten: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
@@ -228,19 +231,6 @@ export default function CampaignsPage() {
       setDetailError(benefitErrorMessage(st, null, "Không tải được chi tiết."));
     }
   }
-  async function reloadDetail(id: number) {
-    const seq = detailSeq.current;
-    try {
-      const fetched = await fetchCampaign(id);
-      if (seq !== detailSeq.current) return;
-      setDetail(fetched);
-      setNow(clockNow());
-    } catch (e) {
-      if (seq !== detailSeq.current) return;
-      const st = (e as { status?: number })?.status ?? 0;
-      setIssue(benefitErrorMessage(st, null, "Không tải được chi tiết."));
-    }
-  }
   function closeDetail() {
     if (busy || editBusy) return;
     detailSeq.current++;
@@ -271,11 +261,13 @@ export default function CampaignsPage() {
       setFormIssue("Mã sản phẩm áp dụng: danh sách số, cách nhau bởi dấu phẩy (để trống = tất cả).");
       return;
     }
+    const rules = parseRules(form);
+    if (!rules) { setFormIssue(t("Kiểm tra các giới hạn Voucher.")); return; }
     setFormIssue("");
     setBusy(true);
     try {
       const created = await createCampaign({
-        tenCtkm, loaiGiam: form.loaiGiam as Campaign["loaiGiam"], giaTriGiam,
+        tenCtkm, loaiGiam: form.loaiGiam as Campaign["loaiGiam"], giaTriGiam, rules,
         ngayBatDau: inputToWire(form.ngayBatDau) ?? form.ngayBatDau,
         ngayKetThuc: inputToWire(form.ngayKetThuc) ?? form.ngayKetThuc,
         ...(form.dieuKienApDung.trim() ? { dieuKienApDung: form.dieuKienApDung.trim() } : {}),
@@ -368,7 +360,7 @@ export default function CampaignsPage() {
       const created = await addCampaignCode(detail.maKm, { maCode, soLuongPhatHanh: soLuong });
       setCreatedCode(`${created.maCode} (đã dùng ${created.daSuDung} · đang giữ ${created.soLuongGiuCho} / ${created.soLuongPhatHanh ?? "∞"})`);
       toast.success(`Đã phát hành Voucher ${created.maCode}.`);
-      void reloadDetail(detail.maKm);
+      refreshCodes((revision) => revision + 1);
       setCodeForm({ maCode: "", soLuong: "" });
       load();
     } catch (e) {
@@ -435,7 +427,7 @@ export default function CampaignsPage() {
                         <td data-label="Mức giảm" className="num"><strong className="t-violet">{discountLabel(c)}</strong></td>
                         <td data-label="Bắt đầu" className="cell-date">{fmtDateTime(c.ngayBatDau)}</td>
                         <td data-label="Kết thúc" className="cell-date">{fmtDateTime(c.ngayKetThuc)}</td>
-                        <td data-label="Trạng thái"><StatusBadge status="CAMPAIGN" tone={status.tone} label={status.label} />{status.storedDiffers ? <small className="l3-id">Lưu: {stateLabel(c.trangThai)}</small> : null}</td>
+                        <td data-label="Trạng thái"><StatusBadge status="CAMPAIGN" tone={status.tone} label={status.label} /></td>
                       </tr>
                     );
                   })}
@@ -482,7 +474,7 @@ export default function CampaignsPage() {
             <StatusBadge status="CAMPAIGN" tone={detailStatus.tone} label={detailStatus.label} />
             <span className="l3-detail-meta">Mức giảm <strong className="t-violet">{discountLabel(detail)}</strong></span>
             <span className="l3-detail-meta">Phiên bản <strong>{detail.phienBan}</strong></span>
-            <span className="l3-detail-meta">Voucher đã phát hành <strong className="t-blue">{detail.codes.length}</strong></span>
+            <span className="l3-detail-meta">{t("Cài đặt chương trình")} <strong>{detail.trangThai === "HOAT_DONG" ? t("Đã bật") : t("Đã tắt")}</strong></span>
           </div>
           {createdNotice && createdNotice.maKm === detail.maKm ? (
             <div className="catalog-warning l3-notice" role="status">
@@ -497,12 +489,12 @@ export default function CampaignsPage() {
           ) : null}
           <div className="l3-tabs" role="tablist" aria-label="Chi tiết chương trình">
             <button type="button" role="tab" id="ct-tab-info" aria-selected={tab === "info"} aria-controls="ct-panel" onClick={() => setTab("info")}>Thông tin</button>
-            <button type="button" role="tab" id="ct-tab-codes" aria-selected={tab === "codes"} aria-controls="ct-panel" onClick={() => setTab("codes")}>Voucher <span className="l3-tab-count">{detail.codes.length}</span></button>
+            <button type="button" role="tab" id="ct-tab-codes" aria-selected={tab === "codes"} aria-controls="ct-panel" onClick={() => setTab("codes")}>Voucher</button>
           </div>
           <div id="ct-panel" role="tabpanel" aria-labelledby={`ct-tab-${tab}`} className="l3-panel">
             {/* The edit form stays mounted while the codes tab is shown, so unsaved edits survive a tab switch. */}
             <div hidden={tab !== "info"}>
-              <EditCampaignForm key={`${detail.maKm}:${detail.phienBan}`} campaign={detail} formId="ct-edit-form" onBusyChange={setEditBusy} onSaved={(c) => { setDetail(c); toast.success("Đã lưu phiên bản mới."); load(); }} />
+              <EditCampaignForm key={`${detail.maKm}:${detail.phienBan}`} campaign={detail} canEdit={canManagePromo} formId="ct-edit-form" onBusyChange={setEditBusy} onSaved={(c) => { setDetail(c); toast.success("Đã lưu phiên bản mới."); load(); }} />
             </div>
             {tab === "codes" ? (
               <>
@@ -518,26 +510,7 @@ export default function CampaignsPage() {
                   <button className="primary" type="submit" disabled={busy}>{busy ? "Đang phát hành…" : "Phát hành Voucher"}</button>
                 </form> : null}
                 {createdCode ? <p className="meta" role="status">Đã phát hành: <strong>{createdCode}</strong></p> : null}
-                {detail.codes.length === 0 ? <div className="order-empty"><strong>Chưa phát hành Voucher cho chương trình này</strong><p>Nhập Voucher ở trên để tạo Voucher đầu tiên.</p></div> : (
-                  <div className="table-scroll sticky-head table-cards" tabIndex={0} aria-label="Voucher đã phát hành">
-                    <table className="review-orders-table l3-table">
-                      <caption className="sr-only">Voucher đã phát hành; lượt dùng và lượt giữ được cập nhật tự động.</caption>
-                      <thead><tr><th>Voucher</th><th>Trạng thái</th><th className="num">Đã dùng</th><th className="num">Đang giữ</th><th>Phát hành</th></tr></thead>
-                      <tbody>
-                        {detail.codes.map((code) => (
-                          <tr key={code.maVoucher}>
-                            <td data-label="Voucher" className="cell-title"><code className="l3-code">{code.maCode}</code></td>
-                            <td data-label="Trạng thái"><StatusBadge status="CODE" tone={code.trangThai === "ACTIVE" ? "green" : "amber"} label={codeStatusLabel(code.trangThai)} /></td>
-                            <td data-label="Đã dùng" className="num"><span className={code.daSuDung > 0 ? "t-blue" : "t-gray"}>{formatNumber(code.daSuDung)}</span></td>
-                            <td data-label="Đang giữ" className="num"><span className={code.soLuongGiuCho > 0 ? "t-violet" : "t-gray"}>{formatNumber(code.soLuongGiuCho)}</span></td>
-                            <td data-label="Phát hành"><Usage code={code} /></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-                <div className="l3-reload"><button className="text-link" type="button" disabled={busy} onClick={() => void reloadDetail(detail.maKm)}>Tải lại số liệu</button></div>
+                <CampaignCodes key={detail.maKm} campaignId={detail.maKm} canManage={canManagePromo} refresh={codeRevision} />
               </>
             ) : null}
             {issue ? <p className="catalog-error" role="alert">{issue}</p> : null}
@@ -548,12 +521,13 @@ export default function CampaignsPage() {
   );
 }
 
-function EditCampaignForm({ campaign, formId, onBusyChange, onSaved }: { campaign: Campaign; formId: string; onBusyChange: (busy: boolean) => void; onSaved: (c: Campaign) => void }) {
-  const [form, setForm] = useState<FormValues>({ tenCtkm: campaign.tenCtkm, loaiGiam: campaign.loaiGiam, giaTriGiam: String(campaign.giaTriGiam), ngayBatDau: fmtDateTime(campaign.ngayBatDau), ngayKetThuc: fmtDateTime(campaign.ngayKetThuc), dieuKienApDung: campaign.dieuKienApDung ?? "", maSpApDung: campaign.maSpApDung.join(", ") });
+function EditCampaignForm({ campaign, canEdit, formId, onBusyChange, onSaved }: { campaign: Campaign; canEdit: boolean; formId: string; onBusyChange: (busy: boolean) => void; onSaved: (c: Campaign) => void }) {
+  const t = useT();
+  const [form, setForm] = useState<FormValues>({ ...EMPTY_FORM, minimumSubtotal: campaign.rules.minimumSubtotal?.toString() ?? "", maximumDiscount: campaign.rules.maximumDiscount?.toString() ?? "", customerUseLimit: campaign.rules.customerUseLimit?.toString() ?? "", excludeSaleItems: campaign.rules.excludeSaleItems, tenCtkm: campaign.tenCtkm, loaiGiam: campaign.loaiGiam, giaTriGiam: String(campaign.giaTriGiam), ngayBatDau: fmtDateTime(campaign.ngayBatDau), ngayKetThuc: fmtDateTime(campaign.ngayKetThuc), dieuKienApDung: campaign.dieuKienApDung ?? "", maSpApDung: campaign.maSpApDung.join(", ") });
   const [issue, setIssue] = useState("");
   const [busy, setBusy] = useState(false);
   async function save() {
-    if (busy) return;
+    if (busy || !canEdit) return;
     const tenCtkm = form.tenCtkm.trim();
     const giaTriGiam = form.loaiGiam === "FREE_SHIP" ? 1 : Number(form.giaTriGiam);
     const maSpApDung = parseSpIds(form.maSpApDung);
@@ -561,9 +535,11 @@ function EditCampaignForm({ campaign, formId, onBusyChange, onSaved }: { campaig
       setIssue("Kiểm tra tên, mức giảm, khoảng thời gian và danh sách sản phẩm.");
       return;
     }
+    const rules = parseRules(form);
+    if (!rules) { setIssue(t("Kiểm tra các giới hạn Voucher.")); return; }
     setBusy(true); onBusyChange(true); setIssue("");
     try {
-      onSaved(await updateCampaign(campaign.maKm, { phienBan: campaign.phienBan, tenCtkm, loaiGiam: form.loaiGiam as Campaign["loaiGiam"], giaTriGiam, ngayBatDau: inputToWire(form.ngayBatDau) ?? form.ngayBatDau, ngayKetThuc: inputToWire(form.ngayKetThuc) ?? form.ngayKetThuc, dieuKienApDung: form.dieuKienApDung, maSpApDung }));
+      onSaved(await updateCampaign(campaign.maKm, { phienBan: campaign.phienBan, tenCtkm, loaiGiam: form.loaiGiam as Campaign["loaiGiam"], giaTriGiam, ngayBatDau: inputToWire(form.ngayBatDau) ?? form.ngayBatDau, ngayKetThuc: inputToWire(form.ngayKetThuc) ?? form.ngayKetThuc, dieuKienApDung: form.dieuKienApDung, maSpApDung, rules }));
     } catch (e) {
       const st = (e as { status?: number })?.status ?? 0;
       setIssue(st === 409 ? "Chương trình đã thay đổi ở phiên khác. Tải lại chi tiết rồi sửa tiếp." : benefitErrorMessage(st, null, e instanceof Error ? e.message : "Lưu thất bại."));
@@ -572,7 +548,9 @@ function EditCampaignForm({ campaign, formId, onBusyChange, onSaved }: { campaig
   return (
     <form id={formId} className="catalog-form" aria-label="Sửa chương trình" noValidate onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <p className="l3-form-note">Lưu thành phiên bản mới <InfoHint label="Giải thích phiên bản">Lưu thành phiên bản mới; phiên bản đang dùng cho đơn đã chốt không đổi.</InfoHint></p>
-      <CampaignFields prefix="ct-edit" form={form} setForm={setForm} />
+      <fieldset className="catalog-form" disabled={!canEdit} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+        <CampaignFields prefix="ct-edit" form={form} setForm={setForm} />
+      </fieldset>
       {issue ? <p className="catalog-error" role="alert">{issue}</p> : null}
     </form>
   );

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { stockSort, stockStatus } from "@/lib/stock-worklist";
 import { StockListClient } from "./stock-client";
 
 export const metadata: Metadata = { title: "Tồn kho | FaSearch Admin" };
@@ -14,6 +15,8 @@ export default async function StockListPage({
   return (
     <StockListClient
       initialKeyword={one(params.keyword)}
+      initialStatus={stockStatus(one(params.status))}
+      initialSort={stockSort(one(params.sort))}
       initialPage={Number.isFinite(page) && page > 0 ? Math.trunc(page) : 0}
     />
   );

@@ -1,0 +1,15 @@
+@media (max-width: 680px) {
+  :global(.admB) .heading > :global(.page-head) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--s-2);
+  }
+
+  .heading :global(.page-head-title h1) {
+    overflow-wrap: anywhere;
+  }
+
+  .heading :global(.page-head .page-head-actions) {
+    justify-content: flex-start;
+  }
+}

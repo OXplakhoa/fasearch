@@ -15,6 +15,8 @@ export default async function AdminCustomersPage({
     <AdminCustomersClient
       initialKeyword={one(params.keyword)}
       initialPage={Number.isFinite(page) && page > 0 ? Math.trunc(page) : 0}
+      initialTierId={one(params.tierId)}
+      initialAccountStatus={one(params.accountStatus)}
     />
   );
 }

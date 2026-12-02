@@ -13,9 +13,11 @@ import { MONEY_INVALID } from "@/lib/money-input";
 import { SkuPicker, skuLabel } from "@/components/admin-b/sku-picker";
 import { BarcodeScanInput, type ScanResult } from "@/components/admin-b/barcode-scan-input";
 import { createImport, StockError, type Stock } from "@/lib/admin-stock-client";
+import { receiptKey, type ReceiptKeySlot } from "@/lib/receipt-key";
 type Line = { key: number; skuId: string; quantity: string; price: string };
 export default function NewImportPage() {
   const role = useAdminRole(); const can = useAdminCan(); const router = useRouter(); const toast = useToast();
+  const submitKey = useRef<ReceiptKeySlot["current"]>(null);
   const [supplier, setSupplier] = useState(""); const [note, setNote] = useState("");
   const [lines, setLines] = useState<Line[]>(() => {
     const q = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("sku");
@@ -72,7 +74,8 @@ export default function NewImportPage() {
     const items = lines.map((l) => ({ skuId: Number(l.skuId), quantity: Number(l.quantity), importPrice: Number(l.price) }));
     busyRef.current = true; setBusy(true); setServerError(""); setUncertain(false);
     try {
-      const receipt = await createImport({ supplierName: supplier.trim(), note, items });
+      const body = { supplierName: supplier.trim(), note, items };
+      const receipt = await createImport(body, receiptKey(submitKey, body));
       toast.success("Đã tạo phiếu nhập kho. Tồn kho đã được cộng.");
       // Stay busy after success: the page is navigating away and a second click must not create another receipt.
       router.push(`/quan-tri/phieu-nhap/${receipt.receiptId}`);

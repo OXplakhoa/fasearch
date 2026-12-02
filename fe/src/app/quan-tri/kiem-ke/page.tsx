@@ -9,19 +9,20 @@ import { TableSkeleton } from "@/components/admin-b/skeleton";
 import { Num, StatusBadge } from "@/components/admin-b/status-badge";
 import { useFilteredPage } from "@/components/admin-b/use-filtered-page";
 import { formatDateTime } from "@/lib/admin-format";
-import { useAdminCan } from "@/components/admin-b/use-admin-role";
+import { useAdminCan, useIsDemo } from "@/components/admin-b/use-admin-role";
 import { getStocktakePage, statusLabel, type StocktakeSummary } from "@/lib/admin-stocktake-client";
 const STATUS = [["", "Mọi trạng thái"], ["PENDING_APPROVAL", "Chờ duyệt"], ["RECONCILED", "Đã đối soát"], ["CANCELLED", "Đã hủy"]];
 export default function StocktakeListPage() {
   const can = useAdminCan();
+  const isDemo = useIsDemo();
   const [code, setCode] = useState("");
   const [status, setStatus] = useState("");
   const list = useFilteredPage<StocktakeSummary>((q) => getStocktakePage(q), { stocktakeCode: code, status }, "Không tải được phiếu kiểm kê.");
   const rows = list.data?.content ?? [];
-  const canWrite = can("STOCKTAKE_CREATE");
+  const canWrite = !isDemo && can("STOCKTAKE_CREATE");
   const filtered = Boolean(code.trim() || status);
   return <AdminShellB active="stocktakes" title="Kiểm kê">
-    <PageHeader title="Kiểm kê" hint={`Phiếu ghi nhận số đếm thực tế; tồn kho không tự thay đổi khi ghi nhận kiểm kê.${canWrite ? "" : " Tài khoản hiện tại chỉ đọc."}`}
+    <PageHeader title="Kiểm kê"
       actions={canWrite ? <Link className="primary" href="/quan-tri/kiem-ke/moi">Tạo phiếu kiểm kê</Link> : null} />
     <form className="orders-filters l3-filters" role="search" onSubmit={(e) => e.preventDefault()}>
       <div className="catalog-field"><label className="sr-only" htmlFor="st-code">Mã phiếu</label><input id="st-code" className="catalog-input" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Tìm mã phiếu" /></div>

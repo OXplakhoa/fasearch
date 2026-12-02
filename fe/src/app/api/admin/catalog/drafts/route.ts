@@ -13,7 +13,13 @@ export async function GET(request: NextRequest) {
   if (!/^\d+$/.test(page) || !/^\d+$/.test(size)) {
     return authError("Tham số phân trang chưa hợp lệ.", 400);
   }
-  return catalogRead(request, `/api/v1/admin/products/drafts?page=${page}&size=${size}`);
+  const productId = url.searchParams.get("productId");
+  if (productId !== null && (!/^[1-9]\d*$/.test(productId) || !Number.isSafeInteger(Number(productId)))) {
+    return authError("Mã sản phẩm chưa hợp lệ.", 400);
+  }
+  const query = new URLSearchParams({ page, size });
+  if (productId) query.set("productId", productId);
+  return catalogRead(request, `/api/v1/admin/products/drafts?${query}`);
 }
 
 /**

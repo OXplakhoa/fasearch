@@ -11,18 +11,10 @@ async function read<T>(r: Response, fallback: string): Promise<T> {
   return j.result;
 }
 
-const products = new Map<number, Promise<ProductInfo>>();
-
 export async function loadLabelItem(skuId: number, signal?: AbortSignal): Promise<LabelItem> {
   const info = await read<BarcodeInfo>(await fetch(`/api/admin/catalog/variants/${skuId}/barcode`, { cache: "no-store", signal }), "Không đọc được SKU.");
   if (!info.barcode) throw new Error("SKU chưa có Barcode.");
-  let p = products.get(info.productId);
-  if (!p) {
-    p = fetch(`/api/admin/catalog/products/${info.productId}`, { cache: "no-store", signal }).then((r) => read<ProductInfo>(r, "Không đọc được giá sản phẩm."));
-    products.set(info.productId, p);
-    p.catch(() => products.delete(info.productId));
-  }
-  const prod = await p;
+  const prod = await read<ProductInfo>(await fetch(`/api/admin/catalog/products/${info.productId}`, { cache: "no-store", signal }), "Không đọc được giá sản phẩm.");
   const extra = prod.variants?.find((v) => v.skuId === skuId)?.additionalPrice ?? 0;
   return { skuId: info.skuId, productId: info.productId, productName: info.productName, color: info.color, size: info.size, price: (prod.price ?? info.price ?? 0) + (extra ?? 0), barcode: info.barcode };
 }

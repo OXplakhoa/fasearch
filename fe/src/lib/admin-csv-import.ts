@@ -22,6 +22,9 @@ export const IMPORT_HEADERS = [
   "Giá cộng thêm",
 ] as const;
 
+/** Columns that must be filled on every row; shown with * in the import hint. */
+export const IMPORT_REQUIRED: readonly string[] = ["Tên sản phẩm", "Danh mục", "Giá bán"];
+
 export type CsvRowError = { row: number; column: string; code: string; message: string };
 export type CsvImportDraft = { draftId: number; productName: string; skuCount: number };
 export type CsvImportResult = {

@@ -9,12 +9,14 @@ import { Pager } from "./pagination";
 import { TableSkeleton } from "./skeleton";
 import { InfoHint } from "./info-hint";
 import { Num, StatusBadge, type Tone } from "./status-badge";
+import { useIsDemo } from "./use-admin-role";
 
 const TYPE_TONE: Record<string, Tone> = { EARN: "green", REDEEM: "orange", ADJUST: "violet", OPENING: "gray", HOLD: "gray", RELEASE: "gray" };
 const PAGE_SIZE = 10;
 
 /** Compact points history for the customer detail page: date, type, signed delta, balance after, order, reason. */
 export function PointsHistory({ customerId, refreshKey }: { customerId: string | number; refreshKey: number }) {
+  const isDemo = useIsDemo();
   const [page, setPage] = useState(0);
   const key = `${customerId}:${page}:${refreshKey}`;
   const [loaded, setLoaded] = useState<{ key: string; data: LedgerPage | null; error: string } | null>(null);
@@ -23,12 +25,15 @@ export function PointsHistory({ customerId, refreshKey }: { customerId: string |
   const loading = loaded?.key !== key;
 
   useEffect(() => {
+    if (isDemo) return;
     const ctrl = new AbortController();
     getPointHistory(customerId, page, PAGE_SIZE, ctrl.signal)
       .then((d) => setLoaded({ key, data: d, error: "" }))
       .catch((e) => { if (!ctrl.signal.aborted) setLoaded({ key, data: null, error: e instanceof Error ? e.message : "Không tải được lịch sử điểm." }); });
     return () => ctrl.abort();
-  }, [customerId, page, key]);
+  }, [isDemo, customerId, page, key]);
+
+  if (isDemo) return null;
 
   if (error) return <div className="order-empty" role="alert"><strong>Không tải được lịch sử điểm</strong><p>{error}</p></div>;
   if (!data) return <TableSkeleton rows={4} columns={6} rowHeight={44} />;

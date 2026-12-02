@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { authCookie, authError, readJsonObject, requireJsonPost } from "@/lib/server/customer-auth";
 import { adminIdentity } from "@/lib/server/admin-bff";
+import { DEMO_READ_ONLY_MESSAGE, DEMO_READ_ONLY_NUMERIC_CODE, isDemoReadOnlyPayload } from "@/lib/demo-guard";
 const BE = process.env.FASEARCH_BACKEND_URL?.replace(/\/+$/, "") || "http://127.0.0.1:18126";
 function headers(token: string, json = true): Record<string, string> {
   return { accept: json ? "application/json" : "*/*", authorization: `Bearer ${token}` };
@@ -37,10 +38,24 @@ export async function catalogWrite(request: NextRequest, path: string, method: "
     return Response.json({ success: false, code: 503, message: "Không kết nối được máy chủ catalog.", result: null }, { status: 503, headers: { "cache-control": "no-store" } });
   }
 }
+
+export function parseCategoryWrite(body: Record<string, unknown>) {
+  const categoryName = typeof body.categoryName === "string" ? body.categoryName.trim() : "";
+  if (!categoryName || categoryName.length > 150) return authError("Tên danh mục phải từ 1 đến 150 ký tự.", 400);
+
+  const rawNameEn = body.categoryNameEn;
+  const categoryNameEn = typeof rawNameEn === "string" ? rawNameEn.trim() : rawNameEn;
+  if (categoryNameEn != null && (typeof categoryNameEn !== "string" || categoryNameEn.length > 255)) {
+    return authError("Tên tiếng Anh phải là văn bản tối đa 255 ký tự.", 400);
+  }
+  return { categoryName, categoryNameEn };
+}
+
 /** Guard codes the BFF may pass through verbatim: their messages are written for staff. */
 const STAFF_GUARD_CODES = { min: 4401, max: 4408 };
 
-function deleteRefusalMessage(status: number, code: number, upstream: string | null): { message: string; code: number } {
+function deleteRefusalMessage(status: number, code: number, upstream: string | null, errorCode?: unknown): { message: string; code: number } {
+  if (isDemoReadOnlyPayload(status, { code, errorCode })) return { message: DEMO_READ_ONLY_MESSAGE, code: DEMO_READ_ONLY_NUMERIC_CODE };
   if (upstream && code >= STAFF_GUARD_CODES.min && code <= STAFF_GUARD_CODES.max) return { message: upstream, code };
   if (status === 401) return { message: "Phiên quản trị đã hết hạn. Đăng nhập lại rồi thử tiếp.", code: 401 };
   if (status === 403) return { message: "Tài khoản không có quyền xóa dữ liệu này.", code: 403 };
@@ -76,9 +91,9 @@ export async function catalogDeleteWithReason(request: NextRequest, path: string
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(12000)]),
     });
     if (upstream.ok) return responseOf(upstream);
-    let payload: { message?: string; code?: number } | null = null;
-    try { payload = (await upstream.json()) as { message?: string; code?: number } | null; } catch { payload = null; }
-    const mapped = deleteRefusalMessage(upstream.status, Number(payload?.code ?? 0), payload?.message ?? null);
+    let payload: { message?: string; code?: number; errorCode?: unknown } | null = null;
+    try { payload = (await upstream.json()) as { message?: string; code?: number; errorCode?: unknown } | null; } catch { payload = null; }
+    const mapped = deleteRefusalMessage(upstream.status, Number(payload?.code ?? 0), payload?.message ?? null, payload?.errorCode);
     return Response.json({ success: false, code: mapped.code, message: mapped.message, result: null }, {
       status: upstream.status,
       headers: { "cache-control": "no-store" },

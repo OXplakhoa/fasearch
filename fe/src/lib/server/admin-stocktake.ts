@@ -51,7 +51,7 @@ export async function stocktakeCreate(request: NextRequest): Promise<Response> {
   if (note.length > 1000) return authError("Ghi chú kiểm kê tối đa 1000 ký tự.", 400, "INVALID_NOTE");
   if (!Array.isArray(body.records) || body.records.length < 1 || body.records.length > MAX_LINES) return authError(`Phiếu kiểm kê phải có từ 1 đến ${MAX_LINES} dòng.`, 400, "INVALID_RECORDS");
   const seen = new Set<number>();
-  const records: Array<{ skuId: number; actualCount: number }> = [];
+  const records: Array<{ skuId: number; actualCount: number; balanceVersion?: number }> = [];
   for (const raw of body.records) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return authError("Dòng kiểm kê chưa hợp lệ.", 400, "INVALID_RECORD");
     const row = raw as Record<string, unknown>;
@@ -59,7 +59,11 @@ export async function stocktakeCreate(request: NextRequest): Promise<Response> {
     if (seen.has(row.skuId)) return authError("Mỗi SKU chỉ được xuất hiện một lần trong phiếu.", 400, "DUPLICATE_SKU");
     seen.add(row.skuId);
     if (typeof row.actualCount !== "number" || !Number.isSafeInteger(row.actualCount) || row.actualCount < 0 || row.actualCount > MAX_COUNT) return authError("Số đếm phải là số nguyên từ 0 đến 1.000.000.", 400, "INVALID_ACTUAL_COUNT");
-    records.push({ skuId: row.skuId, actualCount: row.actualCount });
+    const version = row.balanceVersion;
+    if (version !== undefined && (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0)) {
+      return authError("Phiên bản tồn kho chưa hợp lệ.", 400, "INVALID_BALANCE_VERSION");
+    }
+    records.push({ skuId: row.skuId, actualCount: row.actualCount, balanceVersion: version });
   }
   try {
     return out(await fetch(`${BE}/api/v1/inventory/stocktakes`, {

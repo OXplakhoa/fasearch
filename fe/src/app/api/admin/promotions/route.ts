@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
   const effective = source.get("hieuLuc") ?? "";
   const type = source.get("loai") ?? "";
   const query = (source.get("q") ?? "").trim();
-  if ((status && !["HOAT_DONG", "TAM_DUNG"].includes(status)) || (effective && !["DANG_CHAY", "TAM_DUNG", "DA_KET_THUC", "CHUA_BAT_DAU"].includes(effective)) || (type && !["PHAN_TRAM", "SO_TIEN"].includes(type)) || query.length > 100) {
+  if ((status && !["HOAT_DONG", "TAM_DUNG"].includes(status)) || (effective && !["DANG_CHAY", "TAM_DUNG", "DA_KET_THUC", "CHUA_BAT_DAU"].includes(effective)) || (type && !["PHAN_TRAM", "SO_TIEN", "FREE_SHIP"].includes(type)) || query.length > 100) {
     return bad("Bộ lọc chưa hợp lệ.", 400, "INVALID_REQUEST");
   }
   const qs = new URLSearchParams({ page, size });
@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const parsed = await readBoundedJsonObject(request, 32 * 1024);
-  if (!parsed.ok) return bad(parsed.reason === "TOO_LARGE" ? "Dữ liệu gửi lên vượt quá giới hạn." : "Dữ liệu gửi lên chưa hợp lệ.", parsed.reason === "TOO_LARGE" ? 413 : 400, parsed.reason === "TOO_LARGE" ? "BODY_TOO_LARGE" : "INVALID_REQUEST");
+  if (!parsed.ok) return bad(parsed.reason === "TOO_LARGE" ? "Dữ liệu gửi lên vượt quá giới hạn." : "Chưa thực hiện được. Kiểm tra lại thông tin rồi thử lại.", parsed.reason === "TOO_LARGE" ? 413 : 400, parsed.reason === "TOO_LARGE" ? "BODY_TOO_LARGE" : "INVALID_REQUEST");
   const body = campaignBody(parsed.body, true);
   if (!body) return bad("Thông tin chiến dịch chưa hợp lệ.", 400, "INVALID_REQUEST");
   return promotionsUpstream(request, "/api/v1/khuyen-mai", "POST", body);

@@ -43,3 +43,23 @@ export function buildSkuCombinations(
   }
   return { combinations, skippedDuplicate };
 }
+
+export type SkuBatchOutcome = { completed: SkuInput[]; uncertain: SkuInput | null; unsent: SkuInput[]; failure: unknown };
+
+/**
+ * Creates the rows one at a time and stops at the first failure.
+ * A failed write may or may not have reached the server, so that row is reported as uncertain,
+ * never as sent or unsent, and the rest are reported as unsent.
+ */
+export async function createSkuBatch(rows: SkuInput[], create: (row: SkuInput) => Promise<unknown>): Promise<SkuBatchOutcome> {
+  const completed: SkuInput[] = [];
+  for (let index = 0; index < rows.length; index++) {
+    try {
+      await create(rows[index]);
+      completed.push(rows[index]);
+    } catch (failure) {
+      return { completed, uncertain: rows[index], unsent: rows.slice(index + 1), failure };
+    }
+  }
+  return { completed, uncertain: null, unsent: [], failure: null };
+}

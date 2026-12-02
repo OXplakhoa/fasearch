@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DateInput } from "@/components/ui/date-input";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { MerchantShell } from "@/components/merchant/merchant-shell";
 import {
   fetchStaffOrder, fetchStaffOrders, staffCancel, staffCompleteCod, staffTransition,
@@ -173,7 +174,7 @@ export default function MerchantOrders() {
           style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}
         >
           <input value={filters.maDonHang} onChange={(e) => setF("maDonHang", e.target.value)} placeholder="Mã đơn…" aria-label="Mã đơn" style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "8px 10px" }} />
-          <input value={filters.sdt} onChange={(e) => setF("sdt", e.target.value)} placeholder="SĐT…" aria-label="SĐT" style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "8px 10px" }} />
+          <PhoneInput value={filters.sdt} onValueChange={(value) => setF("sdt", value)} placeholder="SĐT…" aria-label="SĐT" style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "8px 10px" }} />
           <select value={filters.trangThai} onChange={(e) => setF("trangThai", e.target.value)} aria-label="Trạng thái" style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "8px 10px" }}>
             <option value="">Mọi trạng thái</option>
             {["MOI_TAO", "DA_XAC_NHAN", "DANG_DONG_GOI", "DA_GIAO_VAN_CHUYEN", "HOAN_THANH", "DA_HUY"].map((s) => (

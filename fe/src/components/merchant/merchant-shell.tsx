@@ -156,7 +156,7 @@ export function MerchantShell({
             </button>
           ) : null}
           <div className="mpTopbar">
-            <form className="mpSearch" role="search" action="/nam" method="get">
+            <form className="mpSearch" role="search" action="/san-pham" method="get">
               <Icon name="search" size={18} />
               <input name="q" placeholder="Tìm nhanh tên áo quần…" aria-label="Tìm nhanh" />
             </form>

@@ -1,3 +1,4 @@
+import { POS_LOOKUP_PHONE } from "../phone-vn.ts";
 const MAX_POINTS = 2_147_483_647;
 
 function code(value: unknown): string | null {
@@ -11,8 +12,11 @@ function points(value: unknown): value is number {
 }
 
 export function posDraftBody(body: Record<string, unknown>): Record<string, unknown> | null {
+  const { requestKey, replacesDraftId } = body;
+  if (typeof requestKey !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(requestKey)) return null;
+  if (replacesDraftId !== undefined && (typeof replacesDraftId !== "number" || !Number.isSafeInteger(replacesDraftId) || replacesDraftId < 1)) return null;
   const customerPhone = body.customerPhone;
-  if (customerPhone !== undefined && customerPhone !== null && (typeof customerPhone !== "string" || !/^\d{9,11}$/.test(customerPhone))) return null;
+  if (customerPhone !== undefined && customerPhone !== null && (typeof customerPhone !== "string" || !POS_LOOKUP_PHONE.test(customerPhone))) return null;
   if (body.note !== undefined && (typeof body.note !== "string" || [...body.note].length > 500)) return null;
   if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 100) return null;
   const seen = new Set<number>();
@@ -24,7 +28,7 @@ export function posDraftBody(body: Record<string, unknown>): Record<string, unkn
     seen.add(item.skuId as number);
     items.push({ skuId: item.skuId, quantity: item.quantity });
   }
-  return { ...(customerPhone ? { customerPhone } : {}), ...(body.note ? { note: body.note.trim() } : {}), items };
+  return { requestKey, ...(replacesDraftId === undefined ? {} : { replacesDraftId }), ...(customerPhone ? { customerPhone } : {}), ...(body.note ? { note: body.note.trim() } : {}), items };
 }
 
 export function posQuoteBody(body: Record<string, unknown>): Record<string, unknown> | null {
@@ -45,12 +49,11 @@ export function posPaymentBody(body: Record<string, unknown>): Record<string, un
   if (redeemedPoints !== undefined && !points(redeemedPoints)) return null;
   const voucherCode = typeof rawCode === "string" && rawCode.trim() ? code(rawCode) : null;
   if (quoteFingerprint !== undefined && (typeof quoteFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(quoteFingerprint))) return null;
-  if ((voucherCode || (typeof redeemedPoints === "number" && redeemedPoints > 0)) && typeof quoteFingerprint !== "string") return null;
   return {
     orderId, paymentMethodCode, amountPaid,
+    ...(quoteFingerprint !== undefined ? { quoteFingerprint } : {}),
     ...(note ? { note: note.trim() } : {}),
     ...(voucherCode ? { voucherCode } : {}),
     ...(redeemedPoints !== undefined ? { redeemedPoints } : {}),
-    ...(quoteFingerprint ? { quoteFingerprint } : {}),
   };
 }

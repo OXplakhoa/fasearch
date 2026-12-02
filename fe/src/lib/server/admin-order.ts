@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { authCookie, requireJsonPost } from "@/lib/server/customer-auth";
 import { readBoundedJsonObject } from "@/lib/server/bounded-json";
 import { adminIdentity, BE } from "@/lib/server/admin-bff";
+import { DEMO_READ_ONLY_CODE, DEMO_READ_ONLY_MESSAGE, isDemoReadOnlyPayload } from "@/lib/demo-guard";
 
 const TARGETS = new Set(["CONFIRMED", "PACKING", "SHIPPING", "COMPLETED"]);
 const MAX_NOTE = 1000;
@@ -17,6 +18,7 @@ function mapRefusal(rawMessage: string): string | null {
   if (/Paid amount.*insufficient|không đủ thanh toán|Số tiền thanh toán không đủ/i.test(m)) return "Số tiền thực thu phải ít nhất bằng số tiền còn phải thu.";
   if (/Tổng tiền đơn hàng chưa được ghi nhận/i.test(m)) return "Tổng tiền đơn hàng chưa được ghi nhận, không thể thu tiền mặt.";
   if (/Chỉ ghi nhận thu COD cho đơn đang giao/i.test(m)) return "Chỉ ghi nhận thu COD cho đơn đang giao.";
+  if (/^(Phương thức thu tiền không phù hợp với đơn|Đơn cần có hóa đơn thanh toán hợp lệ|Đơn không đủ điều kiện đối soát tiền mặt|Trạng thái đơn đã thay đổi hoặc chưa xác nhận thu hồi hàng|Hóa đơn cần đối soát trước khi hoàn tiền|Đơn không phải thu cần ghi nhận số tiền bằng 0)\.?$/.test(m)) return m;
   if (/^Đơn hàng đã được hủy trước đó/.test(m) && m.length <= 200) return "Đơn hàng đã được hủy trước đó.";
   // Known clear Vietnamese BE messages (order lifecycle) are safe to show verbatim.
   if (/^Đơn hàng đã (bị hủy|hoàn tất|hoàn trả|được trả lại)/.test(m) && m.length <= 200) return m;
@@ -28,7 +30,10 @@ async function out(upstream: Response): Promise<Response> {
     let code: string | number = upstream.status;
     let rawMessage = "";
     try {
-      const payload = await upstream.json() as { code?: unknown; message?: unknown };
+      const payload = await upstream.json() as { code?: unknown; errorCode?: unknown; message?: unknown };
+      if (isDemoReadOnlyPayload(upstream.status, payload)) {
+        return bad(DEMO_READ_ONLY_MESSAGE, 403, DEMO_READ_ONLY_CODE);
+      }
       if (typeof payload.code === "number" || typeof payload.code === "string") code = payload.code;
       if (typeof payload.message === "string") rawMessage = payload.message;
       if (code === 400 && /already paid|Đơn hàng đã thanh toán/i.test(rawMessage)) {
@@ -64,12 +69,16 @@ async function adminOrderWrite(request: NextRequest, path: string, body: Record<
   }
 }
 
-export function cancelAdminOrder(request: NextRequest, id: number, reason: string): Promise<Response> {
-  return adminOrderWrite(request, `/api/v1/orders/${id}/cancel`, { reason });
+export function cancelAdminOrder(request: NextRequest, id: number, body: { reason: string; outcome?: "FAILED_DELIVERY" | "PAID_CANCELLATION"; stockRecovered?: boolean }): Promise<Response> {
+  return adminOrderWrite(request, `/api/v1/orders/${id}/cancel`, body);
 }
 
 export function recordCashCollection(request: NextRequest, id: number, amountPaid: number, note: string | null): Promise<Response> {
-  return adminOrderWrite(request, "/api/v1/payments/process", { orderId: id, paymentMethodCode: "CASH", amountPaid, note }, id);
+  return adminOrderWrite(request, "/api/v1/payments/process", { orderId: id, intent: "ONLINE_COD", paymentMethodCode: "CASH", amountPaid, note }, id);
+}
+
+export function reconcileCash(request: NextRequest, id: number, amountPaid: number, evidence: string): Promise<Response> {
+  return adminOrderWrite(request, "/api/v1/payments/reconcile", { orderId: id, amountPaid, evidence });
 }
 
 export async function patchOrderStatus(request: NextRequest, id: number): Promise<Response> {

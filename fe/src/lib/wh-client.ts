@@ -104,14 +104,14 @@ export async function whWrite(
     };
     if (!csrf || csrf.success !== true || typeof csrf.result?.headerName !== "string" || typeof csrf.result?.token !== "string") {
       return Response.json(
-        { success: false, code: 502, message: "Không lấy được mã CSRF. Thử lại.", result: null },
+        { success: false, code: 502, message: "Chưa thực hiện được. Tải lại trang rồi thử lại nhé.", result: null },
         { status: 502 },
       );
     }
     token = { headerName: csrf.result.headerName, token: csrf.result.token };
   } catch {
     return Response.json(
-      { success: false, code: 502, message: "Không kết nối được máy chủ xác thực.", result: null },
+      { success: false, code: 502, message: "Mạng đang chập chờn. Thử lại nhé.", result: null },
       { status: 502 },
     );
   }

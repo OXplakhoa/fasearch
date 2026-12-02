@@ -16,13 +16,23 @@ export function policyBody(body: Record<string, unknown>, create: boolean): Reco
   };
 }
 
+function nonnegativeDecimal(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value < 1e17
+    && Math.abs(value * 100 - Math.round(value * 100)) < 1e-7;
+}
+
 export function tierBody(body: Record<string, unknown>): Record<string, unknown> | null {
   // Tiers legitimately start at version 0 when unconfigured (minimumCumulativePaidSales null).
   if (!Number.isSafeInteger(body.version) || (body.version as number) < 0) return null;
-  const amount = body.minimumCumulativePaidSales;
-  if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0 || amount >= 1e17
-    || Math.abs(amount * 100 - Math.round(amount * 100)) >= 1e-7) return null;
-  return { version: body.version, minimumCumulativePaidSales: amount };
+  const { minimumCumulativePaidSales, discountPercent, freeShippingThreshold } = body;
+  if (!nonnegativeDecimal(minimumCumulativePaidSales)) return null;
+  if (discountPercent !== undefined && (!nonnegativeDecimal(discountPercent) || discountPercent > 100)) return null;
+  if (freeShippingThreshold != null && !nonnegativeDecimal(freeShippingThreshold)) return null;
+  return {
+    version: body.version, minimumCumulativePaidSales,
+    ...(discountPercent !== undefined ? { discountPercent } : {}),
+    ...(freeShippingThreshold !== undefined ? { freeShippingThreshold } : {}),
+  };
 }
 
 export function positiveId(raw: string): number | null {

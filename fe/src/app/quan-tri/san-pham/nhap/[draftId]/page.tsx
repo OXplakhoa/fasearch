@@ -1,24 +1,29 @@
 "use client";
 
-import { ImageDrop } from "@/components/admin-b/image-drop";
+import "@/components/admin-b/b8.css";
 import { InfoHint } from "@/components/admin-b/info-hint";
+import { ProductForm } from "@/components/admin-b/product-form";
+import { MoneyInput } from "@/components/admin-b/money-input";
+import { useT } from "@/i18n/provider";
 import { useToast } from "@/components/admin-b/toast";
 import { CardSkeleton } from "@/components/admin-b/skeleton";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AdminShellB } from "@/components/admin-b/admin-shell";
-import { formatNumber } from "@/lib/admin-format";
 import {
+  getCategories,
   getDraft,
   publishDraft,
   updateDraft,
-  uploadDraftImage,
-  resolveDraftImageUrl,
   CatalogAdminError,
   type AdminDraft,
+  type Category,
 } from "@/lib/admin-catalog-client";
+import { useAdminCan, useIsDemo } from "@/components/admin-b/use-admin-role";
 import { buildSkuCombinations } from "@/lib/sku-combinations";
+import { draftSkus, draftSnapshot, type DraftSku } from "./draft-skus";
+import styles from "./draft-skus.module.css";
 
 /**
  * Bản nháp sản phẩm mới (chưa có productId cho tới khi xuất bản).
@@ -27,16 +32,6 @@ import { buildSkuCombinations } from "@/lib/sku-combinations";
  * bản nháp trước khi lưu/xuất bản; biến thể khai báo qua `variants` của bản nháp
  * (không gọi endpoint SKU legacy vì bản nháp chưa phải sản phẩm).
  */
-
-type DraftVariant = { color: string | null; size: string | null };
-
-function variantsOf(draft: AdminDraft): DraftVariant[] {
-  const raw = (draft.variants ?? []) as Array<Record<string, unknown>>;
-  return raw.map((v) => ({
-    color: typeof v.color === "string" ? v.color : null,
-    size: typeof v.size === "string" ? v.size : null,
-  }));
-}
 
 export default function NewDraftPage() {
   const params = useParams<{ draftId: string }>();
@@ -50,6 +45,10 @@ function NewDraftContent() {
   const invalidId = !Number.isSafeInteger(draftId) || draftId < 1;
   const router = useRouter();
   const toast = useToast();
+  const can = useAdminCan();
+  const demo = useIsDemo();
+  const canEdit = !demo && can("PRODUCT_EDIT");
+  const canPublish = !demo && can("PRODUCT_PUBLISH");
   const [draft, setDraft] = useState<AdminDraft | null>(null);
   const [loadState, setState] = useState<"loading" | "ready" | "error">("loading");
   const [loadMessage, setMessage] = useState("");
@@ -59,12 +58,14 @@ function NewDraftContent() {
   const [busy, setBusy] = useState(false);
   const [colors, setColors] = useState("");
   const [sizes, setSizes] = useState("");
-  const [skus, setSkus] = useState<DraftVariant[]>([]);
+  const [variantEdits, setVariantEdits] = useState<DraftSku[] | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const t = useT();
 
   const apply = useCallback((result: { fresh: AdminDraft } | { failure: unknown }) => {
     if ("fresh" in result) {
       setDraft(result.fresh);
-      setSkus(variantsOf(result.fresh));
+      setVariantEdits(null);
       setState("ready");
     } else {
       setState("error");
@@ -89,28 +90,30 @@ function NewDraftContent() {
     return () => { live = false; };
   }, [apply, draftId, invalidId]);
 
-  async function upload(file: File) {
-    if (!draft || busy) return;
-    setBusy(true); setMessage(""); setNotice("");
-    try {
-      const result = await uploadDraftImage(draft.draftId, file);
-      if (result?.imageUrl) {
-        // Tải ảnh làm tăng version: đọc lại để không tự 409 khi lưu/xuất bản.
-        const fresh = await getDraft(draft.draftId);
-        setDraft(fresh);
-        setNotice("Đã tải ảnh vào Draft (phiên bản mới). Bấm Publish để đưa lên catalog."); toast.success("Đã tải ảnh vào Draft (phiên bản mới). Bấm Publish để đưa lên catalog.");
-      } else {
-        setNotice("Máy chủ đã nhận ảnh nhưng không trả URL; kiểm tra lại Draft.");
-      }
-    } catch (failure) {
-      setMessage(failure instanceof Error ? failure.message : "Không tải được ảnh.");
-    } finally {
-      setBusy(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    getCategories(controller.signal).then(setCategories).catch(() => { if (!controller.signal.aborted) setCategories([]); });
+    return () => controller.abort();
+  }, []);
+
+  // Image upload and scalar saves bump the version; the form hands back the fresh draft.
+  function onDraftChange(fresh: AdminDraft) {
+    if (draft && JSON.stringify(draftSkus(draft)) !== JSON.stringify(draftSkus(fresh))) {
+      setVariantEdits(null);
     }
+    setDraft(fresh);
   }
 
+  const savedSkus = draft ? draftSkus(draft) : [];
+  const skus = variantEdits ?? savedSkus;
+  const snapshot = draft ? draftSnapshot(draft) : [];
+  const snapshotById = new Map(snapshot.map((sku) => [sku.skuId, sku]));
+  const keptIds = new Set(skus.map((sku) => sku.skuId));
+  const removed = snapshot.filter((sku) => !keptIds.has(sku.skuId));
+  const legacyLinked = draft?.productId != null && !Array.isArray(draft.variantSnapshot);
+
   function planSkus() {
-    if (!draft) return;
+    if (!canEdit || !draft) return;
     const colorList = colors.split(",").map((v) => v.trim()).filter(Boolean);
     const sizeList = sizes.split(",").map((v) => v.trim()).filter(Boolean);
     if (!colorList.length || !sizeList.length) {
@@ -123,23 +126,23 @@ function NewDraftContent() {
       setMessage(skippedDuplicate > 0 ? `Tất cả ${skippedDuplicate} tổ hợp đã có.` : "Không có tổ hợp hợp lệ.");
       return;
     }
-    setSkus([...skus, ...combinations]);
+    setVariantEdits([...skus, ...combinations.map((c) => ({ ...c, skuId: null, barcode: null, additionalPrice: 0, stock: null }))]);
     setNotice(`Đã thêm ${combinations.length} tổ hợp vào danh sách chờ lưu${skippedDuplicate ? ` (bỏ qua ${skippedDuplicate} trùng)` : ""}.`);
   }
 
   async function saveVariants() {
-    if (!draft || busy) return;
+    if (!canEdit || !draft || busy) return;
     setBusy(true); setMessage(""); setNotice("");
     try {
-      // Ảnh vừa tải lên làm tăng version: luôn đọc lại ngay trước khi PUT.
-      const current = await getDraft(draft.draftId);
-      setDraft(current);
-      const fresh = await updateDraft(current.draftId, {
-        variants: skus.map((v) => ({ color: v.color, size: v.size })),
-        expectedVersion: current.version,
+      const fresh = await updateDraft(draft.draftId, {
+        variants: skus.map((sku) => ({
+          ...sku,
+          stock: draft.productId != null && sku.skuId === null && !legacyLinked ? 0 : sku.stock,
+        })),
+        expectedVersion: draft.version,
       });
       setDraft(fresh);
-      setSkus(variantsOf(fresh));
+      setVariantEdits(null);
       setNotice("Đã lưu biến thể vào Draft."); toast.success("Đã lưu biến thể vào Draft.");
     } catch (failure) {
       if (failure instanceof CatalogAdminError && failure.status === 409) {
@@ -154,13 +157,10 @@ function NewDraftContent() {
   }
 
   async function publish() {
-    if (!draft || busy) return;
+    if (!canPublish || !draft || busy || variantEdits !== null) return;
     setBusy(true); setMessage(""); setNotice("");
     try {
-      // Luôn dùng version mới nhất (ảnh/biến thể có thể vừa tăng version).
-      const fresh = await getDraft(draft.draftId);
-      setDraft(fresh);
-      const result = await publishDraft(fresh.draftId, fresh.version);
+      const result = await publishDraft(draft.draftId, draft.version);
       setNotice(`Đã Publish sản phẩm #${result.productId}.`); toast.success(`Đã Publish sản phẩm #${result.productId}.`);
       if (result.productId) {
         router.replace(`/quan-tri/san-pham/${result.productId}`);
@@ -178,17 +178,16 @@ function NewDraftContent() {
     setBusy(false);
   }
 
-  const name = typeof draft?.productName === "string" ? draft.productName : "Draft";
-  const price = typeof draft?.price === "number" ? draft.price : null;
-  const imageUrl = resolveDraftImageUrl(typeof draft?.imageUrl === "string" ? draft.imageUrl : null);
+  const name = typeof draft?.productName === "string" && draft.productName ? draft.productName : "Draft";
+  const linked = typeof draft?.productId === "number" ? draft.productId : null;
 
-  const imageInput = useRef<HTMLInputElement | null>(null);
-  const attrs = [typeof draft?.categoryName === "string" ? draft.categoryName : null, typeof draft?.material === "string" ? draft.material : null, typeof draft?.style === "string" ? draft.style : null].filter(Boolean).join(" · ");
-  const description = typeof draft?.description === "string" ? draft.description : "";
+  function patchSku(index: number, change: Partial<DraftSku>) {
+    setVariantEdits(skus.map((row, i) => (i === index ? { ...row, ...change } : row)));
+  }
 
   return (
     <AdminShellB active="products" title="Sản phẩm" eyebrow="Vận hành · Draft sản phẩm">
-      <Link className="back-link" href="/quan-tri/san-pham">← Về danh sách sản phẩm</Link>
+      <Link className="back-link" href="/quan-tri/san-pham/nhap">← {t("Bản nháp")}</Link>
       {state === "loading" ? <div className="form-layout"><div className="form-main"><CardSkeleton height={160} /><CardSkeleton height={220} /></div><div className="form-side"><CardSkeleton height={320} /></div></div> : null}
       {state === "error" ? <p className="catalog-error" role="alert">{message}</p> : null}
 
@@ -198,59 +197,70 @@ function NewDraftContent() {
             <div className="page-head-title pd-title">
               <h1>{name}</h1>
               <span className="badge t-gray">Draft · v{draft.version}</span>
+              {linked ? <Link className="badge t-blue" href={`/quan-tri/san-pham/${linked}`}>{t("Sản phẩm")} #{linked}</Link> : null}
               <InfoHint>Draft chưa hiển thị với khách hàng. Publish để đưa lên cửa hàng và đồng bộ AI.</InfoHint>
             </div>
             <div className="page-head-actions">
-              <Link className="secondary" href={`/quan-tri/san-pham/${draft.draftId}/xem-truoc?draftId=${draft.draftId}`}>Xem trước</Link>
-              <button className="primary" type="button" disabled={busy} aria-disabled={busy} onClick={() => void publish()}>
-                {busy ? "Đang xử lý…" : "Publish"}
-              </button>
+              <Link className="secondary" href={`/quan-tri/san-pham/${linked ?? draft.draftId}/xem-truoc?draftId=${draft.draftId}`}>Xem trước</Link>
+              {canPublish ? <button className="primary" type="button" disabled={busy || variantEdits !== null} onClick={() => void publish()}>
+                {busy ? "Đang xử lý…" : variantEdits !== null ? t("Lưu biến thể để xuất bản") : "Publish"}
+              </button> : null}
             </div>
           </div>
           {message ? <p className="catalog-error" role="alert">{message}</p> : null}
+          {notice ? <p className="pf-image-note" role="status">{notice}</p> : null}
 
-          <div className="form-layout">
-            <div className="form-main">
-              <section className="form-card" aria-label="Thông tin Draft">
-                <h2>Thông tin</h2>
-                {price !== null ? <p className="pd-price"><span className="money">{formatNumber(price)}<span className="unit">VND</span></span></p> : null}
-                <p className="pd-attrs">{attrs || "Chưa có danh mục"}</p>
-                {description ? <p className="order-prose pd-desc open">{description}</p> : <p className="meta">Chưa có mô tả.</p>}
-              </section>
+          {canEdit && categories.length ? <ProductForm key={`${draft.draftId}`} mode="draft" draft={draft} categories={categories} onDraftChange={onDraftChange} /> : null}
 
-              <section className="form-card" aria-label="Biến thể SKU của Draft">
-                <div className="pd-sku-head">
-                  <h2>Biến thể / SKU <span className="pd-count">{skus.length}</span><InfoHint>Khai báo trong Draft; chỉ trở thành SKU khi Publish.</InfoHint></h2>
-                </div>
-                <div className="pf-row pf-sku-add">
-                  <div className="catalog-field"><label htmlFor="d-colors">Màu (cách nhau bằng dấu phẩy)</label><input id="d-colors" className="catalog-input" value={colors} onChange={(e) => setColors(e.target.value)} placeholder="Đen, Trắng" maxLength={500} /></div>
-                  <div className="catalog-field"><label htmlFor="d-sizes">Cỡ (cách nhau bằng dấu phẩy)</label><input id="d-sizes" className="catalog-input" value={sizes} onChange={(e) => setSizes(e.target.value)} placeholder="M, L" maxLength={500} /></div>
-                </div>
-                <div className="pf-inline-actions">
-                  <button className="secondary btn-sm" type="button" onClick={planSkus} disabled={busy}>Thêm tổ hợp</button>
-                  <button className="primary btn-sm" type="button" onClick={() => void saveVariants()} disabled={busy} aria-disabled={busy}>Lưu biến thể vào Draft</button>
-                </div>
-                {skus.length > 0 ? (
-                  <div className="table-scroll sticky-head" tabIndex={0} aria-label="Biến thể trong Draft">
-                    <table className="review-orders-table fit-table">
-                      <thead><tr><th>Màu</th><th>Cỡ</th></tr></thead>
-                      <tbody>{skus.map((v, i) => <tr key={i}><td>{v.color ?? "Chưa có"}</td><td>{v.size ?? "Chưa có"}</td></tr>)}</tbody>
-                    </table>
-                  </div>
-                ) : <p className="meta">Chưa có biến thể trong Draft.</p>}
-              </section>
+          <section className="form-card dr-variants" aria-label="Biến thể SKU của Draft">
+            <div className="pd-sku-head">
+              <h2>Biến thể / SKU <span className="pd-count">{skus.length}</span><InfoHint>Khai báo trong Draft; chỉ trở thành SKU khi Publish.</InfoHint></h2>
             </div>
-
-            <div className="form-side">
-              <section className="form-card" aria-label="Ảnh Draft">
-                <h2>Ảnh</h2>
-                <ImageDrop preview={imageUrl} alt={name} accept={["image/png", "image/jpeg"]} inputRef={imageInput} disabled={busy}
-                  onFile={(file) => void upload(file)} onReject={(m) => setMessage(m)} hint="PNG hoặc JPG, tối đa 5MB" />
-                {imageUrl ? <div className="pf-image-actions"><button type="button" className="secondary btn-sm" disabled={busy} onClick={() => imageInput.current?.click()}>Đổi ảnh</button></div> : null}
-                {notice ? <p className="pf-image-note" role="status">{notice}</p> : null}
-              </section>
-            </div>
-          </div>
+            {canEdit ? <>
+              <div className="pf-row pf-sku-add">
+                <div className="catalog-field"><label htmlFor="d-colors">Màu (cách nhau bằng dấu phẩy)</label><input id="d-colors" className="catalog-input" value={colors} onChange={(e) => setColors(e.target.value)} placeholder="Đen, Trắng" maxLength={500} /></div>
+                <div className="catalog-field"><label htmlFor="d-sizes">Cỡ (cách nhau bằng dấu phẩy)</label><input id="d-sizes" className="catalog-input" value={sizes} onChange={(e) => setSizes(e.target.value)} placeholder="M, L" maxLength={500} /></div>
+              </div>
+              <div className="pf-inline-actions">
+                <button className="secondary btn-sm" type="button" onClick={planSkus} disabled={busy}>Thêm tổ hợp</button>
+                <button className="primary btn-sm" type="button" onClick={() => void saveVariants()} disabled={busy} aria-disabled={busy}>Lưu biến thể vào Draft</button>
+              </div>
+            </> : null}
+            {skus.length > 0 ? (
+              <div className="table-scroll sticky-head table-cards" tabIndex={0} aria-label="Biến thể trong Draft">
+                <table className="review-orders-table fit-table">
+                  <thead><tr><th>Màu</th><th>Cỡ</th><th>{t("Mã vạch")}</th><th className="num">{t("Giá cộng thêm")}</th><th className="num">{t("Tồn")}</th><th><span className="sr-only">{t("Xóa")}</span></th></tr></thead>
+                  <tbody>{skus.map((v, i) => {
+                    const original = v.skuId === null ? undefined : snapshotById.get(v.skuId);
+                    const legacyFixed = legacyLinked && v.barcode !== null && savedSkus.some((sku) => sku.barcode === v.barcode);
+                    const fixed = !canEdit || original !== undefined || legacyFixed;
+                    const canRemove = canEdit && !legacyFixed && original?.canHide !== false;
+                    return <tr key={v.skuId ?? `draft-${i}`}>
+                      <td data-label="Màu">{canEdit && !fixed ? <input className="catalog-input" aria-label={`Màu ${i + 1}`} value={v.color ?? ""} maxLength={50} onChange={(e) => patchSku(i, { color: e.target.value.trim() ? e.target.value : null })} /> : v.color ?? "Chưa có"}</td>
+                      <td data-label="Cỡ">{canEdit && !fixed ? <input className="catalog-input" aria-label={`Cỡ ${i + 1}`} value={v.size ?? ""} maxLength={50} onChange={(e) => patchSku(i, { size: e.target.value.trim() ? e.target.value : null })} /> : v.size ?? "Chưa có"}</td>
+                      <td data-label={t("Mã vạch")}>{canEdit && !fixed ? <input className="catalog-input" aria-label={`${t("Mã vạch")} ${i + 1}`} value={v.barcode ?? ""} maxLength={100} onChange={(e) => patchSku(i, { barcode: e.target.value.trim() ? e.target.value : null })} /> : v.barcode ?? "—"}</td>
+                      <td data-label={t("Giá cộng thêm")} className="num">{canEdit ? <MoneyInput className="catalog-input" aria-label={`${t("Giá cộng thêm")} ${i + 1}`} value={String(v.additionalPrice)} onChange={(value) => patchSku(i, { additionalPrice: Number(value) >= 0 && Number.isFinite(Number(value)) ? Number(value) : 0 })} /> : v.additionalPrice}</td>
+                      <td data-label={t("Tồn")} className="num">{linked && original === undefined && !legacyFixed ? t("0 khi xuất bản") : canEdit && !fixed ? <input className="catalog-input dr-stock" type="number" min={0} step={1} aria-label={`${t("Tồn")} ${i + 1}`} value={v.stock ?? ""} onChange={(e) => patchSku(i, { stock: e.target.value === "" ? null : Math.max(0, Math.trunc(Number(e.target.value))) })} /> : v.stock ?? "—"}</td>
+                      <td>{canRemove ? <button type="button" className="secondary btn-sm" disabled={busy} onClick={() => setVariantEdits(skus.filter((_, index) => index !== i))}>{t("Xóa")}</button> : null}</td>
+                    </tr>;
+                  })}</tbody>
+                </table>
+              </div>
+            ) : <p className="meta">Chưa có biến thể trong Draft.</p>}
+            {removed.length > 0 ? (
+              <ul className={styles.removed} aria-label={t("Biến thể đã bỏ")}>
+                {removed.map((sku) => (
+                  <li key={sku.skuId}>
+                    <span>{[sku.color, sku.size, sku.barcode].filter(Boolean).join(" · ") || `#${sku.skuId}`}</span>
+                    <span className={`badge ${sku.canHide ? "t-amber" : "t-gray"}`}>
+                      {sku.canHide ? t("Sẽ ẩn khi đăng") : t("SKU vẫn hiển thị")}
+                    </span>
+                    {canEdit ? <button type="button" className="secondary btn-sm" disabled={busy} onClick={() => setVariantEdits([...skus, sku])}>{t("Hoàn tác")}</button> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
         </>
       ) : null}
     </AdminShellB>

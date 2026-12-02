@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { downloadCsvExport } from "@/lib/admin-csv-client";
 import { personalDataNotice, type CsvDataset } from "@/lib/admin-csv";
-import { useAdminCan } from "./use-admin-role";
+import { useAdminCan, useIsDemo } from "./use-admin-role";
+import { DEMO_READ_ONLY_TOOLTIP } from "@/lib/demo-guard";
 
 /**
  * "Xuất CSV" for an admin list. It sends the current search and filters to the BFF, shows a
@@ -20,6 +21,7 @@ export function CsvExportButton({
   confirm?: boolean;
 }) {
   const can = useAdminCan();
+  const isDemo = useIsDemo();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -54,14 +56,14 @@ export function CsvExportButton({
     void run();
   }
 
-  // Export cần quyền Export CSV và quyền xem đúng dữ liệu đó (BE kiểm tra cả hai).
+  // Export cần quyền Xuất CSV và quyền xem đúng dữ liệu đó (BE kiểm tra cả hai).
   const VIEW = { products: "PRODUCT_VIEW", stock: "INVENTORY_VIEW", orders: "ORDER_VIEW", customers: "CUSTOMER_VIEW" } as const;
   if (!can("DATA_EXPORT") || !can(VIEW[dataset])) return null;
 
   return (
     <div className="csv-export">
-      <button className="secondary" type="button" disabled={busy} aria-busy={busy} onClick={start}>
-        {busy ? "Đang export…" : "Export CSV"}
+      <button className="secondary" type="button" disabled={busy || isDemo} aria-busy={busy} title={isDemo ? DEMO_READ_ONLY_TOOLTIP : undefined} data-demo-tooltip={isDemo ? DEMO_READ_ONLY_TOOLTIP : undefined} onClick={start}>
+        {busy ? "Đang xuất…" : "Xuất CSV"}
       </button>
       {error ? <p className="catalog-error" role="alert">{error}</p> : null}
       {done && !open ? <p className="meta" role="status">Đã tải {done}.</p> : null}
@@ -70,10 +72,10 @@ export function CsvExportButton({
           <section className="workbench csv-export-dialog" role="dialog" aria-modal="true" aria-labelledby="csv-export-title">
             <div className="section-head">
               <div>
-                <h2 id="csv-export-title">Xác nhận Export CSV</h2>
+                <h2 id="csv-export-title">Xác nhận Xuất CSV</h2>
                 <p className="meta">Tệp được tạo từ đúng bộ lọc đang áp dụng, gồm mọi dòng khớp.</p>
               </div>
-              <button className="icon-btn" type="button" aria-label="Đóng hộp thoại Export CSV" onClick={() => setOpen(false)} disabled={busy}>
+              <button className="icon-btn" type="button" aria-label="Đóng hộp thoại Xuất CSV" onClick={() => setOpen(false)} disabled={busy}>
                 ✕
               </button>
             </div>
@@ -81,7 +83,7 @@ export function CsvExportButton({
             {error ? <p className="catalog-error" role="alert">{error}</p> : null}
             <div className="catalog-actions" style={{ flexWrap: "wrap" }}>
               <button className="secondary" type="button" disabled={busy} aria-busy={busy} onClick={() => void run()}>
-                {busy ? "Đang export…" : "Tải tệp CSV"}
+                {busy ? "Đang xuất…" : "Tải tệp CSV"}
               </button>
               <button className="secondary" type="button" onClick={() => setOpen(false)} disabled={busy}>
                 Hủy

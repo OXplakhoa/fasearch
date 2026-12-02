@@ -1,5 +1,7 @@
 "use client";
 
+import { useAdminCan, useIsDemo } from "@/components/admin-b/use-admin-role";
+import { useT } from "@/i18n/provider";
 import { FilePicker } from "@/components/admin-b/file-picker";
 import Link from "next/link";
 import { useRef, useState } from "react";
@@ -13,6 +15,7 @@ import { Pager } from "@/components/admin-b/pagination";
 import { formatNumber } from "@/lib/admin-format";
 import {
   IMPORT_HEADERS,
+  IMPORT_REQUIRED,
   IMPORT_MAX_ROWS,
   canApplyCsv,
   draftHref,
@@ -42,6 +45,10 @@ function messageOf(failure: unknown): string {
  * no stock is written. The created drafts open in the existing draft screen for review.
  */
 export default function CsvImportPage() {
+  const t = useT();
+  const can = useAdminCan();
+  const demo = useIsDemo();
+  const canReview = can("PRODUCT_VIEW");
   const [file, setFile] = useState<File | null>(null);
   const [fingerprint, setFingerprint] = useState("");
   const [checking, setChecking] = useState(false);
@@ -69,7 +76,7 @@ export default function CsvImportPage() {
   }
 
   async function check() {
-    if (!file || busy) return;
+    if (demo || !file || busy) return;
     const problem = precheckCsvFile(file);
     if (problem) {
       setResult(null);
@@ -95,7 +102,7 @@ export default function CsvImportPage() {
   }
 
   async function confirmApply() {
-    if (!file || !result || !ready || applying) return;
+    if (demo || !file || !result || !ready || applying) return;
     setConfirmOpen(false);
     setApplying(true);
     setMessage("");
@@ -119,11 +126,13 @@ export default function CsvImportPage() {
 
   return (
     <AdminShellB active="products" title="Sản phẩm" eyebrow="Vận hành · sản phẩm">
-      <Link className="back-link" href="/quan-tri/san-pham">← Về danh sách sản phẩm</Link>
+      <Link className="back-link" href={canReview ? "/quan-tri/san-pham" : "/quan-tri"}>
+        {canReview ? "← Về danh sách sản phẩm" : t("← Tổng quan")}
+      </Link>
       <PageHeader
         title="Import CSV sản phẩm"
-        hint={<>Tạo Draft sản phẩm từ tệp CSV, chưa Publish, không nhập tồn kho, không đồng bộ AI. Tệp UTF-8, dấu phẩy, tối đa 5 MB và {formatNumber(IMPORT_MAX_ROWS)} dòng, đủ {IMPORT_HEADERS.length} cột: {IMPORT_HEADERS.join(", ")}. Danh mục và thương hiệu phải có sẵn; hệ thống không tự tạo. Mỗi dòng là một SKU; các dòng cùng sản phẩm gộp vào một Draft.</>}
-        actions={<a className="secondary" href={CSV_IMPORT_TEMPLATE_URL}>Tải tệp mẫu</a>}
+        hint={<>Tạo Draft sản phẩm từ tệp CSV, chưa Publish, không nhập tồn kho, không đồng bộ AI. Tệp CSV UTF-8, tối đa 5 MB và {formatNumber(IMPORT_MAX_ROWS)} dòng, đủ {IMPORT_HEADERS.length} cột: {IMPORT_HEADERS.map((h) => (IMPORT_REQUIRED.includes(h) ? `${h}*` : h)).join(", ")}. Mỗi dòng cần thêm Màu, Cỡ hoặc Mã vạch. Danh mục và thương hiệu phải có sẵn; hệ thống không tự tạo. Mỗi dòng là một SKU; các dòng cùng sản phẩm gộp vào một Draft.</>}
+        actions={demo ? null : <a className="secondary" href={CSV_IMPORT_TEMPLATE_URL}>Tải tệp mẫu</a>}
       />
 
       <ol className="csv-steps" aria-label="Các bước Import">
@@ -142,7 +151,7 @@ export default function CsvImportPage() {
               id="csv-file"
               inputRef={inputRef}
               accept=".csv,text/csv"
-              disabled={busy}
+              disabled={demo || busy}
               onChange={(event) => {
                 choose(event.target.files?.[0] ?? null);
               }}
@@ -152,14 +161,14 @@ export default function CsvImportPage() {
             </p>
           </div>
           <div className="catalog-actions">
-            <button className="secondary" type="button" disabled={!file || busy} aria-busy={checking} onClick={() => void check()}>
+            <button className="secondary" type="button" disabled={demo || !file || busy} aria-busy={checking} onClick={() => void check()}>
               {checking ? "Đang kiểm tra…" : "Kiểm tra"}
             </button>
             <button
               className="primary"
               type="button"
-              disabled={!ready || busy}
-              aria-disabled={!ready || busy}
+              disabled={demo || !ready || busy}
+              aria-disabled={demo || !ready || busy}
               title={ready ? "Import tệp đã kiểm tra" : "Chỉ Import sau khi Kiểm tra sạch cùng tệp này"}
               onClick={() => setConfirmOpen(true)}
             >
@@ -232,22 +241,24 @@ export default function CsvImportPage() {
         <section className="workbench" aria-label="Draft đã tạo">
           <div className="pd-sku-head">
             <h2>Đã tạo {formatNumber(applied.drafts?.length ?? applied.productCount)} Draft<InfoHint>Chưa Publish, chưa có tồn kho và chưa đồng bộ AI. Mở từng Draft để thêm ảnh rồi Publish theo quy trình thường.</InfoHint></h2>
-            <Link className="secondary btn-sm" href="/quan-tri/san-pham">Về danh sách sản phẩm</Link>
+            {canReview ? <Link className="secondary btn-sm" href="/quan-tri/san-pham">Về danh sách sản phẩm</Link> : <span className="meta">{t("Chờ người có quyền xem sản phẩm duyệt nháp.")}</span>}
           </div>
           {applied.drafts && applied.drafts.length > 0 ? (
             <div className="table-scroll sticky-head review-table-scroll table-cards" tabIndex={0} aria-label="Draft vừa tạo">
               <table className="review-orders-table fit-table">
                 <caption className="sr-only">Draft vừa tạo</caption>
-                <thead><tr><th>Mã Draft</th><th>Sản phẩm</th><th className="num">SKU</th><th className="num">Thao tác</th></tr></thead>
+                <thead><tr><th>Mã Draft</th><th>Sản phẩm</th><th className="num">SKU</th>{canReview ? <th className="num">Thao tác</th> : null}</tr></thead>
                 <tbody>
-                  {applied.drafts.map((draft) => (
-                    <RowLink key={draft.draftId} href={draftHref(draft.draftId)}>
+                  {applied.drafts.map((draft) => {
+                    const href = draftHref(draft.draftId);
+                    const cells = <>
                       <td data-label="Mã Draft" className="cell-date">#{draft.draftId}</td>
-                      <td data-label="Sản phẩm" className="cell-title"><Link className="pl-name" href={draftHref(draft.draftId)}>{draft.productName}</Link></td>
+                      <td data-label="Sản phẩm" className="cell-title">{canReview ? <Link className="pl-name" href={href}>{draft.productName}</Link> : draft.productName}</td>
                       <td data-label="SKU" className="num"><Num tone="blue" value={draft.skuCount} unit="" /></td>
-                      <td data-label="Thao tác" className="num"><Link className="secondary btn-sm" href={draftHref(draft.draftId)}>Mở Draft</Link></td>
-                    </RowLink>
-                  ))}
+                      {canReview ? <td data-label="Thao tác" className="num"><Link className="secondary btn-sm" href={href}>Mở Draft</Link></td> : null}
+                    </>;
+                    return canReview ? <RowLink key={draft.draftId} href={href}>{cells}</RowLink> : <tr key={draft.draftId}>{cells}</tr>;
+                  })}
                 </tbody>
               </table>
             </div>

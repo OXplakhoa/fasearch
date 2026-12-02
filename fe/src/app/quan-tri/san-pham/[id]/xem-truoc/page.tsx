@@ -58,13 +58,8 @@ function DraftPreviewContent() {
         if (explicitDraftId !== null) {
           full = await getDraft(explicitDraftId, controller.signal);
         } else {
-          // Product links always resolve by productId, never by a coinciding draftId.
-          for (let page = 0; !controller.signal.aborted; page++) {
-            const drafts = await listDrafts(`page=${page}&size=50`, controller.signal);
-            const mine = drafts.find((d) => d.productId === productId);
-            if (mine) { full = await getDraft(mine.draftId, controller.signal); break; }
-            if (drafts.length < 50) break;
-          }
+          const drafts = await listDrafts(`page=0&size=1&productId=${productId}`, controller.signal);
+          if (drafts[0]) full = await getDraft(drafts[0].draftId, controller.signal);
           if (!full) {
             if (!controller.signal.aborted) setResult({ key, state: "none", draft: null, message: "" });
             return;

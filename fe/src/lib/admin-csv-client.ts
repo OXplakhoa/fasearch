@@ -20,10 +20,10 @@ export async function downloadCsvExport(path: string, dataset: CsvDataset): Prom
   try {
     response = await fetch(path, { cache: "no-store" });
   } catch {
-    throw new CsvExportError("Không kết nối được máy chủ để Export CSV.", 0);
+    throw new CsvExportError("Không kết nối được máy chủ để xuất CSV.", 0);
   }
   if (!response.ok) {
-    let message = "Export CSV thất bại. Thử lại sau.";
+    let message = "Xuất CSV thất bại. Thử lại sau.";
     try {
       const payload = await response.json() as { message?: string };
       if (payload?.message) message = payload.message;
