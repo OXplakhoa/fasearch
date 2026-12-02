@@ -2,6 +2,7 @@ package com.springboot.fasearch.modules.auth.repository;
 
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
@@ -30,6 +31,27 @@ public class RolePermissionRepository {
                 "SELECT ma_quyen FROM quyen_vai_tro WHERE ma_vai_tro = ?", String.class, roleId);
     }
 
+    public record Snapshot(long revision, List<String> codes) {}
+
+    /** Read the revision and grants from the same database snapshot. */
+    public Snapshot snapshot(Long roleId) {
+        return jdbcTemplate.query("""
+                SELECT COALESCE((SELECT MAX(id) FROM nhat_ky_phan_quyen WHERE ma_vai_tro = ?), 0),
+                       p.ma_quyen
+                FROM vai_tro r LEFT JOIN quyen_vai_tro p ON p.ma_vai_tro = r.ma_vai_tro
+                WHERE r.ma_vai_tro = ?
+                """, rs -> {
+            long revision = 0;
+            List<String> codes = new ArrayList<>();
+            while (rs.next()) {
+                revision = rs.getLong(1);
+                String code = rs.getString(2);
+                if (code != null) codes.add(code);
+            }
+            return new Snapshot(revision, codes);
+        }, roleId, roleId);
+    }
+
     /** Khóa hàng vai trò để hai lần lưu cùng lúc không ghi đè nhật ký của nhau. */
     public void lockRole(Long roleId) {
         jdbcTemplate.queryForList("SELECT ma_vai_tro FROM vai_tro WHERE ma_vai_tro = ? FOR UPDATE", Long.class, roleId);
@@ -42,11 +64,11 @@ public class RolePermissionRepository {
         }
     }
 
-    public void insertAudit(Long actorAccountId, Long roleId, String before, String after) {
-        jdbcTemplate.update(
+    public long insertAudit(Long actorAccountId, Long roleId, String before, String after) {
+        return jdbcTemplate.queryForObject(
                 "INSERT INTO nhat_ky_phan_quyen (ma_tai_khoan_thuc_hien, ma_vai_tro, quyen_truoc, quyen_sau, thoi_gian)"
-                        + " VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
-                actorAccountId, roleId, before, after);
+                        + " VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) RETURNING id",
+                Long.class, actorAccountId, roleId, before, after);
     }
 
     public List<AuditRow> findRecentAudit(Long roleId, int limit) {

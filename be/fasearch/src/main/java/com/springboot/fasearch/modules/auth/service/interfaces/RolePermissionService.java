@@ -10,7 +10,7 @@ public interface RolePermissionService {
 
     RolePermissionsRes getPermissions(RoleType role);
 
-    RolePermissionsRes replacePermissions(RoleType role, List<String> codes, String actorUsername);
+    RolePermissionsRes replacePermissions(RoleType role, List<String> codes, long expectedRevision, String actorUsername);
 
     List<RolePermissionAuditRes> recentAudit(RoleType role);
 }

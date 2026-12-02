@@ -2,8 +2,6 @@ package com.springboot.fasearch.modules.auth.entity;
 
 import java.time.LocalDateTime;
 
-import org.hibernate.annotations.CreationTimestamp;
-
 import com.springboot.fasearch.common.enums.EmailTokenPurpose;
 
 import jakarta.persistence.Column;
@@ -17,6 +15,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -64,10 +63,16 @@ public class EmailToken {
     @Column(name = "da_dung")
     private LocalDateTime usedAt;
 
-    @CreationTimestamp
     @Column(name = "ngay_tao", updatable = false)
     private LocalDateTime createdAt;
 
     @Column(name = "ip_yeu_cau", length = 64)
     private String requestIp;
+
+    @PrePersist
+    void ensureCreatedAt() {
+        if (createdAt == null) {
+            createdAt = LocalDateTime.now();
+        }
+    }
 }

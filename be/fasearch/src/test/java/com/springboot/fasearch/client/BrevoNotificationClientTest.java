@@ -21,6 +21,11 @@ class BrevoNotificationClientTest {
   server.expect(requestTo("https://brevo.example/v3/smtp/email")).andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON).body("{\"code\":\"duplicate_parameter\",\"message\":\"Email for this idempotency key has already been processed\"}"));
   client().send("test@example.test","Test","Đơn hàng","<p>text</p>","text",key);server.verify();
  }
+ // Brevo answers 400 missing_parameter "headers is blank" to "headers":{} (auth emails have no idempotency key).
+ @Test void mailWithoutIdempotencyKeyOmitsTheHeadersField(){
+  server.expect(requestTo("https://brevo.example/v3/smtp/email")).andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("\"headers\"")))).andRespond(withSuccess("{}",MediaType.APPLICATION_JSON));
+  client().send("test@example.test","Test","Xác thực email","<p>code</p>","code");server.verify();
+ }
  @Test void otherDuplicateParameterIsNotMistakenForAnAcceptedMail(){
   for(int i=0;i<2;i++) server.expect(requestTo("https://brevo.example/v3/smtp/email")).andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON).body("{\"code\":\"duplicate_parameter\",\"message\":\"duplicate recipient\"}"));
   assertThatThrownBy(()->client().send("test@example.test","Test","Đơn hàng","<p>text</p>","text",key)).isInstanceOf(com.springboot.fasearch.exception.AppException.class);server.verify();

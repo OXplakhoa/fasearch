@@ -22,7 +22,12 @@ public interface AuthService {
 
     void changePassword(String username, String oldPassword, String newPassword);
 
-    PageResponse<AccountInfoRes> getAccounts(Pageable pageable, String keyword, RoleType role, AccountStatus status);
+    PageResponse<AccountInfoRes> getAccounts(Pageable pageable, String keyword, RoleType role, AccountStatus status,
+            boolean internal, boolean unlinked);
+
+    default PageResponse<AccountInfoRes> getAccounts(Pageable pageable, String keyword, RoleType role, AccountStatus status) {
+        return getAccounts(pageable, keyword, role, status, false, false);
+    }
 
     AccountInfoRes createInternalAccount(AccountCreateReq req);
 

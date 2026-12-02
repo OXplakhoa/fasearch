@@ -82,4 +82,8 @@ public class Account implements SoftDeletable {
     @Column(name = "token_version", nullable = false)
     @Builder.Default
     private Long tokenVersion = 0L;
+
+    @Column(name = "is_demo", nullable = false)
+    @Builder.Default
+    private Boolean isDemo = false;
 }

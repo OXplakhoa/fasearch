@@ -10,7 +10,7 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 
 - **Endpoint:** `POST /api/v1/auth/login`
 - **Quyền hạn:** `PUBLIC` (Không yêu cầu đăng nhập)
-- **Mô tả:** Xác thực tên đăng nhập và mật khẩu, trả về Access Token JWT có thời hạn.
+- **Mô tả:** Xác thực bằng tên đăng nhập, email hoặc số điện thoại cùng mật khẩu, trả về Access Token JWT có thời hạn. Định danh được tự phân loại sau khi cắt khoảng trắng đầu/cuối: chứa `@` → tìm theo email không phân biệt hoa/thường; khớp số điện thoại Việt Nam (`0xxxxxxxxx` / `+84xxxxxxxxx` / `84xxxxxxxxx`, bỏ khoảng trắng, dấu chấm, gạch ngang) → chuẩn hóa song song hai dạng `0xxxxxxxxx` và `+84xxxxxxxxx` để đối chiếu duy nhất qua hồ sơ khách hàng hoặc nhân viên; trường hợp còn lại → tên đăng nhập. Nếu có nhiều hơn một tài khoản đang hoạt động khớp cùng email hoặc số điện thoại chuẩn hóa, hệ thống từ chối đăng nhập bằng định danh đó và trả cùng lỗi `401` (`INVALID_CREDENTIALS`) như khi sai định danh hoặc mật khẩu. Định danh không tồn tại hoặc không rõ ràng vẫn chạy một lần so khớp mật khẩu giả để thời gian phản hồi không lộ việc tài khoản có tồn tại hay không. Nếu email/số điện thoại không khớp hồ sơ nào, hệ thống thử thêm tên đăng nhập trùng nguyên văn (tên đăng nhập có dạng email/số điện thoại vẫn đăng nhập được). Giới hạn đăng nhập sai (trong bộ nhớ, cửa sổ 15 phút, chỉ đếm lần sai, áp dụng cả khách hàng và nhân viên): 30 lần theo IP client (IP thật do Cloudflare gắn, chỉ tin khi kết nối đến từ loopback) và 5 lần theo định danh đã chuẩn hóa → `429`; 10 lần theo tài khoản đã phân giải (cộng dồn qua tên đăng nhập/email/số điện thoại) → từ chối bằng cùng lỗi `401` để không lộ hai định danh thuộc cùng tài khoản. Riêng tài khoản demo công khai (`is_demo = true`) chỉ đếm lần sai theo IP client, bỏ qua bộ đếm theo định danh và theo tài khoản để một người dùng thử sai không khóa tài khoản demo của người khác. Đăng nhập đúng xóa bộ đếm của định danh và tài khoản.
 
 ### Request Body
 ```json
@@ -22,7 +22,7 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 
 | Trường | Kiểu dữ liệu | Bắt buộc | Mô tả |
 | :--- | :--- | :---: | :--- |
-| `username` | String | Có | Tên đăng nhập tài khoản |
+| `username` | String | Có | Tên đăng nhập, email hoặc số điện thoại (chấp nhận alias `identifier`) |
 | `password` | String | Có | Mật khẩu tài khoản |
 
 ### Response Thành công (HTTP 200 OK)
@@ -47,6 +47,7 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 - **HTTP 400 Bad Request:** Dữ liệu không hợp lệ (code `400`, message `Dữ liệu không hợp lệ.`).
 - **HTTP 401 Unauthorized:** `INVALID_CREDENTIALS` (401): `Tên đăng nhập hoặc mật khẩu không đúng.`
 - **HTTP 403 Forbidden:** `ACCOUNT_LOCKED` (403): `Tài khoản đã bị khóa.`; `ACCOUNT_INACTIVE` (403): `Tài khoản đang không hoạt động.`; `EMAIL_NOT_VERIFIED` (403): `Tài khoản chưa xác thực email`.
+- **HTTP 429 Too Many Requests:** `TOO_MANY_REQUESTS` (429): `Bạn thao tác quá nhiều lần. Vui lòng thử lại sau`.
 
 ---
 
@@ -100,6 +101,7 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 ### Response Lỗi thường gặp
 - **HTTP 400 Bad Request:** Validation (code `400`, message `Dữ liệu không hợp lệ.`); `USERNAME_ALREADY_EXISTS` (400): `Tên đăng nhập đã tồn tại.`; `EMAIL_ALREADY_EXISTS` (400): `Email đã tồn tại.`; `PHONE_NUMBER_ALREADY_EXISTS` (400): `Số điện thoại đã tồn tại`.
 - **HTTP 404 Not Found:** `ROLE_NOT_FOUND` (404): `Không tìm thấy vai trò.`
+- **HTTP 429 Too Many Requests:** `TOO_MANY_REQUESTS` (429): `Bạn thao tác quá nhiều lần. Vui lòng thử lại sau` (quá 10 lần đăng ký bị trùng tên đăng nhập/email/số điện thoại trong 15 phút từ cùng IP client).
 
 ---
 
@@ -124,7 +126,8 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
     "status": "ACTIVE",
     "emailVerified": true,
     "createdAt": "2026-10-25T08:00:00",
-    "permissions": ["ORDER_VIEW", "ORDER_UPDATE_STATUS", "...", "TRASH_RESTORE"]
+    "permissions": ["ORDER_VIEW", "ORDER_UPDATE_STATUS", "...", "TRASH_RESTORE"],
+    "isDemo": false
   },
   "timestamp": "2026-10-25T15:30:00"
 }
@@ -135,6 +138,7 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 | `customerId` | Long | Mã hồ sơ khách hàng; `null` nếu tài khoản không có hồ sơ |
 | `emailVerified` | Boolean | Trạng thái xác thực email |
 | `permissions` | String[] | Mã quyền nghiệp vụ hiệu lực (mục 15): `ADMIN` = mọi mã; `STAFF` = các mã đang bật; `CUSTOMER` = `[]`. Chỉ để giao diện ẩn/hiện, BE vẫn kiểm tra quyền ở từng endpoint |
+| `isDemo` | Boolean | `true` nếu là tài khoản demo công khai chỉ xem (`tai_khoan.is_demo`); `false` với mọi tài khoản khác |
 
 ### Response Lỗi thường gặp
 - **HTTP 401 Unauthorized:** Thiếu token hoặc token không hợp lệ / hết hạn.
@@ -153,10 +157,14 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 | :--- | :--- | :---: | :--- |
 | `page` | Integer | Không | Số trang (mặc định: `0`) |
 | `size` | Integer | Không | Số bản ghi mỗi trang (mặc định: `10`) |
-| `sort` | String | Không | Tiêu chí sắp xếp (mặc định `id,desc`) |
-| `keyword` | String | Không | Tìm theo tên đăng nhập hoặc email |
+| `sort` | String | Không | Tiêu chí sắp xếp (mặc định `id,desc`). Cho phép `id`, `username`, `email`, `status`, `createdAt`; tài khoản demo chỉ được sắp theo `id` (các trường khác bị bỏ qua và rơi về `id,desc`) |
+| `keyword` | String | Không | Tìm theo tên đăng nhập hoặc email. Với phiên demo, từ khóa khác rỗng trả về trang rỗng. |
 | `role` | String | Không | `ADMIN`, `STAFF`, `CUSTOMER` |
 | `status` | String | Không | `ACTIVE`, `INACTIVE`, `LOCKED`, `DELETED` |
+| `internal` | Boolean | Không | `true` chỉ trả tài khoản `ADMIN` và `STAFF` trong một truy vấn phân trang ở máy chủ, sắp xếp ổn định theo `sort`. Bỏ qua khi có `role` |
+| `unlinked` | Boolean | Không | `true` chỉ trả tài khoản chưa gắn với hồ sơ nhân sự nào (tra cứu để liên kết hồ sơ) |
+
+Trong phiên demo, tên đăng nhập và email của tài khoản khác được che. Ví dụ, tên đăng nhập hiển thị dạng `a***` và email dạng `a***@example.invalid`. Phiên demo vẫn thấy thông tin đầy đủ của chính mình.
 
 ### Response Thành công (HTTP 200 OK)
 ```json
@@ -365,15 +373,16 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 ### Response Lỗi thường gặp
 - **HTTP 400 Bad Request:** Validation; `INVALID_REQUEST` (400), mặc định `Dữ liệu yêu cầu không hợp lệ.`, được ghi đè thành `Mật khẩu mới phải khác mật khẩu cũ`.
 - **HTTP 401 Unauthorized:** `INVALID_CREDENTIALS` (401), mặc định `Tên đăng nhập hoặc mật khẩu không đúng.`, được ghi đè thành `Mật khẩu cũ không đúng`; hoặc token không hợp lệ.
+- **HTTP 403 Forbidden:** `DEMO_READ_ONLY` (4601): `Tài khoản demo chỉ xem.`
 - **HTTP 404 Not Found:** `USER_NOT_FOUND` (404): `Không tìm thấy người dùng.`
 
 ---
 
-## 9. Quên mật khẩu - Gửi liên kết đặt lại
+## 9. Quên mật khẩu - Gửi mã OTP và liên kết đặt lại
 
 - **Endpoint:** `POST /api/v1/auth/password/forgot`
 - **Quyền hạn:** `PUBLIC` (Không yêu cầu đăng nhập)
-- **Mô tả:** Gửi email chứa liên kết đặt lại mật khẩu (hiệu lực 30 phút, dùng một lần). Luôn trả cùng một thông báo dù email có tồn tại hay không. Giới hạn 5 lượt/giờ mỗi email và 20 lượt/giờ mỗi IP.
+- **Mô tả:** Gửi email chứa cả mã OTP 6 chữ số (hiệu lực 10 phút, dùng một lần, đặt trong tiêu đề email để xem nhanh trên thông báo) và liên kết đặt lại mật khẩu dự phòng (hiệu lực 30 phút, dùng một lần). Luôn trả cùng một thông báo và `cooldownSeconds` dù email có tồn tại hay không. Email được cắt khoảng trắng và so khớp không phân biệt hoa/thường. Mỗi tài khoản áp dụng thời gian chờ gửi lại 60 giây (nếu gửi lại trong thời gian chờ, hệ thống không gửi mail mới, không hủy mã cũ và trả số giây còn lại); đồng thời giới hạn 5 lượt/giờ mỗi email, 20 lượt/giờ mỗi IP client (IP thật do Cloudflare gắn, chỉ tin khi kết nối đến từ loopback), và trần gửi email toàn hệ thống theo ngày (`auth.reset-mail.daily-cap`, mặc định `150` email/ngày — khi vượt trần hệ thống vẫn trả `200` đồng nhất nhưng không gửi email và ghi log `WARN` kèm mã băm email). Yêu cầu mới ngoài thời gian chờ sẽ vô hiệu hóa mã OTP, ticket và liên kết cũ của tài khoản đó. Với tài khoản demo (`is_demo = true`), hệ thống không tạo mã/token và không gửi email nhưng vẫn trả phản hồi thành công chung. Email được gửi bất đồng bộ sau khi giao dịch DB commit để tránh lộ độ trễ theo sự tồn tại của tài khoản.
 
 ### Request Body
 ```json
@@ -391,10 +400,17 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 {
   "success": true,
   "code": 200,
-  "message": "Nếu email đã đăng ký, liên kết đặt lại mật khẩu đã được gửi. Kiểm tra hộp thư (kể cả thư rác).",
-  "timestamp": "2026-11-05T15:30:00"
+  "message": "Nếu email đã đăng ký, mã đặt lại mật khẩu đã được gửi. Kiểm tra hộp thư (kể cả thư rác).",
+  "result": {
+    "cooldownSeconds": 60
+  },
+  "timestamp": "2026-12-01T15:30:00"
 }
 ```
+
+| Trường | Kiểu dữ liệu | Mô tả |
+| :--- | :--- | :--- |
+| `cooldownSeconds` | Integer | Số giây chờ trước khi được gửi lại email mới (mặc định `60`, hoặc số giây còn lại nếu đang trong thời gian chờ) |
 
 ### Response Lỗi thường gặp
 - **HTTP 400 Bad Request:** Email trống hoặc sai định dạng (validation, code `400`, message `Dữ liệu không hợp lệ.`).
@@ -402,11 +418,50 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 
 ---
 
-## 10. Đặt lại mật khẩu bằng token
+## 9b. Xác nhận mã OTP đặt lại mật khẩu
+
+- **Endpoint:** `POST /api/v1/auth/password/otp/verify`
+- **Quyền hạn:** `PUBLIC` (Không yêu cầu đăng nhập)
+- **Mô tả:** Đối chiếu mã OTP 6 chữ số (lưu bằng HMAC-SHA256 kèm salt riêng mỗi bản ghi, so sánh hằng số) theo email. Khi hợp lệ, mã OTP bị đánh dấu đã dùng và hệ thống trả về `resetTicket` dùng một lần (hiệu lực 10 phút) để gửi kèm vào `POST /api/v1/auth/password/reset`. Nhập sai tăng bộ đếm lỗi; sai 5 lần liên tiếp sẽ đốt mã (phải yêu cầu mã mới). Mọi trường hợp không hợp lệ (email không tồn tại, mã sai, hết hạn, đã đốt) trả cùng mã lỗi `PASSWORD_OTP_INVALID` (400) để không lộ trạng thái tài khoản. Giới hạn 15 lượt/giờ mỗi email và 40 lượt/giờ mỗi IP.
+
+### Request Body
+```json
+{
+  "email": "customer01@fasearch.com",
+  "code": "123456"
+}
+```
+
+| Trường | Kiểu dữ liệu | Bắt buộc | Validation | Mô tả |
+| :--- | :--- | :---: | :--- | :--- |
+| `email` | String | Có | Định dạng Email | Email đã yêu cầu đặt lại mật khẩu |
+| `code` | String | Có | Đúng 6 chữ số (`^\d{6}$`) | Mã OTP 6 chữ số nhận trong email |
+
+### Response Thành công (HTTP 200 OK)
+```json
+{
+  "success": true,
+  "code": 200,
+  "message": "Xác nhận mã thành công",
+  "result": {
+    "resetTicket": "b7f3c0d2e9...",
+    "expiresInSeconds": 600
+  },
+  "timestamp": "2026-12-01T15:31:00"
+}
+```
+
+### Response Lỗi thường gặp
+- **HTTP 400 Bad Request:** Validation; `PASSWORD_OTP_INVALID` (400): `Mã xác nhận không đúng hoặc đã hết hạn.`
+- **HTTP 429 Too Many Requests:** `TOO_MANY_REQUESTS` (429): `Bạn thao tác quá nhiều lần. Vui lòng thử lại sau`.
+
+---
+
+## 10. Đặt lại mật khẩu bằng token hoặc resetTicket
 
 - **Endpoint:** `POST /api/v1/auth/password/reset`
 - **Quyền hạn:** `PUBLIC` (Không yêu cầu đăng nhập)
-- **Mô tả:** Đặt mật khẩu mới bằng token nhận qua email; mọi phiên đăng nhập cũ bị vô hiệu. Giới hạn 20 lượt/giờ mỗi IP.
+- **Mô tả:** Đặt mật khẩu mới bằng token từ liên kết email hoặc `resetTicket` nhận từ `POST /api/v1/auth/password/otp/verify`; vô hiệu hóa toàn bộ mã OTP, `resetTicket` và liên kết cũ của tài khoản, tăng `token_version` (đăng xuất mọi phiên cũ) và gửi email thông báo đổi mật khẩu. Giới hạn 20 lượt/giờ mỗi IP.
 
 ### Request Body
 ```json
@@ -418,7 +473,7 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 
 | Trường | Kiểu dữ liệu | Bắt buộc | Mô tả |
 | :--- | :--- | :---: | :--- |
-| `token` | String | Có | Token trong liên kết email |
+| `token` | String | Có | Token trong liên kết email hoặc `resetTicket` từ bước xác nhận OTP |
 | `newPassword` | String | Có | 6 - 100 ký tự |
 
 ### Response Thành công (HTTP 200 OK)
@@ -433,6 +488,7 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 
 ### Response Lỗi thường gặp
 - **HTTP 400 Bad Request:** Validation; `EMAIL_TOKEN_INVALID` (400): `Liên kết không hợp lệ hoặc đã hết hạn`.
+- **HTTP 403 Forbidden:** `DEMO_READ_ONLY` (4601): `Tài khoản demo chỉ xem.`
 - **HTTP 429 Too Many Requests:** `TOO_MANY_REQUESTS` (429): `Bạn thao tác quá nhiều lần. Vui lòng thử lại sau`.
 
 ---
@@ -456,6 +512,7 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 ### Response Lỗi thường gặp
 - **HTTP 400 Bad Request:** `EMAIL_ADDRESS_MISSING` (400): `Tài khoản chưa có địa chỉ email`.
 - **HTTP 401 Unauthorized:** Chưa đăng nhập.
+- **HTTP 403 Forbidden:** `DEMO_READ_ONLY` (4601): `Tài khoản demo chỉ xem.`
 - **HTTP 404 Not Found:** `USER_NOT_FOUND` (404): `Không tìm thấy người dùng.`
 - **HTTP 429 Too Many Requests:** `TOO_MANY_REQUESTS` (429): `Bạn thao tác quá nhiều lần. Vui lòng thử lại sau`.
 
@@ -578,6 +635,7 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 - **HTTP 403 Forbidden:** Không phải `ADMIN`.
 - **HTTP 404 Not Found:** `TRASH_ITEM_NOT_FOUND` (4407): mặc định `Không tìm thấy mục trong thùng rác`; service ghi đè `Không tìm thấy tài khoản này trong thùng rác.`
 - **HTTP 409 Conflict:** `RESTORE_BLOCKED` (4406): mặc định `Không thể khôi phục đối tượng này`; `RESTORE_CONFLICT` (4405): mặc định `Không thể khôi phục vì dữ liệu đã trùng`. Message thực tế lần lượt: `Không thể khôi phục tài khoản vì còn <số> hồ sơ nhân sự hoặc khách hàng đang hoạt động liên kết.`, `Không thể khôi phục tài khoản: tên đăng nhập đã được một tài khoản khác sử dụng.`, hoặc `Không thể khôi phục tài khoản: email đã được một tài khoản khác sử dụng.`
+- **Bản ghi chặn:** phản hồi 409 có thêm `blocker` `{ "kind", "id", "inTrash": false, "parentId": null }`: còn hồ sơ đang hoạt động → `EMPLOYEE` (ưu tiên) hoặc `CUSTOMER`; trùng tên đăng nhập hoặc email → `ACCOUNT`.
 
 ---
 
@@ -603,10 +661,11 @@ Danh mục mã quyền (nhóm → mã: nhãn):
 | Sản phẩm | `PRODUCT_PUBLISH` | Publish, Unpublish và đồng bộ AI search |
 | Sản phẩm | `PRODUCT_IMPORT` | Import sản phẩm (CSV, đường dẫn) |
 | Sản phẩm | `CATEGORY_MANAGE` | Thêm, sửa, xóa danh mục |
-| Sản phẩm | `REVIEW_MODERATE` | Xem và ẩn/hiện đánh giá |
+| Sản phẩm | `REVIEW_MODERATE` | Xem, ẩn/hiện và phản hồi đánh giá |
 | Kho | `INVENTORY_VIEW` | Xem tồn kho, phiếu và kiểm kê |
 | Kho | `INVENTORY_RECEIPT_CREATE` | Tạo phiếu nhập, phiếu xuất |
 | Kho | `STOCKTAKE_CREATE` | Tạo phiếu kiểm kê |
+| Kho | `INVENTORY_RECONCILE` | Duyệt kiểm kê, đảo phiếu, sửa ngưỡng tồn. Quản lý cần được cấp quyền. |
 | Khuyến mãi | `PROMOTION_VIEW` / `PROMOTION_MANAGE` | Xem / Tạo, sửa khuyến mãi và Voucher |
 | Điểm | `LOYALTY_POLICY_VIEW` / `LOYALTY_POLICY_MANAGE` | Xem / Sửa chính sách điểm và hạng |
 | Điểm | `LOYALTY_ADJUST` | Điều chỉnh điểm và tính lại điểm cho đơn (mặc định tắt) |
@@ -615,7 +674,7 @@ Danh mục mã quyền (nhóm → mã: nhãn):
 | Report | `DATA_EXPORT` | Export CSV |
 | Thùng rác | `TRASH_VIEW` / `TRASH_RESTORE` | Xem / Khôi phục từ thùng rác |
 
-**Luôn chỉ `ADMIN` (không bật được cho Quản lý):** tài khoản đăng nhập và vai trò (`/api/v1/auth/accounts/**`), phân quyền (`/api/v1/auth/roles/**`), tab tài khoản trong thùng rác, ghi nhận số dư điểm ban đầu (`POST /api/v1/quan-tri/thanh-vien/mo-dau`), liên kết/khóa tài khoản qua hồ sơ nhân sự và khách hàng, khôi phục hồ sơ nhân sự của Quản trị viên.
+**Luôn chỉ `ADMIN` (không bật được cho Quản lý):** tài khoản đăng nhập và vai trò (`/api/v1/auth/accounts/**`), phân quyền (`/api/v1/auth/roles/**`), tình trạng hệ thống & sao lưu/khôi phục (`/api/v1/admin/system/**`), tab tài khoản trong thùng rác, ghi nhận số dư điểm ban đầu (`POST /api/v1/quan-tri/thanh-vien/mo-dau`), liên kết/khóa tài khoản qua hồ sơ nhân sự và khách hàng, khôi phục hồ sơ nhân sự của Quản trị viên.
 
 Bảng endpoint → quyền. "KH hoặc" = endpoint dùng chung: khách hàng vẫn dùng được (chỉ dữ liệu của mình, logic sở hữu không đổi), nhân viên nội bộ cần quyền.
 
@@ -625,6 +684,7 @@ Bảng endpoint → quyền. "KH hoặc" = endpoint dùng chung: khách hàng v�
 | `PATCH /api/v1/orders/{id}/status` | `ORDER_UPDATE_STATUS` |
 | `POST /api/v1/orders/{id}/cancel` | KH hoặc `ORDER_CANCEL` |
 | `POST /api/v1/orders/pos/draft`, `POST /api/v1/orders/pos/{orderId}/quote`, `GET /api/v1/orders/pos/drafts` | `POS_USE` |
+| `GET /api/v1/orders/pos/drafts/{id}`, `POST /api/v1/orders/pos/drafts/{id}/cancel`, `GET /api/v1/orders/pos/receipts/{id}`, `GET /api/v1/orders/pos/customers` | `POS_USE` |
 | `GET /api/v1/products/pos-lookup`, `GET /api/v1/products/pos-search` | `POS_USE` |
 | `POST /api/v1/payments/calculate` | KH hoặc `POS_USE` hoặc `ORDER_COLLECT_CASH` |
 | `POST /api/v1/payments/process` | KH hoặc (đơn `POS-*`: `POS_USE`; đơn khác: `ORDER_COLLECT_CASH`, kiểm tra trong service) |
@@ -651,10 +711,11 @@ Bảng endpoint → quyền. "KH hoặc" = endpoint dùng chung: khách hàng v�
 | `POST .../drafts/{draftId}/publish`, `POST /api/v1/admin/products/{productId}/unpublish`, `POST .../{productId}/ai-sync/retry` | `PRODUCT_PUBLISH` |
 | `POST /api/v1/admin/products/import-url`, `POST /api/v1/admin/csv/products/import`, `GET /api/v1/admin/csv/products/template` | `PRODUCT_IMPORT` |
 | `POST /api/v1/categories`, `PUT/PATCH/DELETE /api/v1/categories/{id}` | `CATEGORY_MANAGE` |
-| `GET /api/v1/admin/reviews`, `PATCH /api/v1/admin/reviews/{reviewId}/visibility` | `REVIEW_MODERATE` |
+| `GET /api/v1/admin/reviews`, `PATCH /api/v1/admin/reviews/{reviewId}/visibility`, `PUT/DELETE /api/v1/admin/reviews/{reviewId}/reply` | `REVIEW_MODERATE` |
 | `GET /api/v1/inventory/**` (tồn kho, phiếu nhập, phiếu xuất, kiểm kê) | `INVENTORY_VIEW` |
-| `POST /api/v1/inventory/import-receipts`, `POST /api/v1/inventory/export-receipts` | `INVENTORY_RECEIPT_CREATE` |
-| `POST /api/v1/inventory/stocktakes` | `STOCKTAKE_CREATE` |
+| `POST /api/v1/inventory/import-receipts`, `POST /api/v1/inventory/export-receipts` | `INVENTORY_VIEW` và `INVENTORY_RECEIPT_CREATE` |
+| `POST /api/v1/inventory/stocktakes` | `INVENTORY_VIEW` và `STOCKTAKE_CREATE` |
+| `POST /api/v1/inventory/stocktakes/{id}/decision`, `POST /api/v1/inventory/stock/{skuId}/threshold`, `POST /api/v1/inventory/import-receipts/{id}/reversal`, `POST /api/v1/inventory/export-receipts/{id}/reversal` | `INVENTORY_VIEW` và `INVENTORY_RECONCILE` |
 | `GET /api/v1/khuyen-mai`, `GET /api/v1/khuyen-mai/{id}` | `PROMOTION_VIEW` |
 | `POST /api/v1/khuyen-mai`, `PUT /api/v1/khuyen-mai/{id}`, `POST /api/v1/khuyen-mai/{id}/codes` | `PROMOTION_MANAGE` |
 | `GET /api/v1/thanh-vien/chinh-sach`, `GET /api/v1/thanh-vien/chinh-sach/hang` | `LOYALTY_POLICY_VIEW` |
@@ -669,8 +730,9 @@ Bảng endpoint → quyền. "KH hoặc" = endpoint dùng chung: khách hàng v�
 | `GET /api/v1/admin/csv/customers` | `DATA_EXPORT` và `CUSTOMER_VIEW` |
 | `GET /api/v1/admin/trash/{products,variants,categories,customers,employees}` | `TRASH_VIEW` |
 | `POST /api/v1/admin/trash/{products,variants,categories,customers,employees}/{id}/restore` | `TRASH_RESTORE` (hồ sơ nhân sự của Quản trị viên: chỉ `ADMIN`) |
+| `GET /api/v1/admin/system/health`, `GET /api/v1/admin/system/backups`, `POST /api/v1/admin/system/backups`, `GET /api/v1/admin/system/backups/restore-status?operationId=…`, `GET /api/v1/admin/system/backups/{id}`, `GET /api/v1/admin/system/backups/{id}/download`, `POST /api/v1/admin/system/backups/{id}/restore`, `DELETE /api/v1/admin/system/backups/{id}` | Chỉ `ADMIN` (xem [api-system.md](./api-system.md)) |
 
-Tầng URL (`SecurityConfig`) vẫn là cổng vai trò bên ngoài: `/api/v1/analytics/**`, `/api/v1/quan-tri/**`, `/api/v1/users/employees/**` chỉ cho `ADMIN`/`STAFF`; `/api/v1/auth/accounts/**` và `/api/v1/auth/roles/**` chỉ `ADMIN`.
+Tầng URL (`SecurityConfig`) vẫn là cổng vai trò bên ngoài: `/api/v1/analytics/**`, `/api/v1/quan-tri/**`, `/api/v1/users/employees/**` chỉ cho `ADMIN`/`STAFF`; `/api/v1/auth/accounts/**`, `/api/v1/auth/roles/**` và `/api/v1/admin/system/**` chỉ `ADMIN`.
 
 ---
 
@@ -707,7 +769,7 @@ Không thêm permission code; xem [api-notification.md](./api-notification.md).
 
 - **Endpoint:** `GET /api/v1/auth/roles/{role}/permissions` (`role` = `STAFF` hoặc `ADMIN`)
 - **Quyền hạn:** `ADMIN`
-- **Mô tả:** Trả danh mục quyền theo nhóm cùng trạng thái bật. Với `ADMIN`: mọi quyền bật, `editable = false`.
+- **Mô tả:** Trả danh mục quyền theo nhóm cùng trạng thái bật. Trường `revision` là ID nhật ký mới nhất của vai trò hoặc `0` nếu chưa lưu lần nào. Vai trò `ADMIN` có toàn quyền và trả `editable = false`, `revision = 0`.
 
 ### Path Params
 | Tham số | Kiểu dữ liệu | Bắt buộc | Mô tả |
@@ -723,6 +785,7 @@ Không thêm permission code; xem [api-notification.md](./api-notification.md).
   "result": {
     "role": "STAFF",
     "editable": true,
+    "revision": 3,
     "enabled": ["ORDER_VIEW", "ORDER_UPDATE_STATUS", "..."],
     "groups": [
       {
@@ -760,21 +823,24 @@ Không thêm permission code; xem [api-notification.md](./api-notification.md).
 ### Request Body
 ```json
 {
+  "expectedRevision": 3,
   "permissions": ["ORDER_VIEW", "ORDER_UPDATE_STATUS", "CUSTOMER_VIEW"]
 }
 ```
 
 | Trường | Kiểu dữ liệu | Bắt buộc | Mô tả |
 | :--- | :--- | :---: | :--- |
-| `permissions` | String[] | Có | Mã quyền thuộc danh mục ở mục 15; tối đa 200 phần tử |
+| `permissions` | String[] | Có | Tối đa 200 mã quyền thuộc danh mục ở mục 15 |
+| `expectedRevision` | Long | Có | Phiên bản `revision` nhận từ GET hoặc lần lưu thành công gần nhất |
 
 ### Response Thành công (HTTP 200 OK)
-Giống mục 16 (đầy đủ `role`, `editable`, `enabled`, `groups` và các trường lồng nhau; bộ quyền sau khi lưu), `message` = `"Đã lưu phân quyền"`.
+Giống mục 16. Lưu có thay đổi trả phiên bản mới. Lưu cùng bộ quyền với phiên bản hiện tại trả phiên bản hiện tại.
 
 ### Response Lỗi thường gặp
 - **HTTP 400 Bad Request:** Validation danh sách; `INVALID_REQUEST` (400), mặc định `Dữ liệu yêu cầu không hợp lệ.`, được ghi đè thành `Thiếu danh sách quyền.`, `Mã quyền không hợp lệ: <danh sách>`, `Quản trị viên luôn có toàn quyền, không chỉnh được.`, hoặc `Chỉ chỉnh được phân quyền của vai trò Quản lý.`
 - **HTTP 403 Forbidden:** Không phải `ADMIN`.
 - **HTTP 404 Not Found:** `ROLE_NOT_FOUND` (404): `Không tìm thấy vai trò.`
+- **HTTP 409 Conflict** (`409 DATA_CONFLICT`). Phiên bản đã thay đổi. Máy chủ giữ bộ quyền hiện tại và không ghi thêm nhật ký. Tải lại GET rồi xem lại thay đổi trước khi lưu.
 
 ---
 
@@ -813,3 +879,33 @@ Giống mục 16 (đầy đủ `role`, `editable`, `enabled`, `groups` và các 
 - **HTTP 400 Bad Request:** `INVALID_REQUEST` (400), mặc định `Dữ liệu yêu cầu không hợp lệ.`, được ghi đè thành `Quản trị viên luôn có toàn quyền, không chỉnh được.` hoặc `Chỉ chỉnh được phân quyền của vai trò Quản lý.`; giá trị enum sai bị từ chối khi chuyển kiểu.
 - **HTTP 403 Forbidden:** Không phải `ADMIN`.
 - **HTTP 404 Not Found:** `ROLE_NOT_FOUND` (404): `Không tìm thấy vai trò.`
+
+---
+
+## 19. Chế độ chỉ xem cho tài khoản demo (`DEMO_READ_ONLY`)
+
+- **Đánh dấu phía máy chủ:** Cột `tai_khoan.is_demo` (`BOOLEAN NOT NULL DEFAULT FALSE`, Flyway `V38__demo_account_flag.sql`) đặt `TRUE` cho `demo_customer` và `demo_manager`. `RolePermissionResolver.authoritiesOf` cấp thêm authority `DEMO_READONLY` trên từng request.
+- **Mã lỗi kinh doanh:** `ErrorCode.DEMO_READ_ONLY` (`code: 4601`, `errorCode: "DEMO_READ_ONLY"`, `message: "Tài khoản demo chỉ xem."`, **HTTP 403 Forbidden**).
+- **Ví dụ phản hồi HTTP 403 Forbidden:**
+```json
+{
+  "success": false,
+  "code": 4601,
+  "errorCode": "DEMO_READ_ONLY",
+  "message": "Tài khoản demo chỉ xem.",
+  "timestamp": "2026-11-26T17:15:00"
+}
+```
+- **Bộ lọc `DemoReadOnlyFilter` (chạy sau `JwtAuthenticationFilter`):**
+  - Cho phép `GET`, `HEAD`, `OPTIONS` — **trừ** các đường dẫn nhạy cảm/xuất dữ liệu (`/api/v1/admin/csv/**`, `/api/v1/admin/audit/**`, `/api/v1/admin/system/**` ngoài `GET /health` và `GET /backups`, ảnh đổi trả `/api/v1/admin/returns/{id}/photos/**` và `/api/v1/returns/{id}/photos/**`) bị chặn 403 `DEMO_READ_ONLY`; đường dẫn được so cả dạng gốc lẫn dạng đã giải mã `%xx`, chữ thường, gộp `/`.
+  - Chặn mọi `POST`, `PUT`, `PATCH`, `DELETE`, **trừ** allowlist sau:
+    - Đăng nhập: `POST /api/v1/auth/login` (đăng xuất do BFF tự xóa cookie, không gọi BE). Allowlist so khớp chính xác; đường dẫn có `%`, `\`, `//` hoặc `/.` luôn bị chặn.
+    - Tính toán không ghi DB: `POST /api/v1/search/{text,image,multimodal}` (áp dụng giới hạn riêng theo IP 30/giờ, 100/ngày), `POST /api/v1/cart/quote`, `POST /api/v1/orders/calculate-shipping-fee`, `POST /api/v1/payments/calculate`, `POST /api/v1/orders/pos/{orderId}/quote`.
+- **Giỏ hàng và yêu thích của `demo_customer`:** Các thao tác ghi trả HTTP 403 `DEMO_READ_ONLY`. API đọc trả giỏ hàng, danh sách yêu thích và cảnh báo yêu thích rỗng. Giao diện lưu giỏ hàng và yêu thích demo trên trình duyệt. Báo giá nhận các cặp SKU và số lượng từ giỏ cục bộ qua `demoItems`, không đọc giỏ dùng chung. Đặt hàng và thanh toán trả HTTP 403 `DEMO_READ_ONLY`. Xem [báo giá giỏ hàng](./api-order.md).
+- **Bảo vệ mật khẩu & email (C1):** `change-password`, `password/reset`, `email/verification-request`, `email/verify` đều từ chối `DEMO_READ_ONLY` ở tầng service; `password/forgot` bỏ qua âm thầm với email của tài khoản demo.
+- **Chống khóa chéo (H1):** `LoginAttemptGuard` chỉ đếm lần đăng nhập sai theo IP client cho tài khoản demo. BFF chuyển `CF-Connecting-IP` từ Cloudflare cho đăng nhập, đặt lại mật khẩu và xác minh email. Backend dùng địa chỉ kết nối để kiểm tra hop loopback trước khi nhận header này.
+- **Che PII cho tài khoản demo (H2):** `DemoPiiMasker` che dữ liệu của người dùng khác trong `CustomerRes`, `EmployeeRes`, `OrderRes`, `OrderDetailRes`, phản hồi `ReturnService` và `TrashItemRes` (tên giữ chữ đầu mỗi từ + `***`, SĐT giữ 3 đầu + 3 cuối, email `a***@domain`, địa chỉ giữ phường/quận/tỉnh và thay số nhà/đường bằng `***`, CCCD thay bằng `************`, xóa `dob` và tọa độ giao hàng; không che dữ liệu thuộc chính tài khoản đang xem). Cũng che tên đăng nhập liên kết của nhân sự (`EmployeeRes.username`, `TrashItemRes.linkedUsername`) và tên khách trong `topCustomers` của `GET /api/v1/analytics/overview`.
+- Danh sách và chi tiết khách hàng bỏ `accumulatePoint` của người khác trong phiên demo. API xem số dư khách hàng, sổ cái điểm và xem trước tính lại điểm trả HTTP 403 `DEMO_READ_ONLY` cho tài khoản demo có quyền tương ứng. Báo giá POS và tính tiền cũng trả lỗi này khi tài khoản vận hành demo dùng đơn có khách hàng liên kết. Đơn khách lẻ vẫn hỗ trợ xem trước. Xem [API khách hàng](./api-user.md) và [API thanh toán](./api-payment.md).
+- Chi tiết trả hàng demo giữ trạng thái, dòng hàng, số tiền và thời điểm. Phản hồi ẩn ghi chú, tài khoản người xử lý, thông tin đối soát hoàn tiền và vị trí ảnh. Chi tiết trả hàng quản trị cũng ẩn phần điểm thiếu khi thu hồi. Đơn của khách khác và chứng từ kho ẩn ghi chú tự do. Nhật ký hoạt động chỉ mở với tài khoản vận hành được cấp quyền.
+- **Tìm kiếm không thành kênh dò PII (H2):** với tài khoản demo, từ khóa của danh sách khách (`GET /api/v1/users/customers?keyword=`), đơn (`keyword`, `customerPhone`), đổi trả (`q`) và nhân sự (`keyword`) không còn khớp chuỗi con trên dữ liệu đã che: từ khóa toàn chữ số chỉ khớp **đúng cả** SĐT 9–11 số (giữ luồng tra khách ở POS); từ khóa chữ chỉ khớp **nguyên từ** trong họ tên; từ khóa có `@`, ký tự đại diện hoặc lẫn chữ số không khớp khách nào. Không bao giờ khớp email hay CCCD. Mã đơn vẫn tìm theo chuỗi con. Tài khoản không phải demo giữ nguyên hành vi.
+- **Sắp xếp danh sách có danh sách trắng.** Danh sách tài khoản, khách hàng, nhân viên, đơn hàng, tồn kho, phiếu nhập, phiếu xuất và kiểm kê chỉ chấp nhận các trường sắp xếp đã công bố. Khi không còn trường hợp lệ, API dùng thứ tự mặc định. Phiên demo được sắp theo `id`, theo `orderDate` trên đơn hàng và theo `createdAt` trên phiếu nhập, phiếu xuất và kiểm kê. Danh sách tồn kho cũng cho phép `availableStock`, `physicalStock`, `reservedStock` và `minThreshold`.

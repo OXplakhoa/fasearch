@@ -46,9 +46,11 @@ public class AccountController {
             @ParameterObject @PageableDefault(page = 0, size = 10, sort = "id", direction = Sort.Direction.DESC) Pageable pageable,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) RoleType role,
-            @RequestParam(required = false) AccountStatus status) {
+            @RequestParam(required = false) AccountStatus status,
+            @RequestParam(required = false, defaultValue = "false") boolean internal,
+            @RequestParam(required = false, defaultValue = "false") boolean unlinked) {
 
-        PageResponse<AccountInfoRes> result = authService.getAccounts(pageable, keyword, role, status);
+        PageResponse<AccountInfoRes> result = authService.getAccounts(pageable, keyword, role, status, internal, unlinked);
         return ApiResponse.success(200, "Lấy danh sách tài khoản thành công", result);
     }
 

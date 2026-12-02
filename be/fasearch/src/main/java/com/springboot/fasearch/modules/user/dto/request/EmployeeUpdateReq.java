@@ -38,4 +38,7 @@ public class EmployeeUpdateReq {
     private String address;
 
     private Long accountId;
+
+    /** ADMIN only: detach the login account from this profile. The account, its role and sessions stay as they are. */
+    private Boolean unlinkAccount;
 }

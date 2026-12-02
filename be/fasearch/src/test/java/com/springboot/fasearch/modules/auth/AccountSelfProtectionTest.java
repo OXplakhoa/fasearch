@@ -42,6 +42,7 @@ class AccountSelfProtectionTest {
     @Mock private AccountRepository accountRepository;
     @Mock private RoleRepository roleRepository;
     @Mock private AccountMapper accountMapper;
+    @Mock private com.springboot.fasearch.modules.auth.service.impl.LoginAttemptGuard loginAttemptGuard;
     @InjectMocks private AuthServiceImpl authService;
 
     private Account me;

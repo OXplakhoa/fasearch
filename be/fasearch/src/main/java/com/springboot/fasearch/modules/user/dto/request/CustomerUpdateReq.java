@@ -40,4 +40,6 @@ public class CustomerUpdateReq {
     @jakarta.validation.constraints.DecimalMax("180")
     private Double deliveryLongitude;
 
+    private Boolean clearDeliveryLocation;
+
 }

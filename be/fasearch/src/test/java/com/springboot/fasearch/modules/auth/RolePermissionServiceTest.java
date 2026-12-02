@@ -33,6 +33,7 @@ import com.springboot.fasearch.modules.auth.entity.Account;
 import com.springboot.fasearch.modules.auth.entity.Role;
 import com.springboot.fasearch.modules.auth.repository.AccountRepository;
 import com.springboot.fasearch.modules.auth.repository.RolePermissionRepository;
+import com.springboot.fasearch.modules.auth.repository.RolePermissionRepository.Snapshot;
 import com.springboot.fasearch.modules.auth.repository.RoleRepository;
 import com.springboot.fasearch.modules.auth.service.impl.RolePermissionServiceImpl;
 import com.springboot.fasearch.security.Permission;
@@ -60,17 +61,18 @@ class RolePermissionServiceTest {
         assertFalse(res.editable());
         assertEquals(Permission.values().length, res.enabled().size());
         AppException e = assertThrows(AppException.class,
-                () -> service.replacePermissions(RoleType.ADMIN, List.of(), "boss"));
+                () -> service.replacePermissions(RoleType.ADMIN, List.of(), 0, "boss"));
         assertEquals(ErrorCode.INVALID_REQUEST, e.getErrorCode());
-        assertThrows(AppException.class, () -> service.replacePermissions(RoleType.CUSTOMER, List.of("ORDER_VIEW"), "boss"));
+        assertThrows(AppException.class, () -> service.replacePermissions(RoleType.CUSTOMER, List.of("ORDER_VIEW"), 0, "boss"));
         verify(repo, never()).replaceCodes(anyLong(), any());
     }
 
     @Test
     void getGroupsEveryPermissionAndIgnoresUnknownCodes() {
-        when(repo.findCodesByRoleId(2L)).thenReturn(List.of("ORDER_VIEW", "LEGACY_THING"));
+        when(repo.snapshot(2L)).thenReturn(new Snapshot(4, List.of("ORDER_VIEW", "LEGACY_THING")));
         RolePermissionsRes res = service.getPermissions(RoleType.STAFF);
         assertTrue(res.editable());
+        assertEquals(4, res.revision());
         assertEquals(List.of("ORDER_VIEW"), res.enabled());
         long items = res.groups().stream().mapToLong(g -> g.permissions().size()).sum();
         assertEquals(Permission.values().length, items);
@@ -80,7 +82,7 @@ class RolePermissionServiceTest {
     @Test
     void unknownCodeIsRejectedWithoutWriting() {
         AppException e = assertThrows(AppException.class,
-                () -> service.replacePermissions(RoleType.STAFF, List.of("ORDER_VIEW", "SUPER_POWER"), "boss"));
+                () -> service.replacePermissions(RoleType.STAFF, List.of("ORDER_VIEW", "SUPER_POWER"), 0, "boss"));
         assertEquals(ErrorCode.INVALID_REQUEST, e.getErrorCode());
         assertTrue(e.getMessage().contains("SUPER_POWER"));
         verify(repo, never()).replaceCodes(anyLong(), any());
@@ -89,10 +91,12 @@ class RolePermissionServiceTest {
 
     @Test
     void changeReplacesTheSetAndWritesOneAuditRow() {
-        when(repo.findCodesByRoleId(2L)).thenReturn(List.of("ORDER_VIEW", "ORDER_CANCEL"));
+        when(repo.snapshot(2L)).thenReturn(new Snapshot(0, List.of("ORDER_VIEW", "ORDER_CANCEL")));
+        when(repo.insertAudit(anyLong(), anyLong(), anyString(), anyString())).thenReturn(5L);
         RolePermissionsRes res = service.replacePermissions(RoleType.STAFF,
-                List.of("TRASH_VIEW", "ORDER_VIEW", "ORDER_VIEW"), "boss");
+                List.of("TRASH_VIEW", "ORDER_VIEW", "ORDER_VIEW"), 0, "boss");
         assertEquals(List.of("ORDER_VIEW", "TRASH_VIEW"), res.enabled());
+        assertEquals(5, res.revision());
         verify(repo).lockRole(2L);
         verify(repo).replaceCodes(2L, List.of("ORDER_VIEW", "TRASH_VIEW"));
         verify(repo).insertAudit(eq(1L), eq(2L), eq("ORDER_VIEW,ORDER_CANCEL"), eq("ORDER_VIEW,TRASH_VIEW"));
@@ -100,8 +104,19 @@ class RolePermissionServiceTest {
 
     @Test
     void noChangeWritesNothing() {
-        when(repo.findCodesByRoleId(2L)).thenReturn(List.of("ORDER_VIEW"));
-        service.replacePermissions(RoleType.STAFF, List.of("ORDER_VIEW"), "boss");
+        when(repo.snapshot(2L)).thenReturn(new Snapshot(0, List.of("ORDER_VIEW")));
+        service.replacePermissions(RoleType.STAFF, List.of("ORDER_VIEW"), 0, "boss");
+        verify(repo, never()).replaceCodes(anyLong(), any());
+        verify(repo, never()).insertAudit(any(), anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    void staleRevisionRejectsEvenAnIdenticalSetWithoutWriting() {
+        when(repo.snapshot(2L)).thenReturn(new Snapshot(8, List.of("ORDER_VIEW")));
+        AppException conflict = assertThrows(AppException.class,
+                () -> service.replacePermissions(RoleType.STAFF, List.of("ORDER_VIEW"), 7, "boss"));
+        assertEquals(409, conflict.getErrorCode().getHttpStatus().value());
+        verify(repo).lockRole(2L);
         verify(repo, never()).replaceCodes(anyLong(), any());
         verify(repo, never()).insertAudit(any(), anyLong(), anyString(), anyString());
     }

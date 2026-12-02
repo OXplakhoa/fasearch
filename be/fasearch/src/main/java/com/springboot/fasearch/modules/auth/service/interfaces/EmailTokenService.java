@@ -1,5 +1,8 @@
 package com.springboot.fasearch.modules.auth.service.interfaces;
 
+import com.springboot.fasearch.modules.auth.dto.response.ForgotPasswordRes;
+import com.springboot.fasearch.modules.auth.dto.response.VerifyPasswordOtpRes;
+
 /**
  * Cap token email dung mot lan (xac thuc email / dat lai mat khau) va gui
  * thong bao mail qua Brevo (hoac che do log khi chua cau hinh key).
@@ -10,9 +13,12 @@ public interface EmailTokenService {
      * Yeu cau dat lai mat khau. LUON thanh cong giong nhau du email co ton tai
      * hay khong (khong lo thong tin tai khoan).
      */
-    void requestPasswordReset(String email);
+    ForgotPasswordRes requestPasswordReset(String email);
 
-    /** Dung token de dat mat khau moi (dong thoi huy moi phien cu). */
+    /** Xac nhan ma OTP 6 chu so va cap ticket dung mot lan de doi mat khau. */
+    VerifyPasswordOtpRes verifyPasswordResetOtp(String email, String code);
+
+    /** Dung token hoac resetTicket de dat mat khau moi (dong thoi huy moi phien cu). */
     void confirmPasswordReset(String token, String newPassword);
 
     /** Gui lai email xac thuc cho tai khoan dang dang nhap. */

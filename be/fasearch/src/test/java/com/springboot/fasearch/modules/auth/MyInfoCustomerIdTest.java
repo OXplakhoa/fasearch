@@ -31,6 +31,7 @@ class MyInfoCustomerIdTest {
     @Mock private UserRepository userRepository;
     @Mock private AccountMapper accountMapper;
     @Mock private com.springboot.fasearch.security.RolePermissionResolver rolePermissionResolver;
+    @Mock private com.springboot.fasearch.modules.auth.service.impl.LoginAttemptGuard loginAttemptGuard;
     @InjectMocks private AuthServiceImpl authService;
 
     @Test

@@ -1,5 +1,7 @@
 package com.springboot.fasearch.modules.user.repository;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -15,6 +17,14 @@ import jakarta.persistence.LockModeType;
 public interface UserRepository extends JpaRepository<Customer, Long>, JpaSpecificationExecutor<Customer> {
 
     Optional<Customer> findByPhoneNumber(String phoneNumber);
+
+    @Query("""
+            select c from Customer c
+            join fetch c.account a
+            left join fetch a.role
+            where replace(replace(replace(trim(c.phoneNumber), ' ', ''), '.', ''), '-', '') in :phones
+            """)
+    List<Customer> findAllWithAccountByNormalizedPhoneIn(@Param("phones") Collection<String> phones);
 
     Optional<Customer> findByAccount_Username(String username);
 

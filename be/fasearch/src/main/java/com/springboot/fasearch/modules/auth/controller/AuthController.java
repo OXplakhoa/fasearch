@@ -13,11 +13,14 @@ import com.springboot.fasearch.modules.auth.dto.request.ChangePasswordReq;
 import com.springboot.fasearch.modules.auth.dto.request.ForgotPasswordReq;
 import com.springboot.fasearch.modules.auth.dto.request.ResetPasswordReq;
 import com.springboot.fasearch.modules.auth.dto.request.VerifyEmailReq;
+import com.springboot.fasearch.modules.auth.dto.request.VerifyPasswordOtpReq;
 
 import com.springboot.fasearch.modules.auth.dto.request.LoginReq;
 import com.springboot.fasearch.modules.auth.dto.request.RegisterReq;
 import com.springboot.fasearch.modules.auth.dto.response.AccountInfoRes;
 import com.springboot.fasearch.modules.auth.dto.response.AuthRes;
+import com.springboot.fasearch.modules.auth.dto.response.ForgotPasswordRes;
+import com.springboot.fasearch.modules.auth.dto.response.VerifyPasswordOtpRes;
 import com.springboot.fasearch.modules.auth.service.interfaces.AuthService;
 import com.springboot.fasearch.modules.auth.service.interfaces.EmailTokenService;
 import com.springboot.fasearch.shared.ApiResponse;
@@ -66,10 +69,17 @@ public class AuthController {
 
     @PostMapping("/password/forgot")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<Void> forgotPassword(@Valid @RequestBody ForgotPasswordReq req) {
+    public ApiResponse<ForgotPasswordRes> forgotPassword(@Valid @RequestBody ForgotPasswordReq req) {
         // Luon tra loi giong nhau du email co ton tai hay khong.
-        emailTokenService.requestPasswordReset(req.getEmail());
-        return ApiResponse.success(200, "Nếu email đã đăng ký, liên kết đặt lại mật khẩu đã được gửi. Kiểm tra hộp thư (kể cả thư rác).", null);
+        ForgotPasswordRes response = emailTokenService.requestPasswordReset(req.getEmail());
+        return ApiResponse.success(200, "Nếu email đã đăng ký, mã đặt lại mật khẩu đã được gửi. Kiểm tra hộp thư (kể cả thư rác).", response);
+    }
+
+    @PostMapping("/password/otp/verify")
+    @ResponseStatus(HttpStatus.OK)
+    public ApiResponse<VerifyPasswordOtpRes> verifyPasswordOtp(@Valid @RequestBody VerifyPasswordOtpReq req) {
+        VerifyPasswordOtpRes response = emailTokenService.verifyPasswordResetOtp(req.getEmail(), req.getCode());
+        return ApiResponse.success(200, "Xác nhận mã thành công", response);
     }
 
     @PostMapping("/password/reset")

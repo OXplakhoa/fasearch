@@ -45,9 +45,10 @@ public class UserController {
             @ParameterObject @PageableDefault(page = 0, size = 10, sort = "id", direction = Sort.Direction.DESC) Pageable pageable,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Long tierId,
-            @RequestParam(required = false) Long salesTierId) {
+            @RequestParam(required = false) Long salesTierId,
+            @RequestParam(required = false) com.springboot.fasearch.common.enums.AccountStatus accountStatus) {
 
-        PageResponse<CustomerRes> result = userService.getCustomers(pageable, keyword, tierId, salesTierId);
+        PageResponse<CustomerRes> result = userService.getCustomers(pageable, keyword, tierId, salesTierId, accountStatus);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(ApiResponse.success(200, "Lấy danh sách khách hàng thành công", result));
     }

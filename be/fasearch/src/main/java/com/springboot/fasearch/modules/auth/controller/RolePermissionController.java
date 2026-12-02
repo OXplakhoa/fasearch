@@ -45,7 +45,7 @@ public class RolePermissionController {
     public ApiResponse<RolePermissionsRes> replace(@PathVariable RoleType role,
             @Valid @RequestBody RolePermissionsUpdateReq req, Authentication authentication) {
         RolePermissionsRes result = rolePermissionService.replacePermissions(role, req.getPermissions(),
-                authentication.getName());
+                req.getExpectedRevision(), authentication.getName());
         return ApiResponse.success(200, "Đã lưu phân quyền", result);
     }
 

@@ -2,6 +2,10 @@
 
 Module `user` quản lý thông tin khách hàng, nhân viên, quản trị viên, cơ chế tích điểm loyalty (`/thanh-vien`) và nâng hạng thành viên theo doanh số.
 
+> **Chế độ demo (`is_demo = true`):** Khi người gọi là tài khoản demo công khai, các thao tác tạo/sửa/xóa và xuất CSV bị chặn với `HTTP 403 DEMO_READ_ONLY`, đồng thời dữ liệu PII của người dùng khác (họ tên, SĐT, địa chỉ số nhà, ngày sinh, tọa độ, CCCD) được che qua `DemoPiiMasker` (chi tiết tại [api-auth.md mục 19](./api-auth.md#19-chế-độ-chỉ-xem-cho-tài-khoản-demo-demo_read_only)).
+
+Danh sách và chi tiết khách hàng bỏ trường `accumulatePoint` khi tài khoản demo xem hồ sơ của người khác. Khách hàng vẫn xem được điểm của chính mình.
+
 ---
 
 Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần tự hóa trường null. `CustomerRes` và `EmployeeRes` cũng bỏ qua trường null; `avatar` là trường tùy chọn của `EmployeeRes`, còn tọa độ giao hàng và hạng legacy là các trường tùy chọn của `CustomerRes`.
@@ -17,10 +21,11 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
 | :--- | :--- | :---: | :--- |
 | `page` | Integer | Không | Số trang (0-indexed, mặc định: `0`) |
 | `size` | Integer | Không | Số bản ghi/trang (mặc định: `10`) |
-| `sort` | String | Không | Tiêu chí sắp xếp (mặc định `id,desc`) |
+| `sort` | String | Không | Tiêu chí sắp xếp (mặc định `id,desc`). Cho phép `id`, `firstName`, `lastName`, `accumulatePoint`; tài khoản demo chỉ được sắp theo `id` (các trường khác như `accumulatePoint`, `heldPoints`, `phoneNumber`, `dob` bị bỏ qua và rơi về `id,desc`) |
 | `keyword` | String | Không | Tìm theo Họ tên, SĐT hoặc Email; tối đa 100 ký tự |
 | `tierId` | Long | Không | Lọc theo hạng thành viên legacy |
 | `salesTierId` | Long | Không | Lọc theo hạng doanh số (chỉ khách có `salesTierStatus = KNOWN`) |
+| `accountStatus` | String | Không | Lọc theo trạng thái tài khoản đăng nhập: `ACTIVE`, `INACTIVE`, `LOCKED`. Khách chưa có tài khoản không khớp bộ lọc này. Cùng bộ lọc với `GET /api/v1/admin/csv/customers` |
 
 ### Response Thành công (HTTP 200 OK)
 ```json
@@ -198,6 +203,7 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
 | `address` | String | Không | Địa chỉ |
 | `deliveryLatitude` | Number | Không | Vĩ độ giao hàng `[-90, 90]`, gửi cùng `deliveryLongitude` |
 | `deliveryLongitude` | Number | Không | Kinh độ giao hàng `[-180, 180]`, gửi cùng `deliveryLatitude` |
+| `clearDeliveryLocation` | Boolean | Không | Gửi `true` để xóa ghim khỏi hồ sơ. Bỏ cả hai tọa độ khỏi yêu cầu. |
 
 ### Response Thành công (HTTP 200 OK)
 ```json
@@ -273,14 +279,14 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
 
 - **Endpoint:** `GET /api/v1/users/employees`
 - **Quyền hạn:** `ADMIN`, `STAFF (Quản lý)` — Quản lý cần quyền `EMPLOYEE_VIEW`
-- **Mô tả:** Lấy danh sách hồ sơ nhân viên có phân trang, tìm theo Tên / SĐT / CCCD.
+- **Mô tả:** Lấy danh sách hồ sơ nhân viên có phân trang, tìm theo Tên / SĐT / CCCD. Phiên demo nhận dữ liệu cá nhân đã che (`firstName`, `lastName`, `phoneNumber`, `cccd`, `username`, `address`, `dob: null`) và `avatar: null`.
 
 ### Query Params
 | Tham số | Kiểu dữ liệu | Bắt buộc | Mô tả |
 | :--- | :--- | :---: | :--- |
 | `page` | Integer | Không | Số trang (mặc định: `0`) |
 | `size` | Integer | Không | Số bản ghi/trang (mặc định: `10`) |
-| `sort` | String | Không | Tiêu chí sắp xếp (mặc định `id,desc`) |
+| `sort` | String | Không | Tiêu chí sắp xếp (mặc định `id,desc`). Cho phép `id`, `firstName`, `lastName`; tài khoản demo chỉ được sắp theo `id` (các trường khác như `cccd`, `phoneNumber`, `dob` bị bỏ qua và rơi về `id,desc`) |
 | `keyword` | String | Không | Tìm theo Tên, SĐT hoặc CCCD |
 
 ### Response Thành công (HTTP 200 OK)
@@ -326,7 +332,7 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
 
 - **Endpoint:** `GET /api/v1/users/employees/{id}`
 - **Quyền hạn:** `ADMIN`, `STAFF (Quản lý)` — Quản lý cần quyền `EMPLOYEE_VIEW`
-- **Mô tả:** Lấy hồ sơ chi tiết của một nhân viên theo ID.
+- **Mô tả:** Lấy hồ sơ chi tiết của một nhân viên theo ID. Phiên demo nhận dữ liệu cá nhân đã che và `avatar: null`.
 
 ### Response Thành công (HTTP 200 OK)
 ```json
@@ -444,6 +450,7 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
 | `dob` | String | Không | Ngày sinh `yyyy-MM-dd` |
 | `address` | String | Không | Địa chỉ |
 | `accountId` | Long | Không | ID tài khoản liên kết (chỉ `ADMIN` đổi được) |
+| `unlinkAccount` | Boolean | Không | `true` gỡ liên kết tài khoản khỏi hồ sơ (chỉ `ADMIN`, nếu không 403). Không gửi cùng `accountId` (400). Tài khoản, vai trò và phiên đăng nhập giữ nguyên; thay đổi `ma_tk` được ghi vào nhật ký hoạt động |
 
 ### Response Thành công (HTTP 200 OK)
 ```json
@@ -622,7 +629,7 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
       "createdAt": null
     },
     "tiers": [
-      { "tierId": 1, "name": "Đồng", "minimumCumulativePaidSales": 0.00, "version": 1 }
+      { "tierId": 1, "name": "Đồng", "minimumCumulativePaidSales": 0.00, "discountPercent": 0, "freeShippingThreshold": null, "version": 1 }
     ]
   },
   "timestamp": "2026-11-05T09:00:00"
@@ -640,6 +647,7 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
 
 - **Endpoint:** `GET /api/v1/thanh-vien/khach-hang/{customerId}`
 - **Quyền hạn:** `ADMIN`, `STAFF (Quản lý)` — Quản lý cần quyền `CUSTOMER_VIEW`
+- Tài khoản demo nhận HTTP 403 `DEMO_READ_ONLY` (4601) trước khi máy chủ tra cứu khách hàng.
 - **Mô tả:** Tra cứu số dư điểm và hạng của một khách hàng (không trả lịch sử sổ cái). Cùng dạng `result` như mục 11.
 
 ### Response Thành công (HTTP 200 OK)
@@ -677,7 +685,7 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
 
 - **Endpoint:** `GET /api/v1/thanh-vien/chinh-sach`
 - **Quyền hạn:** `ADMIN`, `STAFF (Quản lý)` — Quản lý cần quyền `LOYALTY_POLICY_VIEW`
-- **Mô tả:** Lịch sử các phiên bản chính sách, mới nhất trước.
+- **Mô tả:** Lịch sử các phiên bản chính sách, mới nhất trước. Chính sách đang áp dụng lấy từ `GET /api/v1/thanh-vien/chinh-sach/hien-tai`, không suy ra từ trang đầu của danh sách này.
 
 ### Query Params
 | Tham số | Kiểu dữ liệu | Bắt buộc | Mô tả |
@@ -715,6 +723,37 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
 ### Response Lỗi thường gặp
 - **Mã và thông báo mặc định trong `ErrorCode`:** `INVALID_REQUEST` (400): “Dữ liệu yêu cầu không hợp lệ.”. Thông báo thực tế có thể được dịch vụ thay bằng thông báo cụ thể.
 - **HTTP 403 Forbidden:** Vai trò `CUSTOMER` không có quyền.
+
+---
+
+## 15a. Xem chính sách tích điểm hiện tại
+
+- **Endpoint:** `GET /api/v1/thanh-vien/chinh-sach/hien-tai`
+- **Quyền hạn:** `ADMIN`, `STAFF (Quản lý)` — Quản lý cần quyền `LOYALTY_POLICY_VIEW`
+- **Mô tả:** Chính sách mà thanh toán đang dùng: chính sách `ENABLED`, nếu không có thì chính sách mới nhất. `result` là `null` khi chưa cấu hình chính sách nào.
+
+### Response Thành công (HTTP 200 OK)
+```json
+{
+  "success": true,
+  "code": 200,
+  "message": "Current loyalty policy",
+  "result": {
+    "policyId": 3,
+    "version": 5,
+    "earnCurrencyPerPoint": 10000,
+    "redeemCurrencyPerPoint": 1000,
+    "status": "ENABLED",
+    "createdAt": "2026-11-01T08:00:00"
+  }
+}
+```
+
+### Response Lỗi thường gặp
+| HTTP | Nguyên nhân |
+| :---: | :--- |
+| 401 | Chưa đăng nhập |
+| 403 | Thiếu quyền `LOYALTY_POLICY_VIEW` |
 
 ---
 
@@ -813,11 +852,11 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
 
 ---
 
-## 18. Xem ngưỡng hạng doanh số (FR-19)
+## 18. Xem ngưỡng doanh số và quyền lợi theo hạng (FR-19)
 
 - **Endpoint:** `GET /api/v1/thanh-vien/chinh-sach/hang`
 - **Quyền hạn:** `ADMIN`, `STAFF (Quản lý)` — Quản lý cần quyền `LOYALTY_POLICY_VIEW`
-- **Mô tả:** Danh sách hạng theo ngưỡng doanh số tích lũy tăng dần.
+- **Mô tả:** Danh sách ngưỡng doanh số tích lũy và quyền lợi thanh toán, sắp xếp theo ngưỡng tăng dần.
 
 ### Response Thành công (HTTP 200 OK)
 ```json
@@ -827,7 +866,7 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
   "message": "Sales tiers",
   "result": [
     { "tierId": 1, "name": "Đồng", "minimumCumulativePaidSales": 0.00, "version": 1 },
-    { "tierId": 2, "name": "Bạc", "minimumCumulativePaidSales": 2500000.00, "version": 1 }
+    { "tierId": 2, "name": "Bạc", "minimumCumulativePaidSales": 2000000.00, "discountPercent": 5, "freeShippingThreshold": 299000, "version": 1 }
   ],
   "timestamp": "2026-11-05T09:00:00"
 }
@@ -838,17 +877,19 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
 
 ---
 
-## 19. Cập nhật ngưỡng hạng doanh số (FR-19)
+## 19. Cập nhật ngưỡng doanh số và quyền lợi theo hạng (FR-19)
 
 - **Endpoint:** `PUT /api/v1/thanh-vien/chinh-sach/hang/{tierId}`
 - **Quyền hạn:** `ADMIN`, `STAFF (Quản lý)` — Quản lý cần quyền `LOYALTY_POLICY_MANAGE`
-- **Mô tả:** Đổi ngưỡng doanh số của một hạng; ngưỡng không âm, duy nhất và tăng nghiêm ngặt theo `tierId`.
+- **Mô tả:** Đổi ngưỡng doanh số và quyền lợi của một hạng. Ngưỡng doanh số không âm, duy nhất và tăng nghiêm ngặt theo `tierId`. Quyền lợi mới áp dụng khi báo giá và đặt đơn mới.
 
 ### Request Body
 ```json
 {
   "version": 1,
-  "minimumCumulativePaidSales": 2500000.00
+  "minimumCumulativePaidSales": 2500000.00,
+  "discountPercent": 5.25,
+  "freeShippingThreshold": 299000
 }
 ```
 
@@ -856,6 +897,8 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
 | :--- | :--- | :---: | :--- |
 | `version` | Long | Có | Phiên bản hiện hành của hạng (`>= 0`) |
 | `minimumCumulativePaidSales` | Decimal | Có | Ngưỡng doanh số tối thiểu (`>= 0`, 2 chữ số thập phân) |
+| `discountPercent` | Decimal | Không | Giảm tiền hàng từ 0 đến 100%, tối đa 2 chữ số thập phân. Bỏ qua để giữ tỷ lệ hiện tại. |
+| `freeShippingThreshold` | Decimal / null | Không | Ngưỡng trên tiền hàng sau giảm hạng, tối đa 2 chữ số thập phân. `null` tắt miễn phí vận chuyển, `0` miễn cho mọi đơn, bỏ qua trường để giữ ngưỡng hiện tại. |
 
 ### Response Thành công (HTTP 200 OK)
 ```json
@@ -863,7 +906,7 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
   "success": true,
   "code": 200,
   "message": "Sales tier updated",
-  "result": { "tierId": 2, "name": "Bạc", "minimumCumulativePaidSales": 2500000.00, "version": 2 },
+  "result": { "tierId": 2, "name": "Bạc", "minimumCumulativePaidSales": 2500000.00, "discountPercent": 5.25, "freeShippingThreshold": 299000, "version": 2 },
   "timestamp": "2026-11-05T09:00:00"
 }
 ```
@@ -961,7 +1004,7 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
 
 - **Endpoint:** `GET /api/v1/admin/trash/customers` · `GET /api/v1/admin/trash/employees`
 - **Quyền hạn:** `ADMIN`, `STAFF (Quản lý)` — Quản lý cần quyền `TRASH_VIEW`
-- **Mô tả:** Danh sách hồ sơ khách hàng / nhân sự đã xóa mềm, mới xóa trước. Đọc bằng SQL gốc vì `@SQLRestriction("da_xoa = false")` ẩn các dòng này khỏi JPA. Dòng xóa trước khi có cột `ngay_xoa`/`nguoi_xoa` trả `deletedAt`/`deletedBy` là `null` và giao diện hiển thị "Không rõ". Phản hồi chỉ có trường mà danh sách khách hàng/nhân sự vẫn hiển thị (tên, số điện thoại, tài khoản liên kết) — **không** có mật khẩu, token hay CCCD đầy đủ. Tab tài khoản đăng nhập ở mục 13 của `api-auth.md` (chỉ `ADMIN`).
+- **Mô tả:** Danh sách hồ sơ khách hàng / nhân sự đã xóa mềm, mới xóa trước. Đọc bằng SQL gốc vì `@SQLRestriction("da_xoa = false")` ẩn các dòng này khỏi JPA. Dòng xóa trước khi có cột `ngay_xoa`/`nguoi_xoa` trả `deletedAt`/`deletedBy` là `null` và giao diện hiển thị "Không rõ". Phản hồi chỉ có trường mà danh sách khách hàng/nhân sự vẫn hiển thị (tên, số điện thoại, tài khoản liên kết) — **không** có mật khẩu, token hay CCCD đầy đủ. Tab tài khoản đăng nhập ở mục 13 của `api-auth.md` (chỉ `ADMIN`). Phiên demo nhận `deletedBy` và `deleteReason` là `null`.
 
 ### Query Params
 | Tham số | Kiểu dữ liệu | Bắt buộc | Mô tả |
@@ -1042,6 +1085,7 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
 - **Mã và thông báo mặc định trong `ErrorCode`:** `TRASH_ITEM_NOT_FOUND` (4407): “Không tìm thấy mục trong thùng rác”; `RESTORE_BLOCKED` (4406): “Không thể khôi phục đối tượng này”; `RESTORE_CONFLICT` (4405): “Không thể khôi phục vì dữ liệu đã trùng”; `ACCESS_DENIED` (403): “Bạn không có quyền truy cập tài nguyên này.”. Thông báo thực tế có thể được dịch vụ thay bằng thông báo cụ thể.
 - **HTTP 404 Not Found:** Mục không còn trong thùng rác (`TRASH_ITEM_NOT_FOUND`).
 - **HTTP 409 Conflict:** Tài khoản đăng nhập liên kết đang bị xóa (`RESTORE_BLOCKED`); trùng số điện thoại hoặc CCCD (`RESTORE_CONFLICT`).
+- Phản hồi 409 có thêm `blocker` khi xác định được bản ghi chặn: tài khoản liên kết đang ở thùng rác → `{ "kind": "ACCOUNT", "id": <mã tài khoản>, "inTrash": true }`; trùng số điện thoại → `CUSTOMER` hoặc `EMPLOYEE` đang hoạt động (`inTrash: false`); trùng CCCD → `EMPLOYEE`.
 
 ---
 
@@ -1049,6 +1093,7 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
 
 - **Endpoint:** `GET /api/v1/quan-tri/thanh-vien/khach-hang/{customerId}/lich-su`
 - **Quyền hạn:** `ADMIN`, `STAFF (Quản lý)` — Quản lý cần quyền `CUSTOMER_VIEW`
+- Tài khoản demo nhận HTTP 403 `DEMO_READ_ONLY` (4601) trước khi máy chủ tra cứu khách hàng.
 - **Mô tả:** Sổ cái điểm của một khách hàng, mới nhất trước, kèm lý do, ghi chú nội bộ, người thực hiện và số dư sau mỗi dòng.
 
 ### Query Params
@@ -1158,6 +1203,7 @@ Các ví dụ thành công bỏ qua `errors` vì `ApiResponse` không tuần t�
 
 - **Endpoint:** `GET /api/v1/quan-tri/thanh-vien/don-hang/{orderId}/tinh-lai-diem`
 - **Quyền hạn:** `ADMIN`, `STAFF (Quản lý)` — Quản lý cần quyền `LOYALTY_ADJUST` (mặc định tắt)
+- Tài khoản demo có quyền `LOYALTY_ADJUST` nhận HTTP 403 `DEMO_READ_ONLY` (4601) trước khi máy chủ tra cứu đơn.
 - **Mô tả:** Cho đơn đã thanh toán nhưng chưa có bút toán `EARN` (`earn:<orderId>`): trả số điểm sẽ được cộng theo đúng công thức tích điểm thông thường (`floor(tiền thực trả / earnCurrencyPerPoint)`). Không ghi dữ liệu.
 - **Chính sách áp dụng:** nếu đơn có chính sách điểm riêng (`loyalty_policy_id/version`), dùng đúng phiên bản đó (`policySource = ORDER_SNAPSHOT`, giống lúc thanh toán). Đơn tạo trước khi có chính sách dùng phiên bản hiện hành của chính sách đang `ENABLED` (`CURRENT_POLICY`).
 - **Điều kiện:** đơn có khách hàng; trạng thái `CONFIRMED`, `PACKING`, `SHIPPING` hoặc `COMPLETED`; hóa đơn `PAID`; chưa có `EARN`; số điểm > 0; nếu đơn có dùng điểm thì khoản giữ điểm phải đã `CONSUMED`.

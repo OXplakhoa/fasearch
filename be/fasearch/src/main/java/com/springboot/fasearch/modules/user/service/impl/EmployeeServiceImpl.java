@@ -1,9 +1,11 @@
 package com.springboot.fasearch.modules.user.service.impl;
 
 import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,6 +17,8 @@ import com.springboot.fasearch.exception.ErrorCode;
 import com.springboot.fasearch.common.enums.RoleType;
 import com.springboot.fasearch.common.softdelete.SoftDeleteRecorder;
 import com.springboot.fasearch.modules.auth.entity.Account;
+import com.springboot.fasearch.security.DemoPiiMasker;
+import com.springboot.fasearch.security.DemoSearchScope;
 import com.springboot.fasearch.security.SecurityUtils;
 import com.springboot.fasearch.modules.auth.repository.AccountRepository;
 import com.springboot.fasearch.modules.user.dto.request.EmployeeCreateReq;
@@ -25,6 +29,7 @@ import com.springboot.fasearch.modules.user.mapper.EmployeeMapper;
 import com.springboot.fasearch.modules.user.repository.EmployeeRepository;
 import com.springboot.fasearch.modules.user.service.interfaces.EmployeeService;
 import com.springboot.fasearch.shared.PageResponse;
+import com.springboot.fasearch.shared.PageableSortSanitizer;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +38,10 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 @RequiredArgsConstructor
 public class EmployeeServiceImpl implements EmployeeService {
+
+    private static final Set<String> ALLOWED_EMPLOYEE_SORTS = Set.of("id", "firstName", "lastName");
+    private static final Set<String> DEMO_EMPLOYEE_SORTS = Set.of("id");
+    private static final Sort DEFAULT_EMPLOYEE_SORT = Sort.by(Sort.Direction.DESC, "id");
 
     private final EmployeeRepository employeeRepository;
     private final AccountRepository accountRepository;
@@ -46,6 +55,18 @@ public class EmployeeServiceImpl implements EmployeeService {
             if (!StringUtils.hasText(keyword)) {
                 return cb.conjunction();
             }
+            if (SecurityUtils.isDemoAccount()) {
+                // Demo: whole-word name or exact phone; never CCCD or a substring oracle over masked PII.
+                DemoSearchScope.Query demo = DemoSearchScope.of(keyword);
+                return switch (demo.kind()) {
+                    case PHONE -> cb.equal(root.get("phoneNumber"), demo.phone());
+                    case WORDS -> DemoSearchScope.wholeWords(cb,
+                            cb.lower(cb.concat(cb.concat(cb.coalesce(root.<String>get("lastName"), ""), " "),
+                                    cb.coalesce(root.<String>get("firstName"), ""))),
+                            demo.words());
+                    default -> cb.disjunction();
+                };
+            }
             String search = "%" + keyword.trim().toLowerCase() + "%";
             return cb.or(
                     cb.like(cb.lower(root.get("firstName")), search),
@@ -55,8 +76,15 @@ public class EmployeeServiceImpl implements EmployeeService {
             );
         };
 
-        Page<Employee> page = employeeRepository.findAll(spec, pageable);
-        Page<EmployeeRes> resPage = page.map(employeeMapper::toEmployeeResponse);
+        Pageable safePageable = PageableSortSanitizer.sanitize(
+                pageable, ALLOWED_EMPLOYEE_SORTS, DEMO_EMPLOYEE_SORTS, DEFAULT_EMPLOYEE_SORT);
+        Page<Employee> page = employeeRepository.findAll(spec, safePageable);
+        Page<EmployeeRes> resPage = page.map(employee -> {
+            EmployeeRes res = employeeMapper.toEmployeeResponse(employee);
+            String ownerUsername = employee.getAccount() != null ? employee.getAccount().getUsername() : null;
+            DemoPiiMasker.maskEmployee(res, ownerUsername);
+            return res;
+        });
 
         return PageResponse.from(resPage);
     }
@@ -67,7 +95,10 @@ public class EmployeeServiceImpl implements EmployeeService {
         Employee employee = employeeRepository.findById(id)
                 .orElseThrow(() -> new AppException(ErrorCode.EMPLOYEE_NOT_FOUND));
 
-        return employeeMapper.toEmployeeResponse(employee);
+        EmployeeRes res = employeeMapper.toEmployeeResponse(employee);
+        String ownerUsername = employee.getAccount() != null ? employee.getAccount().getUsername() : null;
+        DemoPiiMasker.maskEmployee(res, ownerUsername);
+        return res;
     }
 
     @Override
@@ -121,6 +152,17 @@ public class EmployeeServiceImpl implements EmployeeService {
         if (StringUtils.hasText(req.getCccd()) && !req.getCccd().equals(employee.getCccd())) {
             if (employeeRepository.findByCccd(req.getCccd()).isPresent()) {
                 throw new AppException(ErrorCode.CCCD_ALREADY_EXISTS);
+            }
+        }
+
+        if (Boolean.TRUE.equals(req.getUnlinkAccount())) {
+            if (req.getAccountId() != null) {
+                throw new AppException(ErrorCode.INVALID_REQUEST);
+            }
+            requireAdminForAccountLink();
+            if (employee.getAccount() != null) {
+                log.info("Unlinked account ID [{}] from employee ID [{}]", employee.getAccount().getId(), id);
+                employee.setAccount(null);
             }
         }
 

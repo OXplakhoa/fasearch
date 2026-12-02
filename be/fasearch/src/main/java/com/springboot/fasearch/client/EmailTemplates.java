@@ -19,8 +19,7 @@ package com.springboot.fasearch.client;
  *       kieu chu Be Vietnam Pro truoc Helvetica/Arial (--font-sans).</li>
  *   <li>Header storefront ({@code customer-header.tsx}) — mark corner-bracket
  *       (goc TL + BR, vien ink nhu currentColor) boc khoi lime bo goc,
- *       wordmark "FaSearch" dam; dung table/CSS-only (khong anh, khong SVG —
- *       Gmail chan data: URI, khong tai anh tu 127.0.0.1 duoc).</li>
+ *       wordmark "FaSearch" dam; dung anh PNG host tai fasearch.me (Gmail chan data: URI va SVG).</li>
  * </ul>
  * Gmail khong ke thua font: font sans ap inline tren MOI the text
  * (p, td, a, h1) de khong roi ve serif.
@@ -38,7 +37,6 @@ public final class EmailTemplates {
     private static final String INK_SOFT = "#5f655c"; // customer-palette --st-ink-soft
     private static final String BRAND = "#3730d8";    // customer-palette --st-brand INDIGO (nut storefront)
     private static final String LIME = "#d6ef72";     // customer-palette --st-citron (shirt mark)
-    private static final String SHIRT_EDGE = "#20211f"; // vien shirt mark (customer-header.tsx)
     private static final String LINE = "#dedfd7";     // customer-palette --st-line
     private static final String SUBTLE = "#f1f0ea";   // customer-palette --st-select: nen hop link
     private static final String NOTE_BG = "#ecedf9";  // customer-palette --st-info-bg: hop luu y indigo-tinted
@@ -79,25 +77,31 @@ public final class EmailTemplates {
                 text);
     }
 
-    public static MailMessage resetPassword(String name, String link) {
+    public static MailMessage resetPassword(String name, String code, String link) {
+        String safeCode = escape(code == null ? "" : code.trim());
         String hello = "Chào " + safe(name) + ",";
-        String subject = "Đặt lại mật khẩu FaSearch";
+        String subject = "Mã đặt lại mật khẩu FaSearch: " + safeCode;
         String text = hello + "\n\n"
-                + "Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn. Nhấn vào liên kết bên dưới để tạo mật khẩu mới:\n\n"
+                + "Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn.\n\n"
+                + "Mã đặt lại mật khẩu: " + safeCode + "\n"
+                + "Mã có hiệu lực trong 10 phút và chỉ dùng được một lần.\n\n"
+                + "Hoặc mở liên kết dự phòng bên dưới (hiệu lực 30 phút, chỉ dùng được một lần):\n\n"
                 + link + "\n\n"
-                + "Liên kết có hiệu lực trong 30 phút và chỉ dùng được một lần. Nếu bạn không yêu cầu, hãy bỏ qua email này — mật khẩu của bạn vẫn an toàn.\n\n"
+                + "Nếu bạn không yêu cầu, hãy bỏ qua email này — mật khẩu của bạn vẫn an toàn.\n\n"
                 + footerText();
         return new MailMessage(subject,
                 layout(subject,
-                        "Đặt lại mật khẩu FaSearch — liên kết hiệu lực 30 phút, dùng một lần.",
+                        "Mã đặt lại mật khẩu FaSearch: " + safeCode + " — có hiệu lực trong 10 phút.",
                         "Đặt lại mật khẩu",
                         hello,
                         "<p style=\"" + p() + "\">Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn. "
-                                + "Nhấn vào nút bên dưới để tạo mật khẩu mới:</p>"
+                                + "Nhập mã 6 chữ số bên dưới trên FaSearch để tiếp tục:</p>"
+                                + otpCodeBox(safeCode)
+                                + metaLine(
+                                        "Mã có hiệu lực trong <strong>10 phút</strong> và <strong>chỉ dùng được một lần</strong>.")
+                                + "<p style=\"" + p() + "\">Hoặc dùng liên kết dự phòng bên dưới (hiệu lực 30 phút):</p>"
                                 + ctaButton(link, "Đặt lại mật khẩu")
                                 + linkFallbackBox(link)
-                                + metaLine(
-                                        "Liên kết có hiệu lực trong <strong>30 phút</strong> và <strong>chỉ dùng được một lần</strong>.")
                                 + securityBox(
                                         "Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này — "
                                                 + "mật khẩu của bạn vẫn an toàn."),
@@ -179,6 +183,18 @@ public final class EmailTemplates {
         return "<div style=\"text-align:center;\">" + vml
                 + "<!--[if !mso]><!-->" + htmlButton + "<!--<![endif]-->"
                 + "</div>";
+    }
+
+    /** Hop ma OTP 6 chu so lon, ro rang, chu monospace + khoang cach chu. */
+    private static String otpCodeBox(String code) {
+        return "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" "
+                + "style=\"margin:8px 0 18px 0;\">"
+                + "<tr><td align=\"center\" class=\"fs-box\" style=\"background:" + SUBTLE
+                + ";border:1px solid " + LINE + ";border-radius:" + RADIUS
+                + ";padding:18px 24px;font-family:" + MONO + ";font-size:32px;font-weight:700;"
+                + "letter-spacing:8px;line-height:1.2;color:" + INK + ";\">"
+                + code
+                + "</td></tr></table>";
     }
 
     /** Hop link du phong dang monospace, tu xuong dong (client chan nut). */
@@ -273,37 +289,18 @@ public final class EmailTemplates {
                 + "</body></html>";
     }
 
+    /** Anh logo cong khai (Gmail chan data: URI va SVG nen dung PNG host tren site). */
+    static final String LOGO_URL = System.getenv().getOrDefault("FASEARCH_EMAIL_LOGO_URL", "https://fasearch.me/email-logo.png");
+
     /**
-     * Mark FaSearch bang table/CSS-only (khong anh, khong SVG):
-     * khung corner-bracket (goc TL + BR, vien INK nhu currentColor o header)
-     * boc khoi lime bo goc (--st-citron, vien SHIRT_EDGE),
-     * phong theo FaSearchMark trong customer-header.tsx.
+     * Mark FaSearch (ao lime trong khung corner-bracket, giong FaSearchMark o customer-header.tsx)
+     * dang anh PNG 3x; nen anh trung mau canvas. Mat anh thi alt van hien ten thuong hieu.
      */
     private static String logoMark(String altAttr) {
-        String corner = "width:12px;height:12px;font-size:0;line-height:12px;font-family:" + FONT + ";";
-        String gap = "width:12px;font-size:0;line-height:0;font-family:" + FONT + ";";
-        String mid = "width:16px;font-size:0;line-height:0;font-family:" + FONT + ";";
-        return "<table role=\"presentation\" width=\"40\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" "
-                + "role=\"img\" aria-label=\"" + altAttr + "\" style=\"width:40px;\">"
-                + "<tr>"
-                + "<td width=\"12\" height=\"12\" style=\"" + corner
-                + "border-top:2px solid " + INK + ";border-left:2px solid " + INK + ";\">&nbsp;</td>"
-                + "<td width=\"16\" style=\"" + mid + "\">&nbsp;</td>"
-                + "<td width=\"12\" height=\"12\" style=\"" + gap + "height:12px;\">&nbsp;</td>"
-                + "</tr>"
-                + "<tr>"
-                + "<td width=\"12\" style=\"" + gap + "\">&nbsp;</td>"
-                + "<td width=\"16\" height=\"16\" align=\"center\" valign=\"middle\" style=\"" + mid
-                + "height:16px;background:" + LIME + ";border:1px solid " + SHIRT_EDGE + ";border-radius:4px;\">&nbsp;</td>"
-                + "<td width=\"12\" style=\"" + gap + "\">&nbsp;</td>"
-                + "</tr>"
-                + "<tr>"
-                + "<td width=\"12\" height=\"12\" style=\"" + gap + "height:12px;\">&nbsp;</td>"
-                + "<td width=\"16\" style=\"" + mid + "\">&nbsp;</td>"
-                + "<td width=\"12\" height=\"12\" style=\"" + corner
-                + "border-bottom:2px solid " + INK + ";border-right:2px solid " + INK + ";\">&nbsp;</td>"
-                + "</tr>"
-                + "</table>";
+        return "<img src=\"" + LOGO_URL + "\" width=\"40\" height=\"40\" alt=\"" + altAttr + "\" "
+                + "aria-label=\"" + altAttr + "\" "
+                + "style=\"display:block;width:40px;height:40px;border:0;outline:none;text-decoration:none;"
+                + "background:" + LIME + ";border-radius:6px;\">";
     }
 
     private static String safe(String name) {

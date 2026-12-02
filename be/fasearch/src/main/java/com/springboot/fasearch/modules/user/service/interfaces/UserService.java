@@ -11,7 +11,12 @@ public interface UserService {
 
     CustomerRes getCustomerById(Long id);
 
-    PageResponse<CustomerRes> getCustomers(Pageable pageable, String keyword, Long tierId, Long salesTierId);
+    PageResponse<CustomerRes> getCustomers(Pageable pageable, String keyword, Long tierId, Long salesTierId,
+            com.springboot.fasearch.common.enums.AccountStatus accountStatus);
+
+    default PageResponse<CustomerRes> getCustomers(Pageable pageable, String keyword, Long tierId, Long salesTierId) {
+        return getCustomers(pageable, keyword, tierId, salesTierId, null);
+    }
 
     CustomerRes createCustomer(CustomerCreateReq req);
 

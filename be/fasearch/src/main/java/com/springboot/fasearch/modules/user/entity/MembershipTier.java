@@ -45,6 +45,13 @@ public class MembershipTier {
     @Builder.Default
     private Long salesTierVersion = 0L;
 
+    @Column(name = "discount_percent", precision = 5, scale = 2, nullable = false)
+    @Builder.Default
+    private BigDecimal discountPercent = BigDecimal.ZERO;
+
+    @Column(name = "free_shipping_threshold", precision = 19, scale = 2)
+    private BigDecimal freeShippingThreshold;
+
     @Column(name = "quyen_loi", columnDefinition = "TEXT")
     private String benefits;
 

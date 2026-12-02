@@ -44,16 +44,17 @@ public class RolePermissionServiceImpl implements RolePermissionService {
     @Transactional(readOnly = true)
     public RolePermissionsRes getPermissions(RoleType role) {
         if (role == RoleType.ADMIN) {
-            return build(RoleType.ADMIN, false, EnumSet.allOf(Permission.class));
+            return build(RoleType.ADMIN, false, 0, EnumSet.allOf(Permission.class));
         }
         Role staff = requireStaff(role);
         // Đọc thẳng (không nuốt lỗi như bộ lọc): màn hình sửa không được hiện "tắt hết" khi DB lỗi.
-        return build(RoleType.STAFF, true, known(rolePermissionRepository.findCodesByRoleId(staff.getId())));
+        var snapshot = rolePermissionRepository.snapshot(staff.getId());
+        return build(RoleType.STAFF, true, snapshot.revision(), known(snapshot.codes()));
     }
 
     @Override
     @Transactional
-    public RolePermissionsRes replacePermissions(RoleType role, List<String> codes, String actorUsername) {
+    public RolePermissionsRes replacePermissions(RoleType role, List<String> codes, long expectedRevision, String actorUsername) {
         Role staff = requireStaff(role);
         if (codes == null) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Thiếu danh sách quyền.");
@@ -69,22 +70,33 @@ public class RolePermissionServiceImpl implements RolePermissionService {
 
         rolePermissionRepository.lockRole(staff.getId());
         // Bộ quyền thô (gồm cả mã lạ, bị xóa khi lưu) và bộ quyền hiệu lực trước khi lưu, cho nhật ký.
-        List<String> rawBefore = rolePermissionRepository.findCodesByRoleId(staff.getId());
+        var snapshot = rolePermissionRepository.snapshot(staff.getId());
+        if (snapshot.revision() != expectedRevision) {
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Phân quyền đã thay đổi. Tải lại trước khi lưu.");
+        }
+        if (!next.contains(Permission.INVENTORY_VIEW)
+                && (next.contains(Permission.INVENTORY_RECEIPT_CREATE)
+                    || next.contains(Permission.STOCKTAKE_CREATE)
+                    || next.contains(Permission.INVENTORY_RECONCILE))) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Quyền ghi kho cần quyền xem tồn kho.");
+        }
+
+        List<String> rawBefore = snapshot.codes();
         Set<Permission> before = known(rawBefore);
         List<String> nextCodes = RolePermissionResolver.codes(next);
         boolean sameRaw = rawBefore.size() == nextCodes.size() && rawBefore.containsAll(nextCodes);
         if (before.equals(next) && sameRaw) {
-            return build(RoleType.STAFF, true, next);
+            return build(RoleType.STAFF, true, snapshot.revision(), next);
         }
 
         Long actorId = StringUtils.hasText(actorUsername)
                 ? accountRepository.findByUsername(actorUsername).map(Account::getId).orElse(null)
                 : null;
         rolePermissionRepository.replaceCodes(staff.getId(), nextCodes);
-        rolePermissionRepository.insertAudit(actorId, staff.getId(),
+        long revision = rolePermissionRepository.insertAudit(actorId, staff.getId(),
                 String.join(",", RolePermissionResolver.codes(before)), String.join(",", nextCodes));
         log.info("Phân quyền Quản lý được cập nhật bởi tài khoản [{}]: {} quyền -> {} quyền", actorId, before.size(), next.size());
-        return build(RoleType.STAFF, true, next);
+        return build(RoleType.STAFF, true, revision, next);
     }
 
     @Override
@@ -135,7 +147,7 @@ public class RolePermissionServiceImpl implements RolePermissionService {
         return out;
     }
 
-    private static RolePermissionsRes build(RoleType role, boolean editable, Set<Permission> enabled) {
+    private static RolePermissionsRes build(RoleType role, boolean editable, long revision, Set<Permission> enabled) {
         Map<Permission.Group, List<RolePermissionsRes.Item>> grouped = new LinkedHashMap<>();
         for (Permission.Group g : Permission.Group.values()) {
             grouped.put(g, new ArrayList<>());
@@ -147,6 +159,6 @@ public class RolePermissionServiceImpl implements RolePermissionService {
                 .filter(g -> !grouped.get(g).isEmpty())
                 .map(g -> new RolePermissionsRes.Group(g.name(), g.label(), grouped.get(g)))
                 .toList();
-        return new RolePermissionsRes(role, editable, RolePermissionResolver.codes(enabled), groups);
+        return new RolePermissionsRes(role, editable, revision, RolePermissionResolver.codes(enabled), groups);
     }
 }

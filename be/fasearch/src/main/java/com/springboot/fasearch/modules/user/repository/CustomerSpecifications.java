@@ -5,11 +5,14 @@ import java.util.List;
 
 import org.springframework.data.jpa.domain.Specification;
 
+import com.springboot.fasearch.common.enums.AccountStatus;
 import com.springboot.fasearch.common.enums.PaymentStatus;
 import com.springboot.fasearch.common.search.SearchTextNormalizer;
 import com.springboot.fasearch.modules.payment.entity.Invoice;
 import com.springboot.fasearch.modules.user.entity.Customer;
 import com.springboot.fasearch.modules.user.entity.MembershipTier;
+import com.springboot.fasearch.security.DemoSearchScope;
+import com.springboot.fasearch.security.SecurityUtils;
 
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
@@ -26,17 +29,39 @@ public final class CustomerSpecifications {
             Long tierId,
             Long salesTierId,
             MembershipTierRepository membershipTierRepository) {
+        return list(keyword, tierId, salesTierId, null, membershipTierRepository);
+    }
+
+    public static Specification<Customer> list(
+            String keyword,
+            Long tierId,
+            Long salesTierId,
+            AccountStatus accountStatus,
+            MembershipTierRepository membershipTierRepository) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
             String keywordPattern = SearchTextNormalizer.containsPattern(keyword);
-            if (keywordPattern != null) {
+            if (keywordPattern != null && SecurityUtils.isDemoAccount()) {
+                // Demo: no substring oracle over masked PII (phone/email/name), see DemoSearchScope.
+                DemoSearchScope.Query demo = DemoSearchScope.of(keyword);
+                predicates.add(switch (demo.kind()) {
+                    case PHONE -> cb.equal(root.get("phoneNumber"), demo.phone());
+                    case WORDS -> DemoSearchScope.wholeWords(cb, root.get("searchText"), demo.words());
+                    default -> cb.disjunction();
+                });
+            } else if (keywordPattern != null) {
                 Join<Customer, ?> accountJoin = root.join("account", JoinType.LEFT);
                 predicates.add(cb.or(
                         cb.like(root.get("searchText"), keywordPattern, SearchTextNormalizer.LIKE_ESCAPE),
                         cb.like(cb.lower(accountJoin.get("email")), keywordPattern,
                                 SearchTextNormalizer.LIKE_ESCAPE)
                 ));
+            }
+
+            if (accountStatus != null) {
+                Join<Customer, ?> statusJoin = root.join("account", JoinType.INNER);
+                predicates.add(cb.equal(statusJoin.get("status"), accountStatus));
             }
 
             if (tierId != null) {

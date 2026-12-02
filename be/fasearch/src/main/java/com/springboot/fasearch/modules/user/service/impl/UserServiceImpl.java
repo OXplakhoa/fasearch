@@ -1,10 +1,13 @@
 package com.springboot.fasearch.modules.user.service.impl;
 
+import com.springboot.fasearch.common.util.LogMask;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,8 +35,10 @@ import com.springboot.fasearch.modules.auth.repository.AccountRepository;
 import com.springboot.fasearch.modules.payment.entity.Invoice;
 import com.springboot.fasearch.common.enums.PaymentStatus;
 import com.springboot.fasearch.modules.user.service.interfaces.UserService;
+import com.springboot.fasearch.security.DemoPiiMasker;
 import com.springboot.fasearch.security.SecurityUtils;
 import com.springboot.fasearch.shared.PageResponse;
+import com.springboot.fasearch.shared.PageableSortSanitizer;
 
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
@@ -45,6 +50,10 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 @RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
+
+    private static final Set<String> ALLOWED_CUSTOMER_SORTS = Set.of("id", "firstName", "lastName", "accumulatePoint");
+    private static final Set<String> DEMO_CUSTOMER_SORTS = Set.of("id");
+    private static final Sort DEFAULT_CUSTOMER_SORT = Sort.by(Sort.Direction.DESC, "id");
 
     private final UserRepository userRepository;
     private final AccountRepository accountRepository;
@@ -65,19 +74,26 @@ public class UserServiceImpl implements UserService {
 
         CustomerRes response = userMapper.toCustomerResponse(customer);
         loyaltyService.enrichCustomerProfile(response, customer);
+        String ownerUsername = customer.getAccount() != null ? customer.getAccount().getUsername() : null;
+        DemoPiiMasker.maskCustomer(response, ownerUsername);
         return response;
     }
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<CustomerRes> getCustomers(Pageable pageable, String keyword, Long tierId, Long salesTierId) {
+    public PageResponse<CustomerRes> getCustomers(Pageable pageable, String keyword, Long tierId, Long salesTierId,
+            com.springboot.fasearch.common.enums.AccountStatus accountStatus) {
         Specification<Customer> spec = CustomerSpecifications.list(
-                keyword, tierId, salesTierId, membershipTierRepository);
+                keyword, tierId, salesTierId, accountStatus, membershipTierRepository);
 
-        Page<Customer> customerPage = userRepository.findAll(spec, pageable);
+        Pageable safePageable = PageableSortSanitizer.sanitize(
+                pageable, ALLOWED_CUSTOMER_SORTS, DEMO_CUSTOMER_SORTS, DEFAULT_CUSTOMER_SORT);
+        Page<Customer> customerPage = userRepository.findAll(spec, safePageable);
         Page<CustomerRes> responsePage = customerPage.map(customer -> {
             CustomerRes response = userMapper.toCustomerResponse(customer);
             loyaltyService.enrichCustomerProfile(response, customer);
+            String ownerUsername = customer.getAccount() != null ? customer.getAccount().getUsername() : null;
+            DemoPiiMasker.maskCustomer(response, ownerUsername);
             return response;
         });
 
@@ -124,9 +140,12 @@ public class UserServiceImpl implements UserService {
 
         com.springboot.fasearch.modules.order.service.impl.ShippingServiceImpl.validateCoordinates(
                 req.getDeliveryLatitude(), req.getDeliveryLongitude());
-        // An edited address without a new pin must not retain a stale location.
-        if (req.getAddress() != null && !java.util.Objects.equals(req.getAddress(), customer.getAddress())
-                && req.getDeliveryLatitude() == null) {
+        boolean clearDeliveryLocation = Boolean.TRUE.equals(req.getClearDeliveryLocation());
+        if (clearDeliveryLocation && req.getDeliveryLatitude() != null) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Chọn ghim mới hoặc bỏ ghim hiện tại.");
+        }
+        boolean addressChanged = req.getAddress() != null && !java.util.Objects.equals(req.getAddress(), customer.getAddress());
+        if (req.getDeliveryLatitude() == null && (clearDeliveryLocation || addressChanged)) {
             customer.setDeliveryLatitude(null);
             customer.setDeliveryLongitude(null);
         }
@@ -178,7 +197,7 @@ public class UserServiceImpl implements UserService {
                     .orElseThrow(() -> new AppException(ErrorCode.UNAUTHENTICATED));
 
             if (customer.getAccount() == null || !currentUsername.equals(customer.getAccount().getUsername())) {
-                log.warn("Customer [{}] attempted to {} customer [{}] without permission", currentUsername, action, customerId);
+                log.warn("Customer [{}] attempted to {} customer [{}] without permission", LogMask.identity(currentUsername), action, customerId);
                 throw new AppException(ErrorCode.ACCESS_DENIED);
             }
         }

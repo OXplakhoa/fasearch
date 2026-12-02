@@ -1,11 +1,19 @@
 package com.springboot.fasearch.modules.auth.service.impl;
 
+import com.springboot.fasearch.common.util.LogMask;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import com.springboot.fasearch.modules.auth.repository.AccountSpecifications;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -33,11 +41,15 @@ import com.springboot.fasearch.modules.auth.service.interfaces.AuthService;
 import com.springboot.fasearch.modules.auth.service.interfaces.EmailTokenService;
 import com.springboot.fasearch.modules.trash.service.impl.DeleteGuards;
 import com.springboot.fasearch.modules.user.entity.Customer;
+import com.springboot.fasearch.modules.user.entity.Employee;
+import com.springboot.fasearch.modules.user.repository.EmployeeRepository;
 import com.springboot.fasearch.modules.user.repository.UserRepository;
+import com.springboot.fasearch.security.DemoPiiMasker;
 import com.springboot.fasearch.security.JwtProvider;
 import com.springboot.fasearch.security.RolePermissionResolver;
 import com.springboot.fasearch.security.SecurityUtils;
 import com.springboot.fasearch.shared.PageResponse;
+import com.springboot.fasearch.shared.PageableSortSanitizer;
 
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
@@ -48,9 +60,14 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
+    private static final Set<String> ALLOWED_ACCOUNT_SORTS = Set.of("id", "username", "email", "status", "createdAt");
+    private static final Set<String> DEMO_ACCOUNT_SORTS = Set.of("id");
+    private static final Sort DEFAULT_ACCOUNT_SORT = Sort.by(Sort.Direction.DESC, "id");
+
     private final AccountRepository accountRepository;
     private final RoleRepository roleRepository;
     private final UserRepository userRepository;
+    private final EmployeeRepository employeeRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
     private final JwtConfig jwtConfig;
@@ -59,17 +76,54 @@ public class AuthServiceImpl implements AuthService {
     private final DeleteGuards deleteGuards;
     private final SoftDeleteRecorder softDeleteRecorder;
     private final RolePermissionResolver rolePermissionResolver;
+    private final LoginAttemptGuard loginAttemptGuard;
+
+    private static final String DUMMY_PASSWORD_HASH =
+            new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder()
+                    .encode(java.util.UUID.randomUUID().toString());
 
     @Value("${email.verification-required:false}")
     private boolean verificationRequired;
 
     @Override
+    @Transactional(readOnly = true)
     public AuthRes login(LoginReq req) {
-        Account account = accountRepository.findByUsername(req.getUsername())
-                .orElseThrow(() -> new AppException(ErrorCode.INVALID_CREDENTIALS));
+        String limitKey = LoginIdentifierResolver.parse(req.getUsername()).primary();
+        Optional<Account> resolved = resolveLoginAccount(req.getUsername());
+        boolean isDemo = resolved.map(a -> Boolean.TRUE.equals(a.getIsDemo())).orElse(false);
+        if (isDemo) {
+            loginAttemptGuard.checkBeforeAttempt(limitKey, true);
+        } else {
+            loginAttemptGuard.checkBeforeAttempt(limitKey);
+        }
+        Long accountId = resolved.map(Account::getId).orElse(null);
+        boolean blocked = isDemo
+                ? loginAttemptGuard.accountBlocked(accountId, true)
+                : loginAttemptGuard.accountBlocked(accountId);
+        if (resolved.isEmpty() || blocked) {
+            // Unknown, ambiguous or throttled account: burn a hash compare so timing matches a wrong password.
+            passwordEncoder.matches(req.getPassword(), DUMMY_PASSWORD_HASH);
+            if (isDemo) {
+                loginAttemptGuard.recordFailure(limitKey, accountId, true);
+            } else {
+                loginAttemptGuard.recordFailure(limitKey, accountId);
+            }
+            throw new AppException(ErrorCode.INVALID_CREDENTIALS);
+        }
+        Account account = resolved.get();
 
         if (!passwordEncoder.matches(req.getPassword(), account.getPassword())) {
+            if (isDemo) {
+                loginAttemptGuard.recordFailure(limitKey, accountId, true);
+            } else {
+                loginAttemptGuard.recordFailure(limitKey, accountId);
+            }
             throw new AppException(ErrorCode.INVALID_CREDENTIALS);
+        }
+        if (isDemo) {
+            loginAttemptGuard.recordSuccess(limitKey, accountId, true);
+        } else {
+            loginAttemptGuard.recordSuccess(limitKey, accountId);
         }
 
         if (account.getStatus() == AccountStatus.LOCKED) {
@@ -99,18 +153,92 @@ public class AuthServiceImpl implements AuthService {
                 .build();
     }
 
+    private Optional<Account> resolveLoginAccount(String rawIdentifier) {
+        LoginIdentifierResolver.Parsed parsed = LoginIdentifierResolver.parse(rawIdentifier);
+        if (parsed.primary().isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<Account> byIdentifier = resolveByKind(parsed);
+        // Registration does not forbid usernames shaped like an email/phone: fall back to an exact username.
+        if (byIdentifier.isEmpty() && parsed.kind() != LoginIdentifierResolver.Kind.USERNAME) {
+            return accountRepository.findByUsername(rawIdentifier.trim());
+        }
+        return byIdentifier;
+    }
+
+    private Optional<Account> resolveByKind(LoginIdentifierResolver.Parsed parsed) {
+        return switch (parsed.kind()) {
+            case EMAIL -> {
+                List<Account> matches = accountRepository.findAllByNormalizedEmail(parsed.primary()).stream()
+                        .filter(a -> !Boolean.TRUE.equals(a.getIsDeleted()))
+                        .toList();
+                if (matches.size() > 1) {
+                    log.warn("Duplicate active accounts matched normalized email during login: count={}", matches.size());
+                    yield Optional.empty();
+                }
+                yield matches.isEmpty() ? Optional.empty() : Optional.of(matches.get(0));
+            }
+            case PHONE -> {
+                List<Account> candidates = new ArrayList<>();
+                for (Customer c : userRepository.findAllWithAccountByNormalizedPhoneIn(parsed.phoneVariants())) {
+                    if (c.getAccount() != null) {
+                        candidates.add(c.getAccount());
+                    }
+                }
+                if (employeeRepository != null) {
+                    for (Employee e : employeeRepository.findAllWithAccountByNormalizedPhoneIn(parsed.phoneVariants())) {
+                        if (e.getAccount() != null) {
+                            candidates.add(e.getAccount());
+                        }
+                    }
+                }
+                List<Account> unique = deduplicateActiveAccounts(candidates);
+                if (unique.size() > 1) {
+                    log.warn("Duplicate active accounts matched normalized phone during login: count={}", unique.size());
+                    yield Optional.empty();
+                }
+                yield unique.isEmpty() ? Optional.empty() : Optional.of(unique.get(0));
+            }
+            case USERNAME -> accountRepository.findByUsername(parsed.primary());
+        };
+    }
+
+    private static List<Account> deduplicateActiveAccounts(List<Account> candidates) {
+        Map<Long, Account> byId = new LinkedHashMap<>();
+        IdentityHashMap<Account, Boolean> seenWithoutId = new IdentityHashMap<>();
+        List<Account> result = new ArrayList<>();
+        for (Account account : candidates) {
+            if (account == null || Boolean.TRUE.equals(account.getIsDeleted())) {
+                continue;
+            }
+            Long id = account.getId();
+            if (id != null) {
+                if (byId.putIfAbsent(id, account) == null) {
+                    result.add(account);
+                }
+            } else if (seenWithoutId.putIfAbsent(account, Boolean.TRUE) == null) {
+                result.add(account);
+            }
+        }
+        return result;
+    }
+
     @Override
     @Transactional
     public AuthRes register(RegisterReq req) {
+        loginAttemptGuard.checkRegisterProbe();
         if (accountRepository.existsByUsername(req.getUsername())) {
+            loginAttemptGuard.recordRegisterProbe();
             throw new AppException(ErrorCode.USERNAME_ALREADY_EXISTS);
         }
 
         if (accountRepository.existsByEmail(req.getEmail())) {
+            loginAttemptGuard.recordRegisterProbe();
             throw new AppException(ErrorCode.EMAIL_ALREADY_EXISTS);
         }
 
         if (userRepository.findByPhoneNumber(req.getPhoneNumber()).isPresent()) {
+            loginAttemptGuard.recordRegisterProbe();
             throw new AppException(ErrorCode.PHONE_NUMBER_ALREADY_EXISTS);
         }
 
@@ -144,13 +272,13 @@ public class AuthServiceImpl implements AuthService {
         String roleName = customerRole.getName().name();
         String token = jwtProvider.generateToken(account.getUsername(), roleName, account.getId(), account.getTokenVersion());
 
-        log.info("Khách hàng mới đã đăng ký thành công: username={}", account.getUsername());
+        log.info("Khách hàng mới đã đăng ký thành công: username={}", LogMask.identity(account.getUsername()));
 
         try {
             emailTokenService.requestVerificationEmail(account.getId());
         } catch (Exception e) {
             // Dang ky van thanh cong du email xac thuc gui that bai; FE hien banner + gui lai.
-            log.warn("Khong gui duoc email xac thuc sau dang ky (username={}): {}", account.getUsername(), e.getMessage());
+            log.warn("Khong gui duoc email xac thuc sau dang ky (username={}): {}", LogMask.identity(account.getUsername()), e.getMessage());
         }
 
         return AuthRes.builder()
@@ -169,6 +297,10 @@ public class AuthServiceImpl implements AuthService {
         Account account = accountRepository.findByUsername(username)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
 
+        if (Boolean.TRUE.equals(account.getIsDemo())) {
+            throw new AppException(ErrorCode.DEMO_READ_ONLY);
+        }
+
         if (!passwordEncoder.matches(oldPassword, account.getPassword())) {
             throw new AppException(ErrorCode.INVALID_CREDENTIALS, "Mật khẩu cũ không đúng");
         }
@@ -180,12 +312,12 @@ public class AuthServiceImpl implements AuthService {
         account.setPassword(passwordEncoder.encode(newPassword));
         account.setTokenVersion(account.getTokenVersion() == null ? 1L : account.getTokenVersion() + 1);
         accountRepository.save(account);
-        log.info("Password changed successfully for account [{}]", username);
+        log.info("Password changed successfully for account [{}]", LogMask.identity(username));
         try {
             emailTokenService.sendPasswordChangedNotice(account.getId());
         } catch (Exception e) {
             // Doi mat khau van thanh cong du thong bao email gui that bai.
-            log.warn("Khong gui duoc thong bao doi mat khau (username={}): {}", username, e.getMessage());
+            log.warn("Khong gui duoc thong bao doi mat khau (username={}): {}", LogMask.identity(username), e.getMessage());
         }
     }
 
@@ -201,38 +333,26 @@ public class AuthServiceImpl implements AuthService {
         res.setCustomerId(userRepository.findByAccount_Username(username)
                 .map(com.springboot.fasearch.modules.user.entity.Customer::getId).orElse(null));
         res.setPermissions(RolePermissionResolver.codes(rolePermissionResolver.permissionsOf(account)));
+        res.setIsDemo(Boolean.TRUE.equals(account.getIsDemo()));
         return res;
     }
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<AccountInfoRes> getAccounts(Pageable pageable, String keyword, RoleType role, AccountStatus status) {
-        Specification<Account> spec = (root, query, cb) -> {
-            List<Predicate> predicates = new ArrayList<>();
-
-            if (StringUtils.hasText(keyword)) {
-                String search = "%" + keyword.trim().toLowerCase() + "%";
-                predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("username")), search),
-                        cb.like(cb.lower(root.get("email")), search)
-                ));
-            }
-
-            if (role != null) {
-                predicates.add(cb.equal(root.get("role").get("name"), role));
-            }
-
-            if (status != null) {
-                predicates.add(cb.equal(root.get("status"), status));
-            }
-
-            return cb.and(predicates.toArray(new Predicate[0]));
-        };
-
-        Page<Account> page = accountRepository.findAll(spec, pageable);
-        Page<AccountInfoRes> resPage = page.map(accountMapper::toAccountInfoResponse);
-
-        return PageResponse.from(resPage);
+    public PageResponse<AccountInfoRes> getAccounts(Pageable pageable, String keyword, RoleType role, AccountStatus status,
+            boolean internal, boolean unlinked) {
+        Pageable safePageable = PageableSortSanitizer.sanitize(
+                pageable, ALLOWED_ACCOUNT_SORTS, DEMO_ACCOUNT_SORTS, DEFAULT_ACCOUNT_SORT);
+        if (SecurityUtils.isDemoAccount() && StringUtils.hasText(keyword)) {
+            return PageResponse.from(Page.empty(safePageable));
+        }
+        Specification<Account> spec = AccountSpecifications.list(keyword, role, status, internal, unlinked);
+        Page<Account> page = accountRepository.findAll(spec, safePageable);
+        return PageResponse.from(page.map(account -> {
+            AccountInfoRes response = accountMapper.toAccountInfoResponse(account);
+            DemoPiiMasker.maskAccount(response, account.getUsername());
+            return response;
+        }));
     }
 
     @Override

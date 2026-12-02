@@ -29,6 +29,7 @@ import com.springboot.fasearch.modules.auth.repository.RoleRepository;
 import com.springboot.fasearch.modules.auth.service.impl.AuthServiceImpl;
 import com.springboot.fasearch.modules.auth.service.interfaces.EmailTokenService;
 import com.springboot.fasearch.modules.trash.service.impl.DeleteGuards;
+import com.springboot.fasearch.modules.user.repository.EmployeeRepository;
 import com.springboot.fasearch.modules.user.repository.UserRepository;
 import com.springboot.fasearch.security.JwtProvider;
 
@@ -42,6 +43,7 @@ class AccountLoginStateTest {
     @Mock private AccountRepository accountRepository;
     @Mock private RoleRepository roleRepository;
     @Mock private UserRepository userRepository;
+    @Mock private EmployeeRepository employeeRepository;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private JwtProvider jwtProvider;
     @Mock private JwtConfig jwtConfig;
@@ -50,6 +52,7 @@ class AccountLoginStateTest {
     @Mock private DeleteGuards deleteGuards;
     @Mock private SoftDeleteRecorder softDeleteRecorder;
 
+    @Mock private com.springboot.fasearch.modules.auth.service.impl.LoginAttemptGuard loginAttemptGuard;
     @InjectMocks private AuthServiceImpl authService;
 
     private Account account(AccountStatus status, boolean deleted) {

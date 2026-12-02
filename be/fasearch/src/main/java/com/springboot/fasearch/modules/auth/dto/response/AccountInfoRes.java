@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import com.springboot.fasearch.common.enums.AccountStatus;
 import com.springboot.fasearch.common.enums.RoleType;
@@ -37,4 +38,7 @@ public class AccountInfoRes {
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private List<String> permissions;
+
+    @JsonProperty("isDemo")
+    private Boolean isDemo;
 }

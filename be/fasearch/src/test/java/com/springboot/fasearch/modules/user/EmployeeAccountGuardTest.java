@@ -236,4 +236,28 @@ class EmployeeAccountGuardTest {
         assertTrue(java.util.Arrays.stream(AccountCreateReq.class.getDeclaredFields()).anyMatch(f -> f.getName().equals("role")));
         assertTrue(java.util.Arrays.stream(AccountUpdateReq.class.getDeclaredFields()).anyMatch(f -> f.getName().equals("role")));
     }
+
+    @Test
+    void onlyAdminCanUnlinkAndNeverTogetherWithANewLink() {
+        Account current = Account.builder().id(5L).build();
+        Employee employee = Employee.builder().id(1L).account(current).build();
+        when(employeeRepository.findById(1L)).thenReturn(Optional.of(employee));
+
+        loginAs("STAFF");
+        AppException denied = assertThrows(AppException.class,
+                () -> service.updateEmployee(1L, EmployeeUpdateReq.builder().unlinkAccount(true).build()));
+        assertEquals(ErrorCode.ACCESS_DENIED, denied.getErrorCode());
+        assertEquals(current, employee.getAccount());
+
+        loginAs("ADMIN");
+        AppException both = assertThrows(AppException.class,
+                () -> service.updateEmployee(1L, EmployeeUpdateReq.builder().unlinkAccount(true).accountId(9L).build()));
+        assertEquals(ErrorCode.INVALID_REQUEST, both.getErrorCode());
+        assertEquals(current, employee.getAccount());
+
+        when(employeeRepository.save(employee)).thenReturn(employee);
+        service.updateEmployee(1L, EmployeeUpdateReq.builder().unlinkAccount(true).build());
+        assertEquals(null, employee.getAccount());
+        assertEquals(AccountStatus.ACTIVE, current.getStatus() == null ? AccountStatus.ACTIVE : current.getStatus());
+    }
 }

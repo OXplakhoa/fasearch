@@ -1,5 +1,6 @@
 package com.springboot.fasearch.client;
 
+import com.springboot.fasearch.common.util.LogMask;
 import java.time.Duration;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,7 +54,7 @@ public class BrevoMailClient {
         this.senderEmail = senderEmail;
         this.senderName = senderName;
         if (isBrevoMode()) {
-            log.info("BrevoMailClient che do brevo (api={}, sender={})", base, senderEmail);
+            log.info("BrevoMailClient che do brevo (api={}, sender={})", base, LogMask.email(senderEmail));
         } else {
             log.info("BrevoMailClient che do log (chua co BREVO_API_KEY): chi render + ghi log, khong gui that");
         }
@@ -88,7 +89,7 @@ public class BrevoMailClient {
     public void send(String toEmail, String toName, String subject, String htmlContent, String textContent, String idempotencyKey) {
         if (!isBrevoMode()) {
             log.info("[mail:log] to={} subject={}\n--- text ---\n{}\n--- html ---\n{}",
-                    toEmail, subject, textContent, htmlContent);
+                    LogMask.email(toEmail), subject, textContent, htmlContent);
             return;
         }
         BrevoSendReq body = new BrevoSendReq(
@@ -117,20 +118,32 @@ public class BrevoMailClient {
                 }
                 failure = new AppException(ErrorCode.EMAIL_SEND_FAILED,
                         "Brevo tu choi yeu cau (" + e.getStatusCode() + ")");
-                log.warn("Brevo send that bai lan {} (HTTP {}), to={}", attempt, e.getStatusCode(), toEmail);
+                log.warn("Brevo send that bai lan {} (HTTP {}: {}), to={}", attempt, e.getStatusCode(), brevoError(e), LogMask.email(toEmail));
             } catch (Exception e) {
                 failure = new AppException(ErrorCode.EMAIL_SEND_FAILED,
                         "Khong ket noi duoc Brevo: " + e.getClass().getSimpleName());
-                log.warn("Brevo send that bai lan {} ({}), to={}", attempt, e.getClass().getSimpleName(), toEmail);
+                log.warn("Brevo send that bai lan {} ({}), to={}", attempt, e.getClass().getSimpleName(), LogMask.email(toEmail));
             }
         }
         throw failure;
     }
 
+    /** Brevo error code/message only (never echoes request data or the API key). */
+    private static String brevoError(RestClientResponseException e) {
+        String body = e.getResponseBodyAsString();
+        if (body == null || body.isBlank()) return "-";
+        String oneLine = body.replaceAll("\\s+", " ").trim()
+                .replaceAll("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+", "***@***");
+        return oneLine.length() > 200 ? oneLine.substring(0, 200) : oneLine;
+    }
+
     private record BrevoParty(String name, String email) {
     }
 
+    // Brevo rejects "headers": {} with 400 missing_parameter "headers is blank", so omit it when empty.
     private record BrevoSendReq(BrevoParty sender, BrevoParty[] to, String subject,
-            String htmlContent, String textContent, java.util.Map<String, String> headers) {
+            String htmlContent, String textContent,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+            java.util.Map<String, String> headers) {
     }
 }
