@@ -111,12 +111,12 @@ suite(["customer", "admin"], "commerce lifecycle (customer + admin)", () => {
     if (did) {
       await chk(t, "A-prd Edit draft: change price", await a.req("PUT", `/api/admin/catalog/drafts/${did}`, { body: { expectedVersion: dd.version ?? 1, price: p0 + 2000 } }));
       await chk(t, "A-prd Storefront price unchanged while draft open", await a.req("GET", `/api/catalog/products/${pid}`), { pred: (j) => res(j).price === p0 });
-      await chk(t, "A-prd Discard draft", await a.req("DELETE", `/api/admin/catalog/drafts/${did}`), { ok: [200, 204] });
+      await chk(t, "A-prd Discard draft", await a.req("DELETE", `/api/admin/catalog/drafts/${did}`, { body: {} }), { ok: [200, 204] });
     }
     await chk(t, "A-prd Storefront price still original", await a.req("GET", `/api/catalog/products/${pid}`), { pred: (j) => res(j).price === p0 });
     const nm = "E2E " + randomUUID().slice(0, 6);
     const cid = res(await chk(t, "A-cat Category create", await a.req("POST", "/api/admin/catalog/categories", { body: { categoryName: nm } }), { ok: [200, 201] }))?.id;
-    if (cid) { await chk(t, "A-cat Category rename", await a.req("PATCH", `/api/admin/catalog/categories/${cid}`, { body: { categoryName: nm + " v2" } })); await chk(t, "A-cat Category delete", await a.req("DELETE", `/api/admin/catalog/categories/${cid}`), { ok: [200, 204] }); }
+    if (cid) { await chk(t, "A-cat Category rename", await a.req("PATCH", `/api/admin/catalog/categories/${cid}`, { body: { categoryName: nm + " v2" } })); await chk(t, "A-cat Category delete", await a.req("DELETE", `/api/admin/catalog/categories/${cid}`, { body: { reason: "E2E cleanup" } }), { ok: [200, 204] }); }
     const pol = res((await a.req("GET", "/api/admin/loyalty/policies")).j)?.content?.[0];
     await chk(t, "A-loy Loyalty policy write (no-op save)", await a.req("PUT", `/api/admin/loyalty/policies/${pol.policyId}`, { body: { earnCurrencyPerPoint: pol.earnCurrencyPerPoint, redeemCurrencyPerPoint: pol.redeemCurrencyPerPoint, status: pol.status, version: pol.version } }), { ok: [200, 201] });
     // ---- logout guards
@@ -152,7 +152,7 @@ suite(["customer", "admin"], "customer isolation and checkout integrity", () => 
     t.after(() => admin.logout());
     const [sku] = await discoverSkus(admin);
     const orders = async c => {
-      const r = await c.req("GET", "/api/customer-commerce/orders?size=100");
+      const r = await c.req("GET", "/api/customer-commerce/orders?size=50");
       assert.equal(r.code, 200); return res(r.j);
     };
     const listBefore = await orders(owner), stockBefore = await stockOf(admin, sku);
@@ -171,7 +171,16 @@ suite(["customer", "admin"], "customer isolation and checkout integrity", () => 
     assert.equal(quoted.code, 200);
     const q = res(quoted.j);
     assert.ok(q.voucherDiscount > 0, "voucher must produce a real discount");
-    const body = { deliveryAddress: "14 E2E Street, Quan 1, TP HCM", receiverName: "E2E Integrity", receiverPhone: "0913000001", paymentMethod: "COD", shippingFee: 0, voucherCode: offers[0].code, redeemedPoints: 0, quoteFingerprint: q.quoteFingerprint, expectedMerchandiseAmountDue: q.merchandiseAmountDue, checkoutKey: randomUUID().replace(/-/g, "") };
+    const cents = amount => Math.round(amount * 100);
+    assert.equal(cents(q.merchandiseAmountDue), cents(q.subTotal - q.tierDiscount - q.voucherDiscount - q.pointsDiscount));
+    assert.equal(cents(q.items.reduce((total, item) => total + item.tierDiscountAmount, 0)), cents(q.tierDiscount));
+    const address = { province: "Thành phố Hồ Chí Minh", ward: "Phường Bến Thành" };
+    const shipping = async (quantity, voucherCode) => {
+      const quote = await owner.req("POST", "/api/customer-commerce/shipping", { body: { ...address, totalWeightGram: quantity * 300, selectedSkuIds: [sku], ...(voucherCode ? { voucherCode } : {}) } });
+      assert.equal(quote.code, 200, "shipping quote");
+      return res(quote.j).shippingFee;
+    };
+    const body = { ...address, deliveryAddress: `14 E2E Street, ${address.ward}, ${address.province}`, receiverName: "E2E Integrity", receiverPhone: "0913000001", paymentMethod: "COD", shippingFee: await shipping(1, offers[0].code), voucherCode: offers[0].code, redeemedPoints: 0, quoteFingerprint: q.quoteFingerprint, expectedMerchandiseAmountDue: q.merchandiseAmountDue, checkoutKey: randomUUID().replace(/-/g, "") };
     const made = await owner.req("POST", "/api/customer-commerce/orders", { body });
     assert.ok([200, 201].includes(made.code));
     const id = res(made.j).orderId;
@@ -185,6 +194,9 @@ suite(["customer", "admin"], "customer isolation and checkout integrity", () => 
     const own = await owner.req("GET", `/api/customer-commerce/orders/${id}`);
     assert.equal(own.code, 200);
     const snapshot = res(own.j);
+    assert.equal(snapshot.tierName, q.tierName);
+    assert.equal(snapshot.tierDiscountPercent, q.tierDiscountPercent);
+    assert.equal(snapshot.tierDiscount, q.tierDiscount);
     for (const outsider of [ca, cb]) {
       const foreign = await outsider.req("GET", `/api/customer-commerce/orders/${id}`);
       assert.ok([401, 403, 404].includes(foreign.code));
@@ -202,7 +214,7 @@ suite(["customer", "admin"], "customer isolation and checkout integrity", () => 
     assert.ok(lists[2].content.some(x => x.orderId === id), "owner sees own order");
     assert.equal((await owner.req("POST", `/api/customer-commerce/orders/${id}/cancel`, { body: { reason: "E2E frozen snapshot" } })).code, 200);
     const after = res((await owner.req("GET", `/api/customer-commerce/orders/${id}`)).j);
-    for (const key of ["totalAmount", "subTotal", "shippingFee", "discountAmount", "pointsDiscount", "redeemedPoints", "voucherCode"]) {
+    for (const key of ["totalAmount", "subTotal", "shippingFee", "discountAmount", "pointsDiscount", "redeemedPoints", "voucherCode", "tierName", "tierDiscountPercent", "tierDiscount", "tierShippingDiscount"]) {
       assert.ok(key in snapshot, `snapshot must contain ${key}`);
       assert.deepEqual(after[key], snapshot[key], `cancellation preserves ${key}`);
     }
@@ -211,10 +223,10 @@ suite(["customer", "admin"], "customer isolation and checkout integrity", () => 
     await owner.req("POST", "/api/customer-commerce/cart/items", { body: { skuId: sku, quantity: 1 } });
     const fresh = res((await owner.req("POST", "/api/customer-commerce/cart/quote", { body: { voucherCode: null, redeemedPoints: 0 } })).j);
     const count = (await orders(owner)).totalElements;
-    const wrong = await owner.req("POST", "/api/customer-commerce/orders", { body: { ...body, voucherCode: null, quoteFingerprint: fresh.quoteFingerprint, expectedMerchandiseAmountDue: fresh.merchandiseAmountDue + 1, checkoutKey: randomUUID().replace(/-/g, "") } });
+    const wrong = await owner.req("POST", "/api/customer-commerce/orders", { body: { ...body, shippingFee: await shipping(1), voucherCode: null, quoteFingerprint: fresh.quoteFingerprint, expectedMerchandiseAmountDue: fresh.merchandiseAmountDue + 1, checkoutKey: randomUUID().replace(/-/g, "") } });
     assert.ok([400, 409].includes(wrong.code), "forged total rejected");
     await owner.req("PUT", `/api/customer-commerce/cart/items/${sku}`, { body: { quantity: 2 } });
-    const stale = await owner.req("POST", "/api/customer-commerce/orders", { body: { ...body, voucherCode: null, quoteFingerprint: fresh.quoteFingerprint, expectedMerchandiseAmountDue: fresh.merchandiseAmountDue, checkoutKey: randomUUID().replace(/-/g, "") } });
+    const stale = await owner.req("POST", "/api/customer-commerce/orders", { body: { ...body, shippingFee: await shipping(2), voucherCode: null, quoteFingerprint: fresh.quoteFingerprint, expectedMerchandiseAmountDue: fresh.merchandiseAmountDue, checkoutKey: randomUUID().replace(/-/g, "") } });
     assert.equal(stale.code, 409, "changed cart refuses stale quote");
     assert.equal((await orders(owner)).totalElements, count, "invalid totals/quotes create no orders");
     await owner.req("DELETE", "/api/customer-commerce/cart", { body: {} });
@@ -226,17 +238,17 @@ suite(["customer", "admin"], "customer isolation and checkout integrity", () => 
     const rows = await page.locator('section[aria-labelledby="order-summary"] li').evaluateAll(nodes => nodes.map(el => ({ label: el.children[0]?.textContent?.trim(), amount: el.children[1]?.textContent?.trim() })));
     assert.ok(rows.length, "order money rows must render");
     const num = s => Number(String(s).replace(/[^0-9]/g, ""));
-    const discounts = rows.filter(r => /Giảm giá|Tổng giảm|Voucher|[Đđ]iểm/.test(r.label));
+    const discounts = rows.filter(r => /Giảm giá|Tổng giảm|Voucher|[Đđ]iểm|Ưu đãi hạng|Miễn phí vận chuyển/.test(r.label));
     assert.ok(discounts.length > 0);
     assert.ok(discounts.every(r => num(r.amount) > 0 && !r.label.startsWith("Giảm giá ")));
     const subtotal = rows.find(r => r.label === "Tạm tính"), fee = rows.find(r => r.label === "Phí giao hàng"), total = rows.find(r => r.label === "Tổng cộng");
     assert.ok(subtotal && fee && total);
     assert.equal(num(subtotal.amount) - discounts.reduce((sum, r) => sum + num(r.amount), 0) + num(fee.amount), num(total.amount));
-    await c.route(`**/api/customer-commerce/orders/${id}`, route => route.fulfill({ json: { success: true, result: { ...after, voucherId: null, voucherCode: null, voucherCampaignName: null, voucherCampaignVersion: null, discountAmount: 0, pointsDiscount: 0, redeemedPoints: 0, totalAmount: after.subTotal + after.shippingFee } } }));
+    await c.route(`**/api/customer-commerce/orders/${id}`, route => route.fulfill({ json: { success: true, result: { ...after, tierName: null, tierDiscountPercent: null, tierDiscount: 0, tierShippingDiscount: 0, voucherId: null, voucherCode: null, voucherCampaignName: null, voucherCampaignVersion: null, discountAmount: 0, pointsDiscount: 0, redeemedPoints: 0, totalAmount: after.subTotal + after.shippingFee } } }));
     await page.reload({ waitUntil: "networkidle" });
     const noDiscount = await page.locator('section[aria-labelledby="order-summary"] li').evaluateAll(nodes => nodes.map(el => el.children[0]?.textContent));
     assert.ok(noDiscount.length >= 3);
-    assert.equal(noDiscount.filter(label => /Giảm giá|Tổng giảm|Voucher|[Đđ]iểm/.test(label)).length, 0, "undiscounted legacy order has no invented zero discount rows");
+    assert.equal(noDiscount.filter(label => /Giảm giá|Tổng giảm|Voucher|[Đđ]iểm|Ưu đãi hạng|Miễn phí vận chuyển/.test(label)).length, 0, "undiscounted legacy order has no invented zero discount rows");
 
   });
 }, { write: true });

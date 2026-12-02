@@ -43,9 +43,9 @@ suite("customer", "PDP cart-full alert", () => {
       await step(t, "select size 41", async () => {
         await page.waitForSelector(".cat-option-chip", { timeout: 8000 });
         await page.locator('.cat-option-chip[aria-label="41"]').click();
-        await page.waitForSelector(".cat-button.cat-primary:not([disabled])", { timeout: 8000 });
+        await page.waitForSelector(".cat-buy-row .cat-button.cat-outline:not([disabled])", { timeout: 8000 });
       });
-      const buy = () => page.locator(".cat-button.cat-primary");
+      const buy = () => page.locator(".cat-buy-row .cat-button.cat-outline");
       const uiAdds = Math.max(0, stock - 1);
       await step(t, `UI adds ${uiAdds} (cart now one short of full)`, async () => {
         for (let i = 0; i < uiAdds; i++) {
@@ -68,7 +68,7 @@ suite("customer", "PDP cart-full alert", () => {
         const text = await page.locator("#cat-stock-alert").innerText();
         assert.match(text, new RegExp(`Size 41 chỉ còn ${stock} (đôi|sản phẩm) và giỏ của bạn đã có đủ ${stock} rồi`));
         // refresh() sau lỗi bất đồng bộ — chờ giỏ đồng bộ rồi mới khóa nút.
-        await page.waitForFunction(() => document.querySelector(".cat-button.cat-primary")?.textContent?.includes("Đã có đủ"), null, { timeout: 10000 });
+        await page.waitForFunction(() => document.querySelector(".cat-buy-row .cat-button.cat-outline")?.textContent?.includes("Đã có đủ"), null, { timeout: 10000 });
         assert.match(await buy().innerText(), /Đã có đủ trong giỏ/);
         assert.ok(await page.getByRole("button", { name: "Giảm số lượng" }).isDisabled(), "stepper − locked");
         assert.ok(await page.getByRole("button", { name: "Tăng số lượng" }).isDisabled(), "stepper + locked");

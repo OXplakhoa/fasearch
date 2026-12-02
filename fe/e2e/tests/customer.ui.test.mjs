@@ -9,6 +9,7 @@ import { launch, collector, emit, shotDir, finishShots } from "../lib/browser.mj
 import { step } from "../lib/steps.mjs";
 import { runCatalogChecks } from "../ui/catalog-checks.mjs";
 import { runMotionChecks } from "../ui/motion-checks.mjs";
+import { runSignatureMotionChecks } from "../ui/signature-motion-checks.mjs";
 import { runMotionToggleChecks } from "../ui/motion-toggle-checks.mjs";
 
 suite("customer", "storefront UI", () => {
@@ -19,7 +20,7 @@ suite("customer", "storefront UI", () => {
   // Capability probe: older builds (e.g. the frozen baseline) have no catalog filter panel / motion layer.
   async function probe() {
     const c = await browser.newContext(); const p = await c.newPage();
-    await p.goto(cfg.baseUrl + "/nam", { waitUntil: "networkidle" });
+    await p.goto(cfg.baseUrl + "/san-pham", { waitUntil: "networkidle" });
     const r = { catalog: (await p.locator(".cat-filter-desktop").count()) > 0 };
     await p.goto(cfg.baseUrl + "/", { waitUntil: "networkidle" });
     r.motion = (await p.locator("header.chHeader").count()) > 0;
@@ -32,20 +33,24 @@ suite("customer", "storefront UI", () => {
     if (!cap[capability]) return t.skip(`build lacks the ${capability} UI (feature probe on ${cfg.baseUrl})`);
     const { check, results } = collector(); const { dir, SHOT } = shotDir(name);
     try { await fn({ browser, base: cfg.baseUrl, check, SHOT }); }
-    catch (e) { results.push({ name: `${name} aborted: ${String(e.message).split("\n")[0]}`, ok: false, detail: "" }); }
+    catch (e) { results.push({ name: `${name} aborted`, ok: false, detail: String(e.message) }); }
     await emit(t, results);
     finishShots(dir, results.some((r) => !r.ok));
   }
 
   test("catalog filters / pager / price / search / selection (desktop + mobile, reduced, Motion Off)", { timeout: 900000 }, (t) => runPorted(t, "catalog", runCatalogChecks, "catalog"));
-  test("motion: navbar, marquee, theme menu, PDP CTA, reduced/Off", { timeout: 600000 }, (t) => runPorted(t, "motion", runMotionChecks, "motion"));
-  test("motion: same-tab Motion Off/On toggle follows live", { timeout: 300000 }, (t) => runPorted(t, "motion-toggle", runMotionToggleChecks, "catalog"));
+  test("motion: navbar, marquee, appearance settings, PDP CTA, reduced/Off", { timeout: 600000 }, (t) => runPorted(t, "motion", runMotionChecks, "motion"));
+  test("motion: signatures (fly-to-cart, theme transition) honour reduced/Off", { timeout: 300000 }, (t) => runPorted(t, "motion-signatures", runSignatureMotionChecks, "motion"));
+  test("motion: catalog follows Motion Off/On without reload", { timeout: 300000 }, (t) => runPorted(t, "motion-toggle", runMotionToggleChecks, "catalog"));
 
   test("nav listing pages show products without the retired legacy proxy", async (t) => {
     const c = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    for (const path of ["/nu", "/hang-moi", "/sale", "/bo-suu-tap"]) {
+    for (const path of ["/san-pham", "/hang-moi", "/uu-dai", "/bo-suu-tap"]) {
       const p = await c.newPage();
       await p.goto(cfg.baseUrl + path, { waitUntil: "networkidle" });
+      if (path === "/bo-suu-tap") {
+        await p.locator('a[href^="/bo-suu-tap/"].colCard').first().click();
+      }
       await p.waitForTimeout(500);
       const info = await p.evaluate(() => ({ links: document.querySelectorAll('a[href*="/san-pham/"]').length, legacy: /Legacy proxy|Không kết nối|0 sản phẩm/i.test(document.body.innerText) }));
       await step(t, `Nav listings ${path} load products`, () => assert.ok(info.links > 0 && !info.legacy, `product links=${info.links} legacyText=${info.legacy}`));
@@ -69,7 +74,7 @@ const page = await regressionPage(t);
 
 // Load real payloads for controlled interception (read-only).
 const realCategories = await (await fetch(`${base}/api/catalog/categories`)).json();
-const realProducts = await (await fetch(`${base}/api/catalog/products?page=0&size=6&sort=id,desc`)).json();
+const realProducts = await (await fetch(`${base}/api/catalog/products?page=0&sort=id,desc`)).json();
 const malformedPrice = JSON.parse(JSON.stringify(realProducts));
 delete malformedPrice.result.content[0].price;
 const zeroPrice = JSON.parse(JSON.stringify(realProducts));
@@ -124,9 +129,9 @@ const setNative = (selector, value) => page.eval(`(() => { const el = document.q
 
 // 1) Categories 503: product list still real; explicit retry recovers in page, filters survive.
 await page.goto(`${base}/nam`);
-await waitFor(async () => (await page.eval(`document.querySelectorAll('.cat-product-card').length`)) === 6);
+await waitFor(async () => (await page.eval(`document.querySelectorAll('.cat-product-card').length`)) === realProducts.result.content.length);
 const catFail = await page.eval(`(() => ({
-  options: [...document.querySelectorAll('.cat-filter-desktop .cat-filter-option span')].map((x) => x.textContent),
+  options: [...document.querySelectorAll('.cat-filter-desktop fieldset:first-of-type .cat-filter-option span')].map((x) => x.textContent),
   retry: [...document.querySelectorAll('.cat-filter-desktop button')].some((b) => b.textContent.includes('Thử lại danh mục')),
   error: document.querySelector('.cat-filter-desktop .cat-filter-note[role="alert"]')?.textContent ?? "",
   cards: document.querySelectorAll('.cat-product-card').length,
@@ -138,16 +143,18 @@ await waitFor(async () => !(await page.eval(`document.querySelector('.cat-result
 const countBeforeRetry = await page.eval(`document.querySelector('.cat-result-count')?.textContent`);
 categoryPhase = "ok";
 await page.eval(`[...document.querySelectorAll('.cat-filter-desktop button')].find((b) => b.textContent.includes('Thử lại danh mục'))?.click()`);
-const catRecovered = await waitFor(async () => (await page.eval(`document.querySelectorAll('.cat-filter-desktop .cat-filter-option input').length`)) === realCategories.result.length + 1);
+await waitFor(async () => (await page.eval(`document.querySelectorAll('.cat-filter-desktop fieldset:first-of-type .cat-filter-option input').length`)) > 1);
+await page.eval(`[...document.querySelectorAll('.cat-filter-desktop fieldset:first-of-type button')].find((b) => b.textContent.includes('Xem thêm'))?.click()`);
+const catRecovered = await waitFor(async () => (await page.eval(`document.querySelectorAll('.cat-filter-desktop fieldset:first-of-type .cat-filter-option input').length`)) === realCategories.result.length + 1);
 const catAfter = await page.eval(`(() => ({
-  options: [...document.querySelectorAll('.cat-filter-desktop .cat-filter-option span')].map((x) => x.textContent),
+  options: [...document.querySelectorAll('.cat-filter-desktop fieldset:first-of-type .cat-filter-option span')].map((x) => x.textContent),
   error: document.querySelector('.cat-filter-desktop .cat-filter-note[role="alert"]')?.textContent ?? null,
   keyword: document.querySelector('#desktop-keyword')?.value,
   count: document.querySelector('.cat-result-count')?.textContent,
   categoryRequests: ${categoryRequests + 0},
 }))()`);
 record("CATEGORY 503: lỗi danh mục có nút retry, product list vẫn thật; retry phục hồi tại chỗ giữ filter",
-  catFail.options.length === 1 && catFail.retry && /Danh mục/.test(catFail.error) && catFail.cards === 6
+  catFail.options.length === 1 && catFail.retry && /danh mục/i.test(catFail.error) && catFail.cards === realProducts.result.content.length
     && catRecovered && catAfter.options.length === realCategories.result.length + 1 && !catAfter.error && catAfter.keyword === "áo" && catAfter.count === countBeforeRetry,
   JSON.stringify({ catFail, catRecovered, catAfter, categoryRequests }));
 
@@ -221,9 +228,10 @@ await setNative("#register-lastName", "Kiểm thử");
 await setNative("#register-phoneNumber", phone);
 await setNative("#register-gender", "OTHER", "HTMLSelectElement");
 await page.eval(`document.querySelector('form').requestSubmit()`);
-const registered = await waitPath("/tai-khoan");
+const registered = await waitPath("/");
+await page.goto(`${base}/tai-khoan`);
 const regIdentity = await waitFor(async () => Boolean(await page.eval(`document.querySelector('.acct-identity strong')?.textContent`)));
-record("AUTH register real HTTP: CUSTOMER account created and redirected to account", registered && regIdentity, JSON.stringify({ registered, identity: await page.eval(`document.querySelector('.acct-identity strong')?.textContent`) }));
+record("AUTH register real HTTP: returns home and stays signed in", registered && regIdentity, JSON.stringify({ registered, identity: await page.eval(`document.querySelector('.acct-identity strong')?.textContent`) }));
 
 const cookieList = await cookies();
 const isAuthCookieName = (name) => name === "fasearch-auth-pilot-3139" || name.startsWith("fasearch-auth-pilot-3139.");
@@ -246,7 +254,7 @@ const logoutPosts = page.requests.filter((r) => r.url.includes("/api/customer-au
 record("AUTH logout: local cookie cleared, returns to login", loggedOut && !cookieAfter && logoutPosts >= 1, JSON.stringify({ loggedOut, cookieAfter, logoutPosts }));
 await page.goto(`${base}/tai-khoan`);
 await sleep(1000);
-record("AUTH guest account: sign-in state", await page.eval(`document.body.innerText.includes("Cần đăng nhập")`), "no authenticated account data");
+record("AUTH guest account: redirects to sign-in", await waitPath("/dang-nhap") && await page.eval(`new URLSearchParams(location.search).get("next") === "/tai-khoan" && !document.querySelector(".acct-identity")`), "protected account route returns to sign-in without identity data");
 
 // Wrong password then correct login, reload persistence.
 await page.goto(`${base}/dang-nhap`);
@@ -257,7 +265,8 @@ const wrong = await waitFor(async () => (await page.eval(`!!document.querySelect
 record("AUTH invalid credentials: truthful error, stays on login", wrong && (await page.eval(`location.pathname`)) === "/dang-nhap", await page.eval(`document.querySelector('.auth-status.is-error')?.textContent`));
 await setNative("#login-password", password);
 await page.eval(`document.querySelector('form').requestSubmit()`);
-const loginOk = await waitPath("/tai-khoan");
+const loginOk = await waitPath("/");
+await page.goto(`${base}/tai-khoan`);
 await sleep(900);
 const loggedIn = await page.eval(`document.querySelector('.acct-identity strong')?.textContent`);
 record("AUTH login real HTTP: CUSTOMER identity visible", loginOk && loggedIn === username, JSON.stringify({ loginOk, loggedIn }));
@@ -276,8 +285,8 @@ await page.goto(`${base}/dang-nhap?next=https%3A%2F%2Fevil.example`);
 await setNative("#login-username", username);
 await setNative("#login-password", password);
 await page.eval(`document.querySelector('form').requestSubmit()`);
-const safeReturn = await waitFor(async () => (await page.eval(`location.pathname`)) === "/tai-khoan");
-record("AUTH safe return: external next rejected to /tai-khoan", safeReturn, await page.eval(`location.pathname`));
+const safeReturn = await waitPath("/");
+record("AUTH safe return: external next falls back to home", safeReturn, await page.eval(`location.pathname`));
 await page.send("Network.clearBrowserCookies");
 await page.goto(`${base}/dang-nhap?next=%2Ftai-khoan%2Fbao-mat`);
 await setNative("#login-username", username);
@@ -310,152 +319,50 @@ record("AUTH BFF guards: missing/evil Origin and non-JSON POST rejected", noOrig
   });
 }, { write: true });
 
-// Migrated regression: profile repeated keyboard focus. All checks emit node:test assertions.
-suite("customer", 'profile repeated keyboard focus', () => {
-  test('profile repeated keyboard focus', { timeout: 240000 }, async (t) => {
-    const { cfg: config } = await import("../lib/config.mjs");
-    const { collector, emit } = await import("../lib/browser.mjs");
-    const { requireCreds } = await import("../lib/fixtures.mjs");
-    const base = config.baseUrl;
-    const { results, check: record } = collector();
-const { launch } = await import("../lib/browser.mjs");
-const browser = await launch(); t.after(() => browser.close());
-const BASE_URL = base, customerAcc = requireCreds("CUSTOMER");
-  const viewports = [
-    { name: "desktop 1440", width: 1440, height: 900 },
-    { name: "mobile 390", width: 390, height: 844 },
-  ];
-
-
-
-  for (const vp of viewports) {
-    const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
-    const page = await ctx.newPage();
-
-    // 1. Authenticate via keyboard Enter
-    await page.goto(`${BASE_URL}/dang-nhap`);
-    await page.waitForTimeout(500);
-    const userField = page.locator("#login-username");
-    await userField.focus();
-    await page.keyboard.type(customerAcc.username);
-
-    const passField = page.locator("#login-password");
-    await passField.focus();
-    await page.keyboard.type(customerAcc.password);
-
-    await page.keyboard.press("Enter");
-    await page.waitForTimeout(2500);
-
-    await page.goto(`${BASE_URL}/tai-khoan/thong-tin`);
-    await page.waitForTimeout(2000);
-
-    // 2. Open edit profile form
-    const editBtn = page.locator('button:has-text("Chỉnh sửa hồ sơ")');
-    await editBtn.waitFor({ state: "visible", timeout: 5000 });
-    await editBtn.click();
-
-    const phoneInput = page.locator("#acct-phone");
-    await phoneInput.waitFor({ state: "visible", timeout: 5000 });
-    await phoneInput.fill("0123bad");
-
-    // 3. First invalid submit via keyboard
-    // Focus save button and submit via Enter
-    const saveBtn = page.locator('button[type="submit"]:has-text("Lưu thay đổi")');
-    await saveBtn.focus();
-    await page.keyboard.press("Enter");
-    await page.waitForTimeout(400);
-
-    const firstSubmit = await page.evaluate(() => {
-      const errP = document.querySelector('form [role="alert"]');
-      const active = document.activeElement;
-      return {
-        isSameAsErrorP: active === errP,
-        tagName: active ? active.tagName : null,
-        role: active ? active.getAttribute("role") : null,
-        hasErrorClass: active ? active.classList.contains("auth-status") : false,
-        text: active ? active.textContent : null,
-      };
-    });
-
-    assert.equal(
-      firstSubmit.isSameAsErrorP,
-      true,
-      `[${vp.name}] First invalid submit must focus error <p role="alert"> directly (got ${firstSubmit.tagName})`,
-    );
-    assert.equal(firstSubmit.tagName, "P");
-    assert.equal(firstSubmit.role, "alert");
-    assert.match(firstSubmit.text || "", /Số điện thoại không đúng định dạng/);
-
-    // 4. Tab through form back to Save button (leaving invalid value identical)
-    // From error p, tab forward until activeElement is the Save button
-    let tabSteps = 0;
-    while (tabSteps < 15) {
-      await page.keyboard.press("Tab");
-      tabSteps++;
-      const isSaveBtn = await page.evaluate(() => {
-        const active = document.activeElement;
-        return active?.tagName === "BUTTON" && active?.getAttribute("type") === "submit";
+// Verify both invalid submissions return keyboard focus to the field and expose
+// the same inline error to assistive technology.
+suite("customer", "profile repeated keyboard focus", () => {
+  test("profile repeated keyboard focus", { timeout: 60000 }, async (t) => {
+    const { loginContext } = await import("../lib/browser.mjs");
+    const browser = await launch();
+    t.after(() => browser.close());
+    for (const width of [1440, 390]) {
+      await step(t, "invalid profile submission refocuses the phone field @" + width, async () => {
+        const { c } = await loginContext(browser, "CUSTOMER", width);
+        try {
+          const page = await c.newPage();
+          let writes = 0;
+          await page.route("**/api/customer-profile", (route) => {
+            if (route.request().method() === "GET") return route.continue();
+            writes++;
+            return route.abort();
+          });
+          await page.goto(cfg.baseUrl + "/tai-khoan/thong-tin");
+          await page.getByRole("button", { name: "Chỉnh sửa hồ sơ" }).click();
+          const phone = page.locator("#acct-phone");
+          const error = page.locator("#acct-phone-msg");
+          const save = page.getByRole("button", { name: "Lưu thay đổi" });
+          await phone.fill("0123");
+          for (let attempt = 0; attempt < 2; attempt++) {
+            for (let tabs = 0; tabs < 15 && !(await save.evaluate((el) => el === document.activeElement)); tabs++) {
+              await page.keyboard.press("Tab");
+            }
+            assert.ok(await save.evaluate((el) => el === document.activeElement), "keyboard reached Save");
+            await page.keyboard.press("Enter");
+            await page.waitForFunction(() => document.activeElement?.id === "acct-phone");
+            assert.equal(await phone.getAttribute("aria-invalid"), "true");
+            assert.ok((await phone.getAttribute("aria-describedby"))?.split(" ").includes("acct-phone-msg"));
+            assert.ok((await error.innerText()).trim(), "phone error is visible");
+          }
+          assert.equal(writes, 0, "invalid form stayed local");
+          await page.getByRole("button", { name: "Hủy", exact: true }).click();
+        } finally {
+          await c.close();
+        }
       });
-      if (isSaveBtn) break;
     }
-
-    const onSaveBeforeRepeat = await page.evaluate(() => {
-      const active = document.activeElement;
-      return {
-        tagName: active ? active.tagName : null,
-        type: active ? active.getAttribute("type") : null,
-        text: active ? active.textContent : null,
-      };
-    });
-    assert.equal(onSaveBeforeRepeat.tagName, "BUTTON", `Must have tabbed to Save button before repeat submit`);
-    assert.equal(onSaveBeforeRepeat.type, "submit");
-
-    // 5. Repeat identical invalid submit via keyboard Enter on Save button
-    await page.keyboard.press("Enter");
-    await page.waitForTimeout(400);
-
-    const repeatSubmit = await page.evaluate(() => {
-      const errP = document.querySelector('form [role="alert"]');
-      const active = document.activeElement;
-      return {
-        isSameAsErrorP: active === errP,
-        tagName: active ? active.tagName : null,
-        role: active ? active.getAttribute("role") : null,
-        hasErrorClass: active ? active.classList.contains("auth-status") : false,
-        text: active ? active.textContent : null,
-      };
-    });
-
-    assert.equal(
-      repeatSubmit.isSameAsErrorP,
-      true,
-      `[${vp.name}] Repeated identical invalid submit must re-focus error <p role="alert"> (got ${repeatSubmit.tagName})`,
-    );
-    assert.equal(repeatSubmit.tagName, "P");
-    assert.equal(repeatSubmit.role, "alert");
-    assert.match(repeatSubmit.text || "", /Số điện thoại không đúng định dạng/);
-
-    // 6. Clean up: cancel edit form
-    const cancelBtn = page.locator('button:has-text("Hủy")');
-    await cancelBtn.click();
-    await page.waitForTimeout(200);
-
-    record(vp.name, true, JSON.stringify({
-      viewport: `${vp.width}x${vp.height} (${vp.name})`,
-      firstSubmitActiveElement: firstSubmit.tagName,
-      firstSubmitIsErrorP: firstSubmit.isSameAsErrorP,
-      repeatSubmitActiveElement: repeatSubmit.tagName,
-      repeatSubmitIsErrorP: repeatSubmit.isSameAsErrorP,
-      status: "PASS",
-    }));
-
-    await ctx.close();
-  }
-
-
-    await emit(t, results);
   });
-}, { write: false });
+});
 
 // error-focus-contract: keyboard behavior on the four screens, with failed HTTP
 // responses intercepted in the browser so no account/cart/order is mutated.
@@ -469,7 +376,7 @@ suite("customer", "error keyboard focus", () => {
       const path = new URL(route.request().url()).pathname;
       if (path === "/api/customer-auth/me") return route.fulfill({ json: { success: true, identity } });
       if (path === "/api/customer-commerce/cart") return route.fulfill({ json: { success: true, result: { cartId: 1, totalItems: 1, subTotal: 100000, items: [{ skuId: 1, productName: "Focus product", quantity: 1, unitPrice: 100000, totalPrice: 100000 }] } } });
-      if (path === "/api/customer-profile") return route.fulfill({ json: { success: true, result: { id: 1, firstName: "Focus", lastName: "Test", phoneNumber: "0913000001", address: "14 E2E Street" } } });
+      if (path === "/api/customer-profile") return route.fulfill({ json: { success: true, result: { id: 1, firstName: "Focus", lastName: "Test", phoneNumber: "0913000001", address: "14 E2E Street, Phường Bến Thành, Thành phố Hồ Chí Minh" } } });
       if (path === "/api/customer-commerce/cart/quote") return route.fulfill({ json: { success: true, result: {
         items: [{ skuId: 1, productName: "Focus product", quantity: 1, unitPrice: 100000, totalPrice: 100000, discountAmount: 0, pointsDiscountAmount: 0 }],
         subTotal: 100000, voucherCode: null, voucherDiscount: 0, remainingMerchandiseAmount: 100000,

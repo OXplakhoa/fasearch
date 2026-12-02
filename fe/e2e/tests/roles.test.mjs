@@ -56,14 +56,15 @@ suite("roles", `role boundaries (${path.basename(matrixFile)})`, () => {
         });
         if (rule.journalHeading) await step(t, `${role}: activity journal shows current permission state`, async () => {
           await p.goto(cfg.baseUrl + "/quan-tri/nhat-ky", { waitUntil: "networkidle" });
-          assert.ok((await p.locator("main").innerText()).includes(rule.journalHeading));
           const audit = await s.req("/api/admin/audit?page=0&size=1");
           if (audit.http === 200) {
+            await p.getByRole("heading", { name: rule.journalHeading, exact: true }).waitFor();
             await p.getByLabel("Tìm đối tượng").waitFor();
             assert.ok(Array.isArray(audit.data?.content), "audit API must return activity entries");
           } else {
             assert.equal(audit.http, 403);
-            await p.getByText("Bạn không có quyền xem nhật ký hoạt động.", { exact: true }).waitFor();
+            await p.locator('[data-missing-permission="AUDIT_VIEW"]').getByRole("heading", { name: "Không có quyền", exact: true }).waitFor();
+            assert.equal(await p.getByLabel("Tìm đối tượng").count(), 0);
           }
         });
         for (const u of rule.allowedReads ?? []) await step(t, `${role}: GET ${u.split("?")[0]} allowed`, async () => { const r = await s.req(u); assert.equal(r.http, 200, `http ${r.http}`); });

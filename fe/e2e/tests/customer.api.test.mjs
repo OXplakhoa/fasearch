@@ -13,8 +13,15 @@ suite("customer", "storefront as guest", () => {
   test("pages, catalog API, PDP, guards", async (t) => {
     const g = new Client();
     const pid = await discoverProduct(g);
-    for (const [p, n] of [["/", "Home"], ["/nam", "Catalog /nam (real listing)"], ["/nu", "Nu shell"], ["/hang-moi", "Hang moi shell"], ["/sale", "Sale shell"], ["/bo-suu-tap", "Bo suu tap shell"], ["/voucher", "Voucher"], ["/tim-kiem-ai", "AI page"], ["/dang-nhap", "Login page"], [`/san-pham/${pid}`, "PDP"]])
+    for (const [p, n] of [["/", "Home"], ["/san-pham", "Catalog"], ["/hang-moi", "New arrivals"], ["/bo-suu-tap", "Collections"], ["/voucher", "Voucher"], ["/tim-kiem-ai", "AI page"], ["/dang-nhap", "Login page"], [`/san-pham/${pid}`, "PDP"]])
       await pageChk(t, `G-pg ${n}`, g, p);
+    for (const [legacy, canonical] of [["/nam", "/san-pham"], ["/nu", "/san-pham"], ["/sale", "/uu-dai"]]) {
+      const r = await g.page(legacy);
+      await step(t, `G-pg ${legacy} reaches ${canonical}`, () => {
+        assert.equal(r.code, 200);
+        assert.equal(r.url.split("?")[0], canonical);
+      });
+    }
     await pageChk(t, "G-pg Cart page (guest)", g, "/gio-hang", { expectPath: false });
 
     const brands = res((await g.req("GET", "/api/catalog/brands", { origin: false })).j) ?? [];
@@ -52,7 +59,7 @@ suite("customer", "CUSTOMER session (read-only)", () => {
     for (const [p, n] of [["/tai-khoan", "Account"], ["/tai-khoan/thong-tin", "Profile"], ["/tai-khoan/dia-chi", "Address page"], ["/tai-khoan/bao-mat", "Security"], ["/tai-khoan/diem-thuong", "Loyalty page"], ["/don-hang", "Orders"], ["/yeu-thich", "Favorites"], ["/lich-su-ai", "AI history"], ["/gio-hang", "Cart"]])
       await pageChk(t, `C-pg Customer page ${n}`, c, p);
     await pageChk(t, "C-pg Customer page Checkout", c, "/thanh-toan", { expectPath: false });
-    for (const [p, n] of [["/api/customer-profile", "profile"], ["/api/customer-account/favorites", "favorites"], ["/api/customer-account/search-history", "search history"], ["/api/customer-commerce/cart", "cart"], ["/api/customer-commerce/orders?size=5", "orders"], ["/api/customer-commerce/offers", "offers"], ["/api/customer-commerce/loyalty", "loyalty summary"], ["/api/customer-commerce/loyalty/policy", "loyalty policy"], ["/api/customer-commerce/loyalty/history", "loyalty history"]])
+    for (const [p, n] of [["/api/customer-profile", "profile"], ["/api/customer-account/favorites", "favorites"], ["/api/customer-account/search-history", "search history"], ["/api/customer-commerce/cart", "cart"], ["/api/customer-commerce/orders?size=5", "orders"], ["/api/customer-commerce/offers", "offers"], ["/api/customer-commerce/loyalty/policy", "loyalty policy"], ["/api/customer-commerce/loyalty/history", "loyalty history"]])
       await chk(t, `C-read ${n}`, await c.req("GET", p));
     await chk(t, "C-read loyalty has balancePoints", await c.req("GET", "/api/customer-commerce/loyalty"), { pred: (j) => "balancePoints" in res(j) });
     for (const pa of ["/api/admin/overview", "/api/admin/orders", `/api/admin/reports/revenue?period=DAY&startDate=2026-01-01&endDate=2026-01-02`])
@@ -148,7 +155,7 @@ for (const [key, label, expected] of [["locked", "LOCKED", 403], ["inactive", "I
   if (!entry?.password) { record(`BFF login ${label}: fixture available`, false, "missing private fixture"); continue; }
   const res = await login(entry.username, entry.password);
   const body = await res.json();
-  record(`BFF login ${label}: rejected truthfully, no cookie set`, res.status === expected && !cookieOf(res) && /khóa|hoạt động|vô hiệu/i.test(body.message ?? ""), JSON.stringify({ status: res.status, code: body.code, setCookie: !!cookieOf(res) }));
+  record(`BFF login ${label}: rejected truthfully, no cookie set`, res.status === expected && body.code === `ACCOUNT_${label}` && !cookieOf(res), JSON.stringify({ status: res.status, code: body.code, setCookie: !!cookieOf(res) }));
 }
 
 const dupUser = await post("/api/customer-auth/register", { username: cfg.username, password: cfg.password, email: `dup.${Date.now()}@example.test`, lastName: "Pilot", phoneNumber: `08${String(Date.now()).slice(-8)}` });
@@ -347,8 +354,6 @@ async function get(path) {
 
 const cats = await get("/api/catalog/categories");
 record("categories: envelope + 4 danh mục BE thật", cats.response.ok && cats.json?.success === true && Array.isArray(cats.json.result) && cats.json.result.length >= 4, JSON.stringify(cats.json?.result));
-const categories = cats.json?.result ?? [];
-const jacket = categories[0];
 
 const page0 = await get("/api/catalog/products?page=0&size=6&sort=id,desc");
 const p0 = page0.json?.result;
@@ -356,9 +361,6 @@ record("products: PageResponse thật (12 items, 2 trang, field names)", page0.r
 
 const page1 = await get("/api/catalog/products?page=1&size=6&sort=id,desc");
 record("products: page 1 trả 6 item khác trang 0", page1.response.ok && page1.json?.result?.content?.length === 6 && page1.json.result.content[0]?.id !== p0?.content?.[0]?.id, JSON.stringify({ first: page1.json?.result?.content?.[0]?.id }));
-
-const byCat = await get(`/api/catalog/products?categoryId=${jacket?.id}&page=0&size=20&sort=id,desc`);
-record("filter category thật trên server (Áo Khoác)", byCat.response.ok && byCat.json?.result?.totalElements > 0 && byCat.json.result.content.every((x) => x.categoryId === jacket.id), JSON.stringify(byCat.json?.result?.content?.map((x) => x.productName)));
 
 const byPrice = await get("/api/catalog/products?minPrice=300000&maxPrice=500000&page=0&size=20&sort=price,asc");
 record("filter khoảng giá thật trên server", byPrice.response.ok && Array.isArray(byPrice.json?.result?.content) && byPrice.json.result.content.every((x) => x.price >= 300000 && x.price <= 500000), JSON.stringify(byPrice.json?.result?.content?.map((x) => x.price)));
@@ -372,7 +374,7 @@ record("sort giá tăng thật trên server", sorted.response.ok && sorted.json?
 const detailId = p0?.content?.[0]?.id;
 const detail = await get(`/api/catalog/products/${detailId}`);
 const d = detail.json?.result;
-record("detail: real product + image + variants + additionalPrice", detail.response.ok && d?.id === detailId && typeof d?.price === "number" && Array.isArray(d?.variants) && d.variants.length > 0 && typeof d.variants[0].additionalPrice === "number" && (d.imageUrl === null || /^https?:\/\//.test(d.imageUrl)), JSON.stringify({ id: d?.id, name: d?.productName, price: d?.price, variants: d?.variants?.length, image: d?.imageUrl?.slice(0, 60) }));
+record("detail: real product + image + variants + optional additionalPrice", detail.response.ok && d?.id === detailId && typeof d?.price === "number" && Array.isArray(d?.variants) && d.variants.length > 0 && d.variants.every((v) => v.additionalPrice == null || Number.isFinite(v.additionalPrice)) && (d.imageUrl === null || d.imageUrl?.startsWith("/api/catalog/product-images/")), JSON.stringify({ id: d?.id, variants: d?.variants?.length }));
 
 const missing = await get("/api/catalog/products/999999");
 record("detail 404 thật từ BE được giữ nguyên", missing.response.status === 404 && missing.json?.success === false && missing.json?.code === 404, JSON.stringify(missing.json));

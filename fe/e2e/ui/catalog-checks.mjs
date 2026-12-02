@@ -3,7 +3,8 @@
 // shared browser, results returned through `check`, screenshots go to the run dir via SHOT).
 export async function runCatalogChecks({ browser, base, check, SHOT }) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const BASE = base + "/nam";
+  const BASE = base + "/san-pham";
+  const pageSize = 12;
   async function open(opts = {}, url = BASE) {
     const ctx = await browser.newContext({ viewport: opts.viewport ?? { width: 1440, height: 1000 }, reducedMotion: opts.reduced ? "reduce" : "no-preference" });
     if (opts.motionOff) await ctx.addInitScript(() => localStorage.setItem("fa-motion", "off"));
@@ -61,6 +62,7 @@ export async function runCatalogChecks({ browser, base, check, SHOT }) {
     const ext = await page.evaluate(async () => { const f = async (s) => (await (await fetch("/api/catalog/products?size=1&sort=" + s)).json()).result.content[0].price; return [await f("price,asc"), await f("price,desc")]; });
     check("D3 scale = real data extent", scale.replace(/\D/g, " ").trim().split(/\s+/).join("").includes(String(ext[0])) , `${scale.replace(/\n/g, " ")} vs ${ext}`);
     // drag min thumb
+    await page.locator(".cat-filter-desktop .cat-price-thumb").first().scrollIntoViewIfNeeded();
     const tr = await rect(page, ".cat-filter-desktop .cat-price-track");
     const th = await rect(page, ".cat-filter-desktop .cat-price-thumb", 0);
     await page.mouse.move(th.x + th.w / 2, th.y + th.h / 2); await page.mouse.down();
@@ -79,7 +81,7 @@ export async function runCatalogChecks({ browser, base, check, SHOT }) {
     check("D3 min>max rejected with alert, no commit", (await page.locator(".cat-filter-desktop .cat-price-error").count()) === 1 && q(page.url()).get("minPrice") === minP);
     await page.screenshot({ path: SHOT("desktop-price-committed.png"), clip: { x: 0, y: 700, width: 420, height: 400 } });
     await page.locator(".cat-filter-desktop .cat-filter-reset").click(); await page.waitForTimeout(800);
-    check("D3 reset removes price params", !q(page.url()).get("minPrice") && !q(page.url()).get("maxPrice") && page.url().endsWith("/nam"), page.url());
+    check("D3 reset removes price params", !q(page.url()).get("minPrice") && !q(page.url()).get("maxPrice") && page.url() === BASE, page.url());
     // keyboard slider
     await page.locator(".cat-filter-desktop .cat-price-thumb").first().focus();
     await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight");
@@ -125,10 +127,10 @@ export async function runCatalogChecks({ browser, base, check, SHOT }) {
     await kw.pressSequentially("vans", { delay: 120 });
     await sleep(250);
     check("D4 no request during typing burst (debounce)", reqs.slice(n0).every((r) => !q(r.url).get("keyword")), `reqs=${reqs.length - n0}`);
-    await sleep(500);
-    const kwReqs = reqs.slice(n0).filter((r) => q(r.url).get("keyword") === "vans" && q(r.url).get("size") === "6");
+    await page.waitForURL((url) => url.searchParams.get("keyword") === "vans", { timeout: 5000 });
+    const kwReqs = reqs.slice(n0).filter((r) => q(r.url).get("keyword") === "vans" && Number(q(r.url).get("size")) === pageSize);
     check("D4 exactly one request with final keyword after ~500ms", kwReqs.length === 1, `n=${kwReqs.length}`);
-    check("D4 URL keyword + page reset", q(page.url()).get("keyword") === "vans" && !q(page.url()).get("page"));
+    check("D4 URL keyword + page reset", q(page.url()).get("keyword") === "vans" && !q(page.url()).get("page"), page.url());
     // page reset from page 3
     await page.locator("#listing-jump").fill("2"); await page.keyboard.press("Enter"); await page.waitForTimeout(800);
     await kw.fill("vans x"); await sleep(900);
@@ -168,7 +170,7 @@ export async function runCatalogChecks({ browser, base, check, SHOT }) {
     const midReqs = reqs.slice(n2).filter((r) => q(r.url).get("keyword")).length;
     check("D4 IME: no commit/request mid-composition (>500ms)", midReqs === 0 && !q(page.url()).get("keyword"), `reqs=${midReqs}`);
     await cdp.send("Input.insertText", { text: "áo" }); await sleep(900);
-    check("D4 IME: commits once after composition end", q(page.url()).get("keyword") === "áo" && reqs.slice(n2).filter((r) => q(r.url).get("keyword") === "áo" && q(r.url).get("size") === "6").length === 1, page.url());
+    check("D4 IME: commits once after composition end", q(page.url()).get("keyword") === "áo" && reqs.slice(n2).filter((r) => q(r.url).get("keyword") === "áo" && Number(q(r.url).get("size")) === pageSize).length === 1, page.url());
     // brand search local + immediate
     await page.locator("summary", { hasText: "Thương hiệu" }).first().click(); await sleep(200);
     const n3 = reqs.length;
@@ -267,7 +269,9 @@ export async function runCatalogChecks({ browser, base, check, SHOT }) {
     const ready = await page.evaluate(() => ({ track: !!document.querySelector(".cat-filter-desktop .cat-price-track"), y: document.querySelector("#desktop-keyword").getBoundingClientRect().y, inst: document.querySelector(".cat-filter-desktop .cat-price-instrument").getBoundingClientRect().height }));
     check("F2 pending: skeleton, no failure note", pending.skel && !pending.note, JSON.stringify(pending));
     check("F2 rail does not shift when slider arrives", ready.track && Math.abs(ready.y - pending.y) < 1 && Math.abs(ready.inst - pending.inst) < 1, `y ${pending.y}->${ready.y}, h ${pending.inst}->${ready.inst}`);
-    check("F2 placeholders formatted like scale", /₫/.test(await page.locator("#desktop-price-min").getAttribute("placeholder")));
+    const scale = await page.locator(".cat-filter-desktop .cat-price-scale span").allTextContents();
+    const placeholders = await Promise.all(["#desktop-price-min", "#desktop-price-max"].map((id) => page.locator(id).getAttribute("placeholder")));
+    check("F2 price inputs match the slider scale", scale.length === 2 && scale.every((value, i) => value === placeholders[i]) && scale.every((value) => /[₫đ]/i.test(value)), JSON.stringify({ scale, placeholders }));
     // PageUp on thumb
     await page.locator(".cat-filter-desktop .cat-price-thumb").first().focus();
     await page.keyboard.press("PageUp"); await sleep(700);
@@ -278,13 +282,17 @@ export async function runCatalogChecks({ browser, base, check, SHOT }) {
   {
     // F3: slow page change keeps readout/input consistent + explicit status
     const { ctx, page } = await open();
-    await page.route("**/api/catalog/products*", async (route) => { if (/page=1(&|$)/.test(route.request().url()) && /size=6/.test(route.request().url())) await sleep(2000); route.continue(); });
+    await page.route("**/api/catalog/products*", async (route) => {
+      const params = q(route.request().url());
+      if (params.get("page") === "1" && Number(params.get("size")) === pageSize) await sleep(2000);
+      await route.continue();
+    });
     await page.locator('button[aria-label="Trang sau"]').click(); await sleep(600);
     const during = await page.evaluate(() => ({ status: document.querySelector(".cat-result-count").textContent, input: document.querySelector("#listing-jump").value, role: document.querySelector(".cat-result-count").getAttribute("role") }));
-    check("F3 during slow change: readout shows old range + 'Đang cập nhật', input shows displayed page", /^1–6 trên/.test(during.status) && /Đang cập nhật/.test(during.status) && during.input === "1" && during.role === "status", JSON.stringify(during));
+    check("F3 during slow change: readout shows old range + 'Đang cập nhật', input shows displayed page", during.status.startsWith(`1–${pageSize} trên`) && /Đang cập nhật/.test(during.status) && during.input === "1" && during.role === "status", JSON.stringify(during));
     await sleep(2200);
     const after = await page.evaluate(() => ({ status: document.querySelector(".cat-result-count").textContent, input: document.querySelector("#listing-jump").value }));
-    check("F3 after load: 7–12 and page 2, no updating text", /^7–12 trên/.test(after.status) && !/Đang cập nhật/.test(after.status) && after.input === "2", JSON.stringify(after));
+    check("F3 after load: next range and page 2, no updating text", after.status.startsWith(`${pageSize + 1}–${pageSize * 2} trên`) && !/Đang cập nhật/.test(after.status) && after.input === "2", JSON.stringify(after));
     await ctx.close();
   }
   {

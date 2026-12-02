@@ -13,6 +13,15 @@ export async function launch() {
   return chromium.launch({ args: ["--no-sandbox"] });
 }
 
+export async function openMotionSettings(context, base) {
+  const page = await context.newPage();
+  await page.route("**/api/customer-auth/me*", (route) => route.fulfill({
+    json: { success: true, identity: { id: 1, username: "motion-fixture", role: "CUSTOMER", status: "ACTIVE" } },
+  }));
+  await page.goto(base + "/tai-khoan");
+  return page;
+}
+
 /** Logged-in browser context for a fixture role (cookie attempt + API login + /me role assertion). */
 export async function loginContext(browser, role, width = 1440) {
   const base = cfg.baseUrl;

@@ -8,8 +8,8 @@ verifiers, demo rehearsal, AI search smoke). Runner: Node's built-in `node --tes
 
 ```bash
 cd fe
-export E2E_BASE_URL=http://127.0.0.1:3191            # FE under test
-export E2E_API_URL=http://127.0.0.1:18164            # BE (optional; needed by the `payments` group)
+export E2E_BASE_URL=http://127.0.0.1:13214           # local FE under test
+export E2E_API_URL=http://127.0.0.1:18183            # paired local BE (needed by the payments and catalog API checks)
 export E2E_FIXTURES_DIR=$HOME/.config/fasearch/e2e-fixtures     # private credential files, see below
 export E2E_BROWSERS_PATH=/path/to/browsers           # dir holding chromium_headless_shell-* (no download is done)
 npm run e2e                                          # read-only, all groups
@@ -34,6 +34,7 @@ node e2e/run.mjs admin.sweep                         # one test file (substring 
 | `E2E_PRODUCT_ID`, `E2E_SKU_IDS` | optional overrides; by default a product and two SKUs with stock are discovered |
 | `E2E_KNOWN_FAILS` | comma list of test-name substrings reported as TODO instead of failures (explicit, printed in the report) |
 | `E2E_KEEP_SCREENSHOTS=1` | keep screenshots of passing browser suites (default: failures only) |
+| `E2E_SYSTEM_MOCKED=1` | include browser coverage of system health, backup, and restore with intercepted API calls |
 
 Write mode is refused (exit 2) unless every guard holds, and each write suite re-checks the guards itself.
 Note the guard can only trust what you declare in `E2E_DB_NAME`; it cannot read the BE's real datasource.
@@ -75,11 +76,11 @@ bodies, so a regression could create data); in readonly mode they are skipped.
 
 ## Known issues / expected results
 
-- `G-ai5` (Vietnamese query relevance) is reported as TODO: the CLIP model is English-centric (known limit).
+- `G-ai5` checks one Vietnamese catalog query. See the dated AI evaluation for the measured relevance sample.
+- AI quality checks run as the CUSTOMER fixture whenever it is configured (signed-in customers have no AI cap), so a full run can be repeated within the hour. Guest search gets one smoke call that accepts the friendly 429 once the per-IP guest cap (10/h, 30/day, unchanged in production) is spent; the cap itself is covered by `GuestSearchLimiterTest`.
 - Older builds still use the retired `/api/be` proxy for `/nu /hang-moi /sale /bo-suu-tap`; run with
   `E2E_KNOWN_FAILS="Nav listings"` to report that as TODO.
-- `/quan-tri/khuyen-mai` and `/quan-tri/bao-cao` at 390px keep a wide data table (accepted in the Admin quality pass);
-  reported as TODO.
+- The admin sweep checks document width at 390px and allows controls and rows inside contained horizontal scrollers.
 - Browser suites use real timers around animations; the WSL clock occasionally jumps on this host and can cause a
   one-off timeout – re-run before treating a single timeout as a regression.
 - Not ported: `auth-account-completion/verify-ui*.mjs` (tied to temporary order/fixture ids) – its API parts for
@@ -112,5 +113,5 @@ additionally needs the real `email` and `phone` for duplicate-registration rejec
 403 login rejection. Missing fixtures fail explicitly; credentials are never embedded.
 
 The roles matrix uses `journalHeading` (Nhật ký hoạt động). The browser checks the live
-activity filters and API entries when AUDIT_VIEW is granted, or the explicit permission
-message with HTTP 403 when it is denied. No obsolete journal placeholder is expected.
+activity filters and API entries when AUDIT_VIEW is granted, or the route's permission
+gate with HTTP 403 when it is denied.

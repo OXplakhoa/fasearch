@@ -13,8 +13,6 @@ import { loadState } from "../lib/state.mjs";
 const SPECS = [["orders", "/api/admin/orders?page=0&size=10", "don-hang", "id"], ["customers", "/api/admin/customers?page=0&size=10", "khach-hang", "id"], ["employees", "/api/admin/employees?page=0&size=10", "nhan-vien", "id"], ["products", "/api/admin/catalog/products?page=0&size=10", "san-pham", "id"], ["stock", "/api/admin/stock?page=0&size=10", "ton-kho", "skuId"], ["imports", "/api/admin/imports?page=0&size=10", "phieu-nhap", "receiptId"], ["exports", "/api/admin/exports?page=0&size=10", "phieu-xuat", "receiptId"], ["stocktakes", "/api/admin/stocktakes?page=0&size=10", "kiem-ke", "stocktakeId"], ["drafts", "/api/admin/catalog/drafts?page=0&size=10", "san-pham/nhap", "id"]];
 const STATIC = ["", "don-hang", "khach-hang", "khach-hang/moi", "nhan-vien", "nhan-vien/moi", "tai-khoan-noi-bo", "san-pham", "san-pham/new", "danh-muc", "ton-kho", "phieu-nhap", "phieu-nhap/moi", "phieu-xuat", "phieu-xuat/moi", "kiem-ke", "kiem-ke/moi", "khuyen-mai", "chinh-sach-diem", "bao-cao", "nhat-ky", "tai-khoan"];
 const REDIRECTS = { "/quan-tri/tai-khoan": "/quan-tri/tai-khoan-noi-bo" };
-// Accepted by the Admin quality pass (ADMIN-AUDIT.md): wide data tables at 390px.
-const WIDE_TABLE_390 = new Set(["/quan-tri/khuyen-mai", "/quan-tri/bao-cao"]);
 
 suite("admin", "ADMIN sweep, layout, states", () => {
   let browser, admin;
@@ -40,17 +38,36 @@ suite("admin", "ADMIN sweep, layout, states", () => {
       for (const route of routes) {
         errors = []; failed = [];
         const url = "/quan-tri" + (route ? "/" + route : "");
-        const todo = width === 390 && WIDE_TABLE_390.has(url) ? "accepted wide table at 390px (ADMIN-AUDIT.md)" : undefined;
         await step(t, `${url} @${width}`, async () => {
-          const res = await p.goto(cfg.baseUrl + url, { waitUntil: "networkidle", timeout: 30000 });
+          const res = await p.goto(cfg.baseUrl + url, { waitUntil: "domcontentloaded", timeout: 30000 });
+          await p.locator("main h1").first().waitFor();
+          await p.waitForLoadState("networkidle", { timeout: 6000 }).catch((error) => {
+            if (error.name !== "TimeoutError") throw error;
+          });
           await p.waitForTimeout(350);
           const dom = await p.evaluate(() => {
             const main = document.querySelector("main") || document.body;
-            const overflow = [...main.querySelectorAll("*")].filter((e) => { const b = e.getBoundingClientRect(), s = getComputedStyle(e); return b.width > 0 && (b.right > innerWidth + 2 || b.left < -2) && s.position !== "fixed" && !e.closest(".table-scroll,.catalog-table-scroll,.review-table-scroll"); }).slice(0, 5).map((e) => `${e.tagName}.${String(e.className).slice(0, 30)}`);
-            const unlabeled = [...main.querySelectorAll("button,input,select,textarea")].filter((e) => !(e.tagName === "INPUT" && e.type === "hidden") && !e.getAttribute("aria-label") && !e.getAttribute("aria-labelledby") && !e.labels?.length && !e.textContent?.trim() && !e.getAttribute("title")).map((e) => e.outerHTML.slice(0, 80));
-            const clip = [...main.querySelectorAll("*")].filter((e) => { const s = getComputedStyle(e), b = e.getBoundingClientRect(); return e.children.length === 0 && e.textContent.trim() && b.width > 0 && (e.scrollWidth > e.clientWidth + 2 || e.scrollHeight > e.clientHeight + 2) && ["hidden", "clip"].includes(s.overflow) && s.textOverflow !== "ellipsis" && !e.closest(".table-scroll"); }).slice(0, 5).map((e) => e.textContent.slice(0, 60));
-            const occluded = [...document.querySelectorAll("main button,main a,main input,main select")].filter((e) => { const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2 || r.top < 70 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) return false; const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return hit && !e.contains(hit) && !hit.contains(e); }).slice(0, 5).map((e) => (e.textContent || e.getAttribute("aria-label") || e.id).trim().slice(0, 60));
-            return { overflow, unlabeled, clip, occluded, tokens: /\b(?:undefined|NaN|Invalid Date)\b/.test(main.innerText), h1: main.querySelector("h1")?.textContent ?? "", links: [...main.querySelectorAll("a[href]")].map((e) => e.getAttribute("href")) };
+            function housedInScroller(element) {
+              for (let parent = element.parentElement; parent && parent !== main; parent = parent.parentElement) {
+                if (!/^(auto|scroll)$/.test(getComputedStyle(parent).overflowX)) continue;
+                const bounds = parent.getBoundingClientRect();
+                return bounds.left >= -2 && bounds.right <= innerWidth + 2;
+              }
+              return false;
+            }
+            const overflow = [...main.querySelectorAll("*")].filter((e) => { const b = e.getBoundingClientRect(), s = getComputedStyle(e); return b.width > 0 && (b.right > innerWidth + 2 || b.left < -2) && s.position !== "fixed" && !e.closest(".sr-only,.s1-sr") && !housedInScroller(e); }).slice(0, 5).map((e) => `${e.tagName}.${String(e.className).slice(0, 30)}`);
+            const unlabeled = [...main.querySelectorAll("button,input,select,textarea")].filter((e) => !(e.tagName === "INPUT" && e.type === "hidden") && !(e.tagName === "INPUT" && e.getAttribute("aria-hidden") === "true" && e.tabIndex === -1) && !e.getAttribute("aria-label") && !e.getAttribute("aria-labelledby") && !e.labels?.length && !e.textContent?.trim() && !e.getAttribute("title")).map((e) => e.outerHTML.slice(0, 80));
+            const clip = [...main.querySelectorAll("*")].filter((e) => { const s = getComputedStyle(e), b = e.getBoundingClientRect(); return e.children.length === 0 && e.textContent.trim() && b.width > 0 && (e.scrollWidth > e.clientWidth + 2 || e.scrollHeight > e.clientHeight + 2) && ["hidden", "clip"].includes(s.overflow) && s.textOverflow !== "ellipsis" && !e.closest(".table-scroll") && b.width > 1 && e.clientWidth > 1; }).slice(0, 5).map((e) => e.textContent.slice(0, 60));
+            const occluded = [...document.querySelectorAll("main button,main a,main input,main select")].map((e, index) => {
+              const closed = e.closest("details:not([open])");
+              if (e.matches(":disabled") || (closed && !closed.querySelector(":scope > summary")?.contains(e))) return null;
+              const rect = e.getBoundingClientRect();
+              if (rect.width < 2 || rect.height < 2 || rect.top < 70 || rect.bottom > innerHeight || rect.left < 0 || rect.right > innerWidth) return null;
+              const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+              if (!hit || e.contains(hit) || hit.contains(e)) return null;
+              return { index, label: (e.textContent || e.getAttribute("aria-label") || e.id).trim().slice(0, 60), stickyFooter: !!hit.closest(".action-bar") };
+            }).filter(Boolean).slice(0, 5);
+            return { overflow, unlabeled, clip, occluded, documentOverflow: document.documentElement.scrollWidth - innerWidth, tokens: /\b(?:undefined|NaN|Invalid Date)\b/.test(main.innerText), links: [...main.querySelectorAll("a[href]")].map((e) => e.getAttribute("href")) };
           });
           for (const h of dom.links) if (h.startsWith("/quan-tri")) linkSet.add(h);
           const want = REDIRECTS[url] ?? url;
@@ -61,12 +78,21 @@ suite("admin", "ADMIN sweep, layout, states", () => {
           if (errors.length) problems.push("console/page errors: " + [...new Set(errors)].slice(0, 3).join(" | ").slice(0, 300));
           if (failed.length) problems.push("failed responses: " + [...new Set(failed)].slice(0, 4).join(", "));
           if (dom.overflow.length) problems.push("horizontal overflow: " + dom.overflow.join(", "));
+          if (dom.documentOverflow > 0) problems.push(`document overflows by ${dom.documentOverflow}px`);
           if (dom.unlabeled.length) problems.push("unlabeled controls: " + dom.unlabeled.join(" ; "));
           if (dom.clip.length) problems.push("clipped text: " + dom.clip.join(" | "));
-          if (dom.occluded.length) problems.push("occluded controls: " + dom.occluded.join(" | "));
+          for (const control of dom.occluded) {
+            if (control.stickyFooter) {
+              // A sticky action bar can cover an element at one scroll position.
+              // The pointer trial still fails if the element cannot be reached.
+              const element = p.locator("main button,main a,main input,main select").nth(control.index);
+              try { await element.click({ trial: true, timeout: 2000 }); continue; } catch { /* unreachable */ }
+            }
+            problems.push(`occluded control: ${control.label}`);
+          }
           if (dom.tokens) problems.push("unresolved undefined/NaN/Invalid Date text");
           assert.equal(problems.length, 0, problems.join("; "));
-        }, { todo });
+        });
       }
       await p.close();
     }
@@ -78,17 +104,34 @@ suite("admin", "ADMIN sweep, layout, states", () => {
 
   test("filter reset buttons clear the query", { timeout: 300000 }, async (t) => {
     const p = await admin.c.newPage(); p.setDefaultTimeout(6000);
-    for (const [route, input, button, endpoint] of [["don-hang", "#order-code", "Lọc", "orders"], ["khach-hang", "#cust-search", "Tìm", "customers"], ["nhan-vien", "#emp-search", "Tìm", "employees"], ["tai-khoan-noi-bo", "#ia-search", "Tìm", "accounts"], ["san-pham", "#catalog-keyword", "Lọc", "catalog/products"], ["ton-kho", "#st-keyword", "Lọc", "stock"], ["phieu-nhap", "#im-code", "Lọc", "imports"], ["phieu-xuat", "#ex-code", "Lọc", "exports"], ["kiem-ke", "#stk-code", "Lọc", "stocktakes"]]) {
+    for (const [route, input, endpoint] of [
+      ["don-hang", "#admin-order-search", "orders"],
+      ["khach-hang", "#cust-search", "customers"],
+      ["nhan-vien", "#emp-search", "employees"],
+      ["tai-khoan-noi-bo", "#ia-search", "accounts"],
+      ["san-pham", "#p-keyword", "catalog/products"],
+      ["ton-kho", "#st-keyword", "stock"],
+      ["phieu-nhap", "#im-code", "imports"],
+      ["phieu-xuat", "#ex-code", "exports"],
+      ["kiem-ke", "#st-code", "stocktakes"],
+    ]) {
       await step(t, `reset clears filter on ${route}`, async () => {
         await p.goto(cfg.baseUrl + "/quan-tri/" + route, { waitUntil: "networkidle" });
-        let sel = p.locator(input); if (!(await sel.count())) sel = p.locator("main form input:not([type=hidden])").first();
-        await sel.fill("NO_MATCH_E2E_SUITE");
-        await p.locator("main form").first().getByRole("button", { name: button, exact: true }).click();
-        await p.waitForTimeout(700);
-        const wait = p.waitForRequest((r) => new URL(r.url()).pathname === "/api/admin/" + endpoint);
-        await p.getByRole("button", { name: "Đặt lại", exact: true }).click();
-        const r = await wait; await p.waitForTimeout(500);
-        assert.ok(!new URL(r.url()).search.includes("NO_MATCH"), "query still carries the filter after reset: " + new URL(r.url()).search);
+        const sel = p.locator(input);
+        const isFiltered = (r) => new URL(r.url()).search.includes("NO_MATCH_E2E_SUITE");
+        const isEndpoint = (r) => new URL(r.url()).pathname === "/api/admin/" + endpoint;
+        const [filtered] = await Promise.all([
+          p.waitForResponse((r) => isEndpoint(r) && isFiltered(r)),
+          sel.fill("NO_MATCH_E2E_SUITE"),
+        ]);
+        assert.ok(filtered.ok(), "filter request failed");
+        const reset = p.getByRole("button", { name: route === "nhan-vien" ? "Xóa từ khóa" : "Đặt lại", exact: true });
+        const [cleared] = await Promise.all([
+          p.waitForResponse((r) => isEndpoint(r) && !isFiltered(r)),
+          reset.click(),
+        ]);
+        assert.ok(cleared.ok(), "reset request failed");
+        assert.equal(await sel.inputValue(), "");
       });
     }
     await p.close();
@@ -96,19 +139,26 @@ suite("admin", "ADMIN sweep, layout, states", () => {
 
   test("injected 503 on each admin API shows an error with working retry; auth outage is not 'no permission'", { timeout: 600000 }, async (t) => {
     const p = await admin.c.newPage(); p.setDefaultTimeout(5000);
-    for (const [route, endpoint] of [["", "/api/admin/overview"], ["don-hang", "/api/admin/orders"], ["khach-hang", "/api/admin/customers"], ["nhan-vien", "/api/admin/employees"], ["tai-khoan-noi-bo", "/api/admin/accounts"], ["san-pham", "/api/admin/catalog/products"], ["danh-muc", "/api/admin/catalog/categories"], ["ton-kho", "/api/admin/stock"], ["phieu-nhap", "/api/admin/imports"], ["phieu-xuat", "/api/admin/exports"], ["kiem-ke", "/api/admin/stocktakes"], ["khuyen-mai", "/api/admin/promotions"], ["chinh-sach-diem", "/api/admin/loyalty/policies"], ["bao-cao", "/api/admin/reports/revenue"]]) {
+    for (const [route, endpoint] of [["", "/api/admin/overview"], ["don-hang", "/api/admin/orders"], ["khach-hang", "/api/admin/customers"], ["nhan-vien", "/api/admin/employees"], ["tai-khoan-noi-bo", "/api/admin/accounts"], ["san-pham", "/api/admin/catalog/products"], ["danh-muc", "/api/admin/catalog/categories"], ["ton-kho", "/api/admin/stock"], ["phieu-nhap", "/api/admin/imports"], ["phieu-xuat", "/api/admin/exports"], ["kiem-ke", "/api/admin/stocktakes"], ["khuyen-mai", "/api/admin/promotions"], ["chinh-sach-diem", "/api/admin/loyalty/policies/current"], ["bao-cao", "/api/admin/reports/overview"]]) {
       await step(t, `503 on ${endpoint}: error + retry + recovery`, async () => {
         const pattern = (u) => u.pathname === endpoint;
         await p.route(pattern, (r) => r.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ success: false, message: "Dịch vụ tạm thời không sẵn sàng (E2E injected 503)" }) }));
         try {
-          await p.goto(cfg.baseUrl + "/quan-tri" + (route ? "/" + route : ""), { waitUntil: "networkidle" });
-          const alerts = await p.locator("[role=alert]").allTextContents(); const body = await p.locator("main").innerText();
-          const retry = p.getByRole("button", { name: /Thử lại|Tải lại/ }); const n = await retry.count();
-          assert.ok(body.includes("E2E injected 503") || alerts.length > 0, "no visible error");
-          assert.ok(n > 0, "no retry control");
+          await Promise.all([
+            p.waitForResponse((r) => pattern(new URL(r.url())) && r.status() === 503),
+            p.goto(cfg.baseUrl + "/quan-tri" + (route ? "/" + route : ""), { waitUntil: "domcontentloaded" }),
+          ]);
+          const error = p.getByText("Dịch vụ tạm thời không sẵn sàng (E2E injected 503)", { exact: true }).first();
+          const retry = p.locator("main").getByRole("button", { name: /Thử lại|Tải lại/ }).first();
+          await retry.waitFor();
+          assert.ok(await error.isVisible() || await p.locator("main [role=alert]").first().isVisible(), "no visible error");
           await p.unroute(pattern);
-          await retry.first().click(); await p.waitForTimeout(1300);
-          assert.ok(!(await p.locator("main").innerText()).includes("E2E injected 503"), "error still shown after retry");
+          const [recovered] = await Promise.all([
+            p.waitForResponse((r) => pattern(new URL(r.url())) && r.ok()),
+            retry.click(),
+          ]);
+          assert.equal(recovered.status(), 200);
+          await error.waitFor({ state: "hidden" });
         } finally { await p.unroute(pattern).catch(() => {}); }
       });
     }

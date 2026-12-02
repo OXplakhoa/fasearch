@@ -1,6 +1,9 @@
 // Ported from catalog-motion-completion/live/combined/verify-motion/verify.mjs (59 checks).
 // Assertions/logic are kept as in the source harness; only plumbing changed (env-driven base URL,
 // shared browser, results returned through `check`, screenshots go to the run dir via SHOT).
+import assert from "node:assert/strict";
+import { openMotionSettings } from "../lib/browser.mjs";
+
 export async function runMotionChecks({ browser, base, check, SHOT }) {
   const BASE = base;
   const rec = check;
@@ -41,13 +44,14 @@ export async function runMotionChecks({ browser, base, check, SHOT }) {
       rec(`${tag} focus-within freezes (no collapse reflow of controls)`, +(await op(p, ".chRight")) === 1);
       await p.evaluate(() => document.activeElement?.blur()); await sleep(100);
       // marquee
-      await p.evaluate(() => document.querySelector("#thuong-hieu").scrollIntoView()); await sleep(600);
       const vp = ".hmBrandsViewport";
+      const marquee = p.locator(vp);
+      await marquee.scrollIntoViewIfNeeded();
+      await p.waitForFunction((selector) => document.querySelector(selector)?.dataset.paused === "false", vp);
       const state = () => p.$eval(vp, (e) => ({ paused: e.dataset.paused, ps: getComputedStyle(e.querySelector(".hmBrandTrack")).animationPlayState }));
       const s0 = await state();
       rec(`${tag} marquee runs in view`, s0.paused === "false" && s0.ps === "running", JSON.stringify(s0));
-      const box = await (await p.$(vp)).boundingBox();
-      await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await sleep(200);
+      await marquee.hover();
       const s1 = await state();
       rec(`${tag} marquee pauses on hover`, s1.paused === "true" && s1.ps === "paused", JSON.stringify(s1));
       await p.mouse.move(2, 2); await sleep(200);
@@ -61,11 +65,11 @@ export async function runMotionChecks({ browser, base, check, SHOT }) {
       rec(`${tag} marquee pauses on keyboard focus`, (await state()).ps === "paused");
       await p.evaluate(() => document.querySelector("#tmpf").remove());
       await p.screenshot({ path: SHOT(`marquee-${tag}.png`) });
-      // live Motion Off through theme menu
-      await p.evaluate(() => window.scrollTo(0, 0)); await sleep(300);
-      await p.click(".chThemeBtn"); await sleep(100);
-      await p.screenshot({ path: SHOT(`theme-menu-motion-${tag}.png`) });
-      await p.click("text=Tắt chuyển động"); await sleep(300);
+      const preferences = await openMotionSettings(c, BASE);
+      await preferences.getByRole("switch", { name: "Tắt chuyển động" }).click();
+      await preferences.waitForFunction(() => document.documentElement.dataset.motion === "off");
+      await p.waitForFunction(() => document.documentElement.dataset.motion === "off");
+      await preferences.close();
       rec(`${tag} live Off sets html[data-motion=off]`, (await p.getAttribute("html", "data-motion")) === "off");
       rec(`${tag} live Off: marquee becomes static`, (await p.$(".hmBrandsViewport")) === null && (await p.$(".hmBrandsStatic")) !== null);
       await p.evaluate(() => window.scrollTo(0, 800)); await sleep(400);
@@ -117,21 +121,37 @@ export async function runMotionChecks({ browser, base, check, SHOT }) {
       await sub.hover(); await sleep(250);
       rec("AI search submit hover lifts", (await t(".search-submit")).includes("-1"), await t(".search-submit"));
     } else rec("AI search submit hover lifts (disabled w/o input: no transform)", sub ? (await t(".search-submit")) === "none" : false, sub ? await t(".search-submit") : "missing");
-    await p.goto(BASE + "/san-pham/3129", { waitUntil: "networkidle" }); await sleep(800);
+    const catalog = await p.request.get(BASE + "/api/catalog/products?size=12");
+    assert.ok(catalog.ok(), "catalog for the quantity-stepper fixture");
+    const { result: { content: products } } = await catalog.json();
+    let productId;
+    for (const { id } of products) {
+      const detail = await p.request.get(BASE + `/api/catalog/products/${id}`);
+      assert.ok(detail.ok(), "catalog product detail");
+      const { result: { variants } } = await detail.json();
+      if (variants.length === 1 && variants[0].availableStock >= 11) {
+        productId = id;
+        break;
+      }
+    }
+    assert.ok(productId, "quantity-stepper fixture needs a single SKU with at least 11 units in stock");
+    await p.goto(BASE + `/san-pham/${productId}`, { waitUntil: "networkidle" });
     const minus = 'button[aria-label="Giảm số lượng"]', plus = 'button[aria-label="Tăng số lượng"]';
+    const quantity = p.locator(".cat-stepper").getByRole("textbox", { name: "Số lượng" });
     rec("PDP minus disabled at 1", await p.isDisabled(minus));
     const w0 = (await (await p.$(".cat-stepper")).boundingBox()).width;
     await p.click(plus); await sleep(250);
     const w1 = (await (await p.$(".cat-stepper")).boundingBox()).width;
-    rec("PDP plus -> 2, minus enabled", (await p.$eval(".cat-stepper .qty-tick", (e) => e.textContent)) === "2" && !(await p.isDisabled(minus)));
+    rec("PDP plus -> 2, minus enabled", (await quantity.inputValue()) === "2" && !(await p.isDisabled(minus)));
     for (let i = 0; i < 8; i++) await p.click(plus);
     const w2 = (await (await p.$(".cat-stepper")).boundingBox()).width;
-    rec("PDP stepper width stable 1->2->10", w0 === w1 && w1 === w2, `${w0}/${w1}/${w2}`);
+    rec("PDP stepper width stable 1->2->10", (await quantity.inputValue()) === "10" && w0 === w1 && w1 === w2, `${w0}/${w1}/${w2}`);
     await p.hover(plus); await p.mouse.down(); await sleep(250);
     rec("PDP stepper press scales", (await t(plus)).startsWith("matrix(0.97"), await t(plus));
     await p.mouse.up();
+    const beforeDecrement = Number(await quantity.inputValue());
     await p.focus(minus); await p.keyboard.press("Enter"); await sleep(150);
-    rec("PDP stepper keyboard Enter decrements", (await p.$eval(".cat-stepper .qty-tick", (e) => e.textContent)) === "10");
+    rec("PDP stepper keyboard Enter decrements", (await quantity.inputValue()) === String(beforeDecrement - 1));
     await p.keyboard.press("Tab"); await p.keyboard.press("Tab");
     const ring = await p.evaluate(() => { const s = getComputedStyle(document.activeElement); return s.outlineWidth + " " + s.outlineStyle; });
     rec("Keyboard focus ring visible on stepper/CTA", /px solid/.test(ring) && !ring.startsWith("0px"), ring);

@@ -37,6 +37,28 @@ suite("customer", "PDP engagement", () => {
     const errors = []; page.on("pageerror", (e) => errors.push(e.message));
     const go = async (id) => { await page.goto(`${cfg.baseUrl}/san-pham/${id}`); await page.waitForSelector("h1"); };
 
+    await step(t, "fit meter appears at five votes and is absent below five", async () => {
+      const url = `**/api/customer-commerce/reviews/${found.reviewed}/summary`;
+      let fitCount = 5;
+      await page.route(url, async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        body.result = { ...body.result, count: 123, fitCount, fit: { NHO: 1, VUA: fitCount - 1, RONG: 0 }, fitVerdict: "VUA" };
+        await route.fulfill({ response, json: body });
+      });
+      await go(found.reviewed);
+      await page.locator(".pdFitMeter").waitFor();
+      await page.locator(".pdRatingAnchor").waitFor();
+      assert.match(await page.locator(".pdFitVerdict").innerText(), /vừa/i);
+      assert.equal(await page.locator(".pdFitMeter").count(), 1);
+      fitCount = 4;
+      await go(found.reviewed);
+      await page.waitForFunction(() => document.querySelector(".pdBigCount")?.textContent?.includes("123"));
+      await page.locator(".pdRatingAnchor").waitFor();
+      assert.equal(await page.locator(".pdFitMeter").count(), 0);
+      assert.equal(await page.locator(".pdFitVerdict").count(), 0);
+      await page.unrouteAll({ behavior: "wait" });
+    });
     await go(found.reviewed);
     await page.waitForSelector(".pdRatingAnchor");
     await step(t, "rating line: stars + average + count near the title", async () => {
@@ -50,7 +72,13 @@ suite("customer", "PDP engagement", () => {
     await step(t, "reviews: distribution bars, fit meter, guest sign-in gate", async () => {
       await page.waitForSelector(".pdReview");
       assert.equal(await page.locator(".pdBarRow").count(), 5);
-      assert.ok((await page.locator(".pdFitVerdict").innerText()).length > 3);
+      const summary = (await (await ctx.request.get(`${cfg.baseUrl}/api/customer-commerce/reviews/${found.reviewed}/summary`)).json()).result;
+      if (summary.fitCount >= 5 && summary.fitVerdict) {
+        assert.ok((await page.locator(".pdFitVerdict").innerText()).length > 3);
+        assert.equal(await page.locator(".pdFitMeter").count(), 1);
+      } else {
+        assert.equal(await page.locator(".pdFitVerdict").count(), 0);
+      }
       assert.equal(await page.locator(".pdForm").count(), 0);
       assert.equal(await page.locator(".pdGate a").count(), 1);
     });
@@ -81,14 +109,21 @@ suite("customer", "PDP engagement", () => {
       assert.ok((await page.evaluate(() => navigator.clipboard.readText())).endsWith(`/san-pham/${found.reviewed}`));
       assert.match(await page.locator(".pdToast.is-on").innerText(), /Đã sao chép/);
     });
-    await step(t, "guest heart sends the visitor to sign-in", async () => {
-      await page.locator(".pdActions .favHeart").click();
-      await page.waitForURL(/dang-nhap/, { timeout: 8000 });
+    await step(t, "guest heart saves locally across a reload and can be cleared", async () => {
+      const heart = page.locator('.pdActions .favHeart[aria-busy="false"]');
+      await heart.click();
+      await page.waitForFunction(() => document.querySelector(".pdActions .favHeart")?.getAttribute("aria-pressed") === "true");
+      await go(found.reviewed);
+      assert.equal(await heart.getAttribute("aria-pressed"), "true");
+      await heart.click();
+      await go(found.reviewed);
+      assert.equal(await heart.getAttribute("aria-pressed"), "false");
     });
     if (found.empty) {
       await go(found.empty);
       await step(t, "no reviews yet: empty state + 'Chưa có đánh giá'", async () => {
         await page.waitForSelector(".pdEmpty");
+        await page.waitForSelector(".pdRatingAnchor");
         assert.match(await page.locator(".pdRatingLine").innerText(), /Chưa có đánh giá/);
       });
     }
@@ -140,7 +175,7 @@ suite("customer", "PDP engagement", () => {
       assert.equal(await page.locator(".cat-option-block").count(), 1); // color only, size hidden
       assert.ok((await page.locator(".cat-detail-image").count()) > 0);
       assert.equal(await page.locator(".cat-detail-image-fail").count(), 0);
-      const btn = page.locator(".cat-buy-row .cat-primary");
+      const btn = page.locator(".cat-buy-row .cat-outline");
       assert.equal(await btn.isDisabled(), true);
       assert.match(await btn.innerText(), /Hết hàng/);
     });
@@ -150,7 +185,7 @@ suite("customer", "PDP engagement", () => {
     await step(t, "single-size low stock: note shows without any pick, button stays enabled", async () => {
       await page.waitForSelector(".cat-low-note");
       assert.match(await page.locator(".cat-low-note").innerText(), /chỉ còn 3 sản phẩm/i);
-      const btn = page.locator(".cat-buy-row .cat-primary");
+      const btn = page.locator(".cat-buy-row .cat-outline");
       assert.equal(await btn.isDisabled(), false);
       assert.match(await btn.innerText(), /Thêm vào giỏ/);
     });
