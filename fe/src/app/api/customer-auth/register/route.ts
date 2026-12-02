@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
       ...(firstName ? { firstName } : {}),
       lastName, phoneNumber,
       ...(gender ? { gender } : {}),
-    }, request.signal);
+    }, request.signal, request);
     if (request.signal.aborted) return requestAborted();
     if (!response.ok) {
       const mapped = mapUpstreamError(response.status, payload);

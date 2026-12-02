@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { authError, readJsonObject, requestAborted, requireJsonPost } from "@/lib/server/customer-auth";
+import { authError, clientIpHeader, readJsonObject, requestAborted, requireJsonPost } from "@/lib/server/customer-auth";
 import { authBackendUrl } from "@/lib/server/be-upstream";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
     const response = await fetch(`${authBackendUrl()}/api/v1/auth/email/verify`, {
       method: "POST",
       cache: "no-store",
-      headers: { accept: "application/json", "content-type": "application/json" },
+      headers: { accept: "application/json", ...clientIpHeader(request), "content-type": "application/json" },
       body: JSON.stringify({ token }),
       signal: request.signal,
     });
@@ -38,6 +38,6 @@ export async function POST(request: NextRequest) {
     );
   } catch {
     if (request.signal.aborted) return requestAborted();
-    return authError("Không kết nối được máy chủ. Thử lại sau.", 503, "AUTH_UNAVAILABLE");
+    return authError("Mạng đang chập chờn. Thử lại nhé.", 503, "AUTH_UNAVAILABLE");
   }
 }

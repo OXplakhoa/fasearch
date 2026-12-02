@@ -15,14 +15,14 @@ export async function POST(request: NextRequest) {
   if (!parsed.ok) return parsed.response;
   const body = parsed.body;
   if (typeof body.username !== "string" || typeof body.password !== "string" || !body.username.trim() || !body.password) {
-    return authError("Nhập tên đăng nhập và mật khẩu.", 400, "INVALID_REQUEST");
+    return authError("Nhập tên đăng nhập, email hoặc số điện thoại và mật khẩu.", 400, "INVALID_REQUEST");
   }
   if (!hasAuthAttempt(request)) return authError("Phiên đăng nhập chưa sẵn sàng. Tải lại trang rồi thử lại.", 400, "AUTH_ATTEMPT_REQUIRED");
   try {
     const { response, payload } = await forwardAuth("/api/v1/auth/login", {
       username: body.username.trim(),
       password: body.password,
-    }, request.signal);
+    }, request.signal, request);
     if (request.signal.aborted) return requestAborted();
     if (!response.ok) {
       const mapped = mapUpstreamError(response.status, payload);

@@ -111,8 +111,8 @@ export function discountKindLabel(kind: DiscountKind | string): string {
 export function loyaltyActionLabel(type: string): string {
   switch (type) {
     case "OPENING": return "Số dư mở đầu";
-    case "HOLD": return "Giữ điểm";
-    case "RELEASE": return "Nhả giữ";
+    case "HOLD": return "Điểm tạm giữ";
+    case "RELEASE": return "Trả lại điểm tạm giữ";
     case "REDEEM": return "Dùng điểm";
     case "EARN": return "Tích điểm";
     case "RETURN_REVERSE": return "Thu hồi điểm đơn trả";
@@ -164,15 +164,15 @@ export function benefitErrorMessage(status: number, code: string | null, fallbac
   if (c === "4205" || c.includes("OPENING_ALREADY_RECORDED")) return "Khách này đã được ghi nhận số dư mở đầu.";
   if (c === "4206" || c.includes("LOYALTY_POLICY_VERSION_CHANGED")) return "Chính sách đã đổi. Tải lại rồi thử lại.";
   if (c === "4207" || c.includes("LOYALTY_TIER_VERSION_CHANGED")) return "Ngưỡng hạng đã đổi. Tải lại rồi thử lại.";
-  if (c === "4208" || c.includes("LOYALTY_STATE_CONFLICT")) return "Trạng thái điểm đã thay đổi đồng thời. Tải lại báo giá.";
+  if (c === "4208" || c.includes("LOYALTY_STATE_CONFLICT")) return "Điểm của bạn vừa thay đổi. Kiểm tra lại giỏ hàng nhé.";
   const f = (fallback ?? "").toLowerCase();
   if (f.includes("configured thresholds must increase")) return "Ngưỡng phải tăng dần theo thứ tự hạng.";
   if (c.includes("EXPIRED") || c.includes("HET_HAN")) return "Voucher đã hết hạn.";
-  if (c.includes("DISABLE") || c.includes("TAT") || c.includes("PAUSE")) return "Ưu đãi đang tắt/tạm dừng.";
+  if (c.includes("DISABLE") || c.includes("TAT") || c.includes("PAUSE")) return "Ưu đãi đang tạm dừng.";
   if (c.includes("MISMATCH") || c.includes("KHONG_AP_DUNG")) return "Voucher không áp dụng cho đơn này.";
   if (c.includes("EXHAUST") || c.includes("HET_LUOT")) return "Mã đã hết lượt sử dụng.";
-  if (status === 409) return "Dữ liệu ưu đãi hoặc chính sách đã thay đổi. Tải lại báo giá và xác nhận lại trước khi tiếp tục.";
-  if (status === 404) return "Không tìm thấy dữ liệu yêu cầu hoặc dữ liệu không thuộc về bạn.";
+  if (status === 409) return "Ưu đãi vừa thay đổi. Kiểm tra lại giỏ hàng trước khi tiếp tục.";
+  if (status === 404) return "Không tìm thấy nội dung bạn cần.";
   if (status === 401) return "Phiên đăng nhập đã hết. Đăng nhập lại rồi tiếp tục.";
   if (status === 403) return "Tài khoản của bạn không có quyền thực hiện thao tác này.";
   return fallback;

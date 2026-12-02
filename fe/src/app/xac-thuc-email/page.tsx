@@ -1,10 +1,14 @@
+import { getT } from "@/i18n/server";
 import { StorefrontShell } from "@/components/storefront/storefront-shell";
 import { VerifyEmailPanel } from "@/components/customer-auth/verify-email-panel";
 
-export const metadata = {
-  title: "Xác thực email | FaSearch",
-  description: "Xác thực địa chỉ email tài khoản FaSearch.",
+export async function generateMetadata() {
+  const t = await getT();
+ return {
+  title: t("Xác nhận email | FaSearch"),
+  description: t("Xác nhận địa chỉ email tài khoản FaSearch."),
 };
+}
 
 export default async function VerifyEmailPage({
   searchParams,

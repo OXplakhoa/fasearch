@@ -94,7 +94,7 @@ export function validateNewPasswordInput(value: string): string | null {
     return "Mật khẩu mới 15–64 ký tự.";
   }
   if (utf8Bytes(value) > 72) {
-    return "Mật khẩu mới vượt quá 72 byte UTF-8 mà hệ thống băm mật khẩu hỗ trợ.";
+    return "Mật khẩu mới quá dài. Hãy rút gọn lại.";
   }
   return null;
 }

@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
-import { authCookie, authError, requestAborted, requireJsonPost } from "@/lib/server/customer-auth";
+import { authCookie, authError, clientIpHeader, requestAborted, requireJsonPost } from "@/lib/server/customer-auth";
 import { authBackendUrl } from "@/lib/server/be-upstream";
+import { DEMO_READ_ONLY_CODE, DEMO_READ_ONLY_MESSAGE, isDemoReadOnlyPayload } from "@/lib/demo-guard";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -14,13 +15,17 @@ export async function POST(request: NextRequest) {
     const response = await fetch(`${authBackendUrl()}/api/v1/auth/email/verification-request`, {
       method: "POST",
       cache: "no-store",
-      headers: { accept: "application/json", authorization: `Bearer ${token}`, "content-type": "application/json" },
+      headers: { accept: "application/json", ...clientIpHeader(request), authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: "{}",
       signal: request.signal,
     });
-    let message: string | undefined;
-    try { message = ((await response.json()) as { message?: string }).message; } catch { /* non-json */ }
+    let payload: { code?: unknown; errorCode?: unknown; message?: string } | null = null;
+    try { payload = (await response.json()) as { code?: unknown; errorCode?: unknown; message?: string }; } catch { /* non-json */ }
+    const message = payload?.message;
     if (request.signal.aborted) return requestAborted();
+    if (isDemoReadOnlyPayload(response.status, payload)) {
+      return authError(DEMO_READ_ONLY_MESSAGE, 403, DEMO_READ_ONLY_CODE);
+    }
     if (response.status === 401 || response.status === 403) {
       return authError("Phiên đăng nhập đã hết. Đăng nhập lại để tiếp tục.", 401, "SESSION_EXPIRED");
     }
@@ -36,6 +41,6 @@ export async function POST(request: NextRequest) {
     );
   } catch {
     if (request.signal.aborted) return requestAborted();
-    return authError("Không kết nối được máy chủ. Thử lại sau.", 503, "AUTH_UNAVAILABLE");
+    return authError("Mạng đang chập chờn. Thử lại nhé.", 503, "AUTH_UNAVAILABLE");
   }
 }

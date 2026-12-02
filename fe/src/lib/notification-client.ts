@@ -6,6 +6,6 @@ export async function notificationApi<T>(url: string, body?: unknown, method: "P
   const response = await fetch(url, { method: body === undefined ? "GET" : method, cache: "no-store", signal,
     headers: body === undefined ? undefined : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const payload = await response.json();
-  if (!response.ok || payload.success !== true) throw new Error(payload.message || "Không xử lý được thông báo. Vui lòng thử lại.");
+  if (!response.ok || payload.success !== true) throw Object.assign(new Error(payload.message || "Không xử lý được thông báo. Vui lòng thử lại."), { code: payload.code });
   return payload.result as T;
 }

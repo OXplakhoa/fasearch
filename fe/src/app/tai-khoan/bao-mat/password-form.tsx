@@ -1,4 +1,6 @@
 "use client";
+import { currentCustomerLoginHref } from "@/lib/customer-auth-return";
+import { useT } from "@/i18n/provider";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -7,8 +9,10 @@ import { authChangePassword } from "@/lib/customer-account-client";
 import { authMe } from "@/lib/customer-auth-client";
 
 import ac from "@/components/account/account-cards.module.css";
+import { FieldMessage, RequiredMark, useFieldErrors } from "@/components/ui/form-field";
 
 export function PasswordForm() {
+  const t = useT();
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [current, setCurrent] = useState("");
@@ -18,9 +22,6 @@ export function PasswordForm() {
   const [showNext, setShowNext] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const [currentIssue, setCurrentIssue] = useState("");
-  const [nextIssue, setNextIssue] = useState("");
-  const [confirmIssue, setConfirmIssue] = useState("");
   const [error, setError] = useState("");
   const errorRef = useRef<HTMLParagraphElement>(null);
 
@@ -31,7 +32,7 @@ export function PasswordForm() {
         if (active) setReady(true);
       })
       .catch(() => {
-        if (active) router.replace("/dang-nhap?next=/tai-khoan/bao-mat");
+        if (active) router.replace(currentCustomerLoginHref());
       });
     return () => {
       active = false;
@@ -44,17 +45,16 @@ export function PasswordForm() {
     if (error) errorRef.current?.focus();
   }, [error]);
 
+  const v = useFieldErrors(["current", "next", "confirm"] as const, {
+    current: () => !current && t("Nhập mật khẩu hiện tại."),
+    next: () => validateNewPasswordInput(next),
+    confirm: () => (!confirm ? t("Nhập lại mật khẩu mới.") : next !== confirm && t("Mật khẩu nhập lại chưa khớp.")),
+  }, (key) => `pw-${key}`);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busyRef.current) return;
-    const nextFound = validateNewPasswordInput(next);
-    setNextIssue(nextFound ?? "");
-    setConfirmIssue(next !== confirm ? "Mật khẩu nhập lại chưa khớp." : "");
-    setCurrentIssue(current ? "" : "Nhập mật khẩu hiện tại.");
-    if (nextFound || next !== confirm || !current) {
-
-      return;
-    }
+    if (!v.validate()) { setError(""); return; }
     busyRef.current = true;
     setBusy(true);
     setError("");
@@ -63,25 +63,25 @@ export function PasswordForm() {
       setCurrent("");
       setNext("");
       setConfirm("");
-      router.replace("/dang-nhap?password=changed");
+      router.replace(`${currentCustomerLoginHref()}&password=changed`);
     } catch (failure) {
       const status = (failure as { status?: number })?.status ?? 0;
       const code = (failure as { code?: string })?.code;
       // BE trả 401 cho "sai mật khẩu hiện tại" (INVALID_OLD_PASSWORD); 401 không kèm code
       // mới là phiên hết hạn. Không đăng xuất người dùng chỉ vì gõ sai mật khẩu cũ.
       if (status === 401 && code !== "INVALID_OLD_PASSWORD") {
-        router.replace("/dang-nhap?next=/tai-khoan/bao-mat");
+        router.replace(currentCustomerLoginHref());
         return;
       }
       if (status === 401 && code === "INVALID_OLD_PASSWORD") {
-        setCurrentIssue("Mật khẩu hiện tại chưa đúng.");
+        v.setServerErrors({ current: t("Mật khẩu hiện tại chưa đúng.") });
         return;
       }
       if (status === 400) {
-        setCurrentIssue("Mật khẩu hiện tại chưa đúng hoặc mật khẩu mới chưa đạt yêu cầu.");
+        v.setServerErrors({ current: t("Mật khẩu hiện tại chưa đúng hoặc mật khẩu mới chưa đạt yêu cầu.") });
         return;
       }
-      setError(failure instanceof Error ? failure.message : "Đổi mật khẩu chưa thành công. Hãy thử lại.");
+      setError(failure instanceof Error ? t.error(failure) : t("Đổi mật khẩu chưa thành công. Hãy thử lại."));
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -90,7 +90,7 @@ export function PasswordForm() {
 
   if (!ready && !error) {
     return (
-      <div className={ac.group} aria-label="Đang kiểm tra phiên">
+      <div className={ac.group} aria-label={t("Đang kiểm tra phiên")}>
         <div className={ac.skeleton} />
         <div className={ac.skeleton} />
       </div>
@@ -98,9 +98,9 @@ export function PasswordForm() {
   }
 
   return (
-    <form className={ac.form} onSubmit={submit} noValidate method="post">
+    <form className={`${ac.form} fa-form`} onSubmit={submit} noValidate method="post">
       <div className={ac.field}>
-        <label className={ac.label} htmlFor="pw-current">Mật khẩu hiện tại</label>
+        <label className={ac.label} htmlFor="pw-current">{t("Mật khẩu hiện tại")}<RequiredMark /></label>
         <div className={ac.inputWrap}>
           <input
             id="pw-current"
@@ -108,28 +108,28 @@ export function PasswordForm() {
             type={showCurrent ? "text" : "password"}
             autoComplete="current-password"
             required
-            aria-invalid={currentIssue ? true : undefined}
+            {...v.props("current", { required: true, messageId: "pw-current-msg" })}
             value={current}
-            onChange={(event) => setCurrent(event.target.value)}
+            onChange={(event) => { setCurrent(event.target.value); v.change("current"); }}
           />
           <button
             type="button"
             className={ac.reveal}
             aria-pressed={showCurrent}
-            aria-label={showCurrent ? "Ẩn mật khẩu hiện tại" : "Hiện mật khẩu hiện tại"}
+            aria-label={showCurrent ? t("Ẩn mật khẩu hiện tại") : t("Hiện mật khẩu hiện tại")}
             onClick={() => setShowCurrent(!showCurrent)}
           >
-            {showCurrent ? "Ẩn" : "Hiện"}
+            {showCurrent ? t("Ẩn") : t("Hiện")}
           </button>
         </div>
-        {currentIssue && <p className={ac.error} role="alert">{currentIssue}</p>}
+        <FieldMessage id="pw-current-msg" error={v.errors.current} />
       </div>
 
       <hr className={ac.divider} />
 
       <div className={ac.group}>
         <div className={ac.field}>
-          <label className={ac.label} htmlFor="pw-next">Mật khẩu mới</label>
+          <label className={ac.label} htmlFor="pw-next">{t("Mật khẩu mới")}<RequiredMark /></label>
           <div className={ac.inputWrap}>
             <input
               id="pw-next"
@@ -137,8 +137,7 @@ export function PasswordForm() {
               type={showNext ? "text" : "password"}
               autoComplete="new-password"
               required
-              aria-invalid={nextIssue ? true : undefined}
-              aria-describedby="pw-next-hint"
+              {...v.props("next", { required: true, messageId: "pw-next-hint", hasHint: true })}
               value={next}
               onChange={(event) => setNext(event.target.value)}
             />
@@ -146,42 +145,43 @@ export function PasswordForm() {
               type="button"
               className={ac.reveal}
               aria-pressed={showNext}
-              aria-label={showNext ? "Ẩn mật khẩu mới" : "Hiện mật khẩu mới"}
+              aria-label={showNext ? t("Ẩn mật khẩu mới") : t("Hiện mật khẩu mới")}
               onClick={() => setShowNext(!showNext)}
             >
-              {showNext ? "Ẩn" : "Hiện"}
+              {showNext ? t("Ẩn") : t("Hiện")}
             </button>
           </div>
-          <p className={ac.hint} id="pw-next-hint">Từ 15 đến 64 ký tự. Một câu ngắn dễ nhớ cũng là mật khẩu tốt.</p>
-          {nextIssue && <p className={ac.error} role="alert">{nextIssue}</p>}
+          <FieldMessage id="pw-next-hint" error={v.errors.next} hint={t("Từ 15 đến 64 ký tự. Một câu ngắn dễ nhớ cũng là mật khẩu tốt.")} hintClassName={ac.hint} />
         </div>
         <div className={ac.field}>
-          <label className={ac.label} htmlFor="pw-confirm">Nhập lại mật khẩu mới</label>
+          <label className={ac.label} htmlFor="pw-confirm">{t("Nhập lại mật khẩu mới")}<RequiredMark /></label>
           <input
             id="pw-confirm"
             className={ac.input}
             type="password"
             autoComplete="new-password"
             required
-            aria-invalid={confirmIssue ? true : undefined}
+            {...v.props("confirm", { required: true, messageId: "pw-confirm-msg" })}
             value={confirm}
             onChange={(event) => setConfirm(event.target.value)}
           />
-          {confirmIssue && <p className={ac.error} role="alert">{confirmIssue}</p>}
+          <FieldMessage id="pw-confirm-msg" error={v.errors.confirm} />
         </div>
       </div>
 
-      {error && (
+      {error ? (
         <p ref={errorRef} tabIndex={-1} className={ac.alert} role="alert">
-          {error}
+          {t.text(error)}
         </p>
-      )}
+      ) : v.summary ? (
+        <p className={ac.alert} role="alert">{v.summary}</p>
+      ) : null}
 
       <div className={ac.actions}>
         <button className={ac.primary} type="submit" disabled={busy}>
-          {busy ? "Đang đổi mật khẩu…" : "Đổi mật khẩu"}
+          {busy ? t("Đang đổi mật khẩu…") : t("Đổi mật khẩu")}
         </button>
-        <p className={ac.footnote}>Đổi xong, mọi thiết bị (kể cả máy này) sẽ được đăng xuất để bạn đăng nhập lại bằng mật khẩu mới.</p>
+        <p className={ac.footnote}>{t("Đổi xong, mọi thiết bị (kể cả máy này) sẽ được đăng xuất để bạn đăng nhập lại bằng mật khẩu mới.")}</p>
       </div>
     </form>
   );

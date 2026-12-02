@@ -1,10 +1,24 @@
-// Legacy /tai-khoan/*, /kenh-ban/* and /quan-tri/* routes depend on the old
-// FASEARCH_SESSION; this exact promotions route has its own ADMIN-only JWT BFF.
-const FALLBACK = "/tai-khoan";
-const TARGETS = new Set(["/", "/tai-khoan", "/gio-hang", "/thanh-toan", "/don-hang", "/quan-tri", "/quan-tri/khuyen-mai", "/quan-tri/don-hang", "/quan-tri/san-pham", "/quan-tri/danh-muc", "/quan-tri/ton-kho", "/quan-tri/phieu-nhap", "/quan-tri/phieu-nhap/moi", "/quan-tri/phieu-xuat", "/quan-tri/kiem-ke", "/quan-tri/kiem-ke/moi", "/tim-kiem-ai", "/nam", "/quan-tri/khach-hang", "/quan-tri/khach-hang/moi", "/quan-tri/nhan-vien", "/quan-tri/nhan-vien/moi", "/quan-tri/tai-khoan-noi-bo",
-  // Account cluster sub-routes: guests are sent here from these pages, so the
-  // return target must survive sanitisation instead of falling back to /tai-khoan.
-  "/tai-khoan/thong-tin", "/tai-khoan/dia-chi", "/tai-khoan/bao-mat", "/tai-khoan/diem-thuong", "/yeu-thich", "/lich-su-ai"]);
+const FALLBACK = "/";
+const TARGETS = new Set(["/", "/tai-khoan", "/gio-hang", "/thanh-toan", "/don-hang", "/quan-tri", "/quan-tri/he-thong", "/quan-tri/khuyen-mai", "/quan-tri/don-hang", "/quan-tri/san-pham", "/quan-tri/danh-muc", "/quan-tri/ton-kho", "/quan-tri/phieu-nhap", "/quan-tri/phieu-nhap/moi", "/quan-tri/phieu-xuat", "/quan-tri/kiem-ke", "/quan-tri/kiem-ke/moi", "/tim-kiem-ai", "/san-pham", "/quan-tri/khach-hang", "/quan-tri/khach-hang/moi", "/quan-tri/nhan-vien", "/quan-tri/nhan-vien/moi", "/quan-tri/tai-khoan-noi-bo",
+  "/tai-khoan/thong-tin", "/tai-khoan/dia-chi", "/tai-khoan/bao-mat", "/tai-khoan/diem-thuong", "/yeu-thich", "/lich-su-ai",
+  "/thanh-toan/ket-qua", "/catalog", "/nam", "/nu", "/bo-suu-tap", "/bo-suu-tap/thuong-hieu", "/sale", "/uu-dai", "/tap-chi", "/about", "/hang-moi", "/black-friday", "/voucher",
+  "/catalog-study", "/cta-study"]);
+
+const CATALOG_FILTERS = new Set(["brand", "categoryId", "keyword", "minPrice", "maxPrice", "sort", "page"]);
+const RETURN_QUERY_KEYS = new Map([
+  ["/thanh-toan", new Set(["voucher", "mua-ngay"])],
+  ["/thanh-toan/ket-qua", new Set(["orderId", "attemptId", "cancelled"])],
+  ["/tim-kiem-ai", new Set(["q", "anh", "handoff", "preview"])],
+  ["/tap-chi", new Set(["category"])],
+  ["/san-pham", CATALOG_FILTERS],
+  ["/catalog", CATALOG_FILTERS],
+  ["/bo-suu-tap", CATALOG_FILTERS],
+  ["/bo-suu-tap/thuong-hieu", CATALOG_FILTERS],
+  ["/nam", CATALOG_FILTERS],
+  ["/nu", CATALOG_FILTERS],
+  ["/hang-moi", CATALOG_FILTERS],
+  ["/catalog-study", new Set(["direction"])],
+]);
 
 function hasControlChar(value: string): boolean {
   for (const char of value) {
@@ -14,33 +28,56 @@ function hasControlChar(value: string): boolean {
   return false;
 }
 
-export function safeCustomerAuthReturn(raw: string | null): string {
-  if (!raw || raw.length > 256) return FALLBACK;
-  if (!raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\") || raw.includes("?") || raw.includes("#") || hasControlChar(raw)) {
+export function safeCustomerAuthReturn(raw: string | string[] | null | undefined): string {
+  if (typeof raw !== "string" || !raw || raw.length > 4096) return FALLBACK;
+  if (raw.includes("\\") || hasControlChar(raw)) return FALLBACK;
+
+  // Match the raw path before URL parsing can normalize encoded or dot segments.
+  const path = raw.split(/[?#]/, 1)[0];
+  const ownedOrder = /^\/don-hang\/[1-9]\d*$/.test(path);
+  const adminOrder = /^\/quan-tri\/don-hang\/[1-9]\d*$/.test(path);
+  const adminCatalog = /^\/quan-tri\/san-pham\/(new|[1-9]\d*)(\/sua)?$/.test(path);
+  const adminStock = /^\/quan-tri\/ton-kho\/[1-9]\d*$/.test(path);
+  const adminImport = /^\/quan-tri\/phieu-nhap\/[1-9]\d*$/.test(path);
+  const adminExport = /^\/quan-tri\/phieu-xuat\/[1-9]\d*$/.test(path);
+  const adminStocktake = /^\/quan-tri\/kiem-ke\/[1-9]\d*$/.test(path);
+  const adminCustomer = /^\/quan-tri\/khach-hang\/[1-9]\d*$/.test(path);
+  const adminEmployee = /^\/quan-tri\/nhan-vien\/[1-9]\d*$/.test(path);
+  const customerProduct = /^\/(san-pham|catalog)\/[1-9]\d*$/.test(path);
+  const editorialPage = /^\/(bo-suu-tap|tap-chi)\/[a-z0-9-]+$/.test(path);
+  if (!TARGETS.has(path) && !ownedOrder && !adminOrder && !adminCatalog && !adminStock && !adminImport && !adminExport && !adminStocktake && !adminCustomer && !adminEmployee && !customerProduct && !editorialPage) {
     return FALLBACK;
   }
-  let decoded = raw;
-  for (let round = 0; round < 3; round++) {
-    let next: string;
-    try {
-      next = decodeURIComponent(decoded);
-    } catch {
-      return FALLBACK;
-    }
-    if (next === decoded) break;
-    decoded = next;
+
+  const url = new URL(raw, "https://fasearch.invalid");
+  if (url.search) {
+    const allowedKeys = RETURN_QUERY_KEYS.get(path);
+    // Keep the raw encoding of the surviving pairs; drop only unknown keys.
+    const kept = allowedKeys
+      ? url.search.slice(1).split("&").filter((pair) => {
+          if (!pair) return false;
+          let key = pair.split("=", 1)[0];
+          try { key = decodeURIComponent(key.replace(/\+/g, " ")); } catch { return false; }
+          return allowedKeys.has(key);
+        })
+      : [];
+    return url.pathname + (kept.length ? `?${kept.join("&")}` : "") + url.hash;
   }
-  // Encoded targets are ambiguous; only the plain exact targets are allowed.
-  const ownedOrder = /^\/don-hang\/[1-9]\d*$/.test(decoded);
-  const adminOrder = /^\/quan-tri\/don-hang\/[1-9]\d*$/.test(decoded);
-  const adminCatalog = /^\/quan-tri\/san-pham\/(new|[1-9]\d*)(\/sua)?$/.test(decoded);
-  const adminStock = /^\/quan-tri\/ton-kho\/[1-9]\d*$/.test(decoded);
-  const adminImport = /^\/quan-tri\/phieu-nhap\/[1-9]\d*$/.test(decoded);
-  const adminExport = /^\/quan-tri\/phieu-xuat\/[1-9]\d*$/.test(decoded);
-  const adminStocktake = /^\/quan-tri\/kiem-ke\/[1-9]\d*$/.test(decoded);
-  const adminCustomer = /^\/quan-tri\/khach-hang\/[1-9]\d*$/.test(decoded);
-  const adminEmployee = /^\/quan-tri\/nhan-vien\/[1-9]\d*$/.test(decoded);
-  const customerProduct = /^\/san-pham\/[1-9]\d*$/.test(decoded);
-  if (decoded !== raw || (!TARGETS.has(decoded) && !ownedOrder && !adminOrder && !adminCatalog && !adminStock && !adminImport && !adminExport && !adminStocktake && !adminCustomer && !adminEmployee && !customerProduct)) return FALLBACK;
-  return decoded;
+  return url.pathname + url.hash;
+}
+
+
+export type CustomerAuthPage = "/dang-nhap" | "/dang-ky";
+
+export function currentCustomerAuthReturn(): string {
+  const { pathname, search, hash } = window.location;
+  return pathname + search + hash;
+}
+
+export function customerAuthHref(returnTo: string, page: CustomerAuthPage = "/dang-nhap"): string {
+  return `${page}?next=${encodeURIComponent(safeCustomerAuthReturn(returnTo))}`;
+}
+
+export function currentCustomerLoginHref(): string {
+  return customerAuthHref(currentCustomerAuthReturn());
 }

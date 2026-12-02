@@ -20,7 +20,7 @@ async function own(request: NextRequest): Promise<{ token: string; customerId: n
 export async function getSelfProfile(request: NextRequest): Promise<Response> {
   const who = await own(request); if ("response" in who) return who.response;
   try { return out(await fetch(`${authBackendUrl()}/api/v1/users/customers/${who.customerId}`, { method: "GET", headers: { accept: "application/json", authorization: `Bearer ${who.token}` }, cache: "no-store", signal: AbortSignal.any([request.signal, AbortSignal.timeout(12000)]) })); }
-  catch { return authError("Không kết nối được máy chủ hồ sơ.", 503, "PROFILE_UNAVAILABLE"); }
+  catch { return authError("Mạng đang chập chờn. Thử lại nhé.", 503, "PROFILE_UNAVAILABLE"); }
 }
 export async function updateSelfProfile(request: NextRequest): Promise<Response> {
   const guard = requireJsonPost(request); if (guard) return guard;
@@ -34,9 +34,14 @@ export async function updateSelfProfile(request: NextRequest): Promise<Response>
   if (dob !== undefined && dob !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(dob)) return authError("Ngày sinh phải có dạng YYYY-MM-DD.", 400, "INVALID_DOB");
   if (address !== undefined && address.length > 255) return authError("Địa chỉ tối đa 255 ký tự.", 400, "INVALID_ADDRESS");
   const lat = b.deliveryLatitude, lng = b.deliveryLongitude;
-  if ((lat !== undefined || lng !== undefined) && (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180)) return authError("Tọa độ chưa hợp lệ.", 400, "INVALID_COORDINATES");
+  if ((lat !== undefined || lng !== undefined) && (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180)) return authError("Vị trí chưa hợp lệ. Hãy chọn lại ghim trên bản đồ.", 400, "INVALID_COORDINATES");
+  const clearDeliveryLocation = b.clearDeliveryLocation;
+  if (clearDeliveryLocation !== undefined && (typeof clearDeliveryLocation !== "boolean" || (clearDeliveryLocation && lat !== undefined))) {
+    return authError("Vị trí chưa hợp lệ. Hãy chọn lại ghim trên bản đồ.", 400, "INVALID_COORDINATES");
+  }
   const body: Record<string, unknown> = lat !== undefined ? { deliveryLatitude: lat, deliveryLongitude: lng } : {};
+  if (clearDeliveryLocation) body.clearDeliveryLocation = true;
   if (firstName !== undefined) body.firstName = firstName; if (lastName !== undefined) body.lastName = lastName; if (phoneNumber !== undefined) body.phoneNumber = phoneNumber; if (gender !== undefined && gender !== "") body.gender = gender; if (dob !== undefined && dob !== "") body.dob = dob; if (address !== undefined) body.address = address;
   try { return out(await fetch(`${authBackendUrl()}/api/v1/users/customers/${who.customerId}`, { method: "PATCH", headers: { accept: "application/json", authorization: `Bearer ${who.token}`, "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: AbortSignal.any([request.signal, AbortSignal.timeout(12000)]) })); }
-  catch { return authError("Không kết nối được máy chủ hồ sơ.", 503, "PROFILE_UNAVAILABLE"); }
+  catch { return authError("Mạng đang chập chờn. Thử lại nhé.", 503, "PROFILE_UNAVAILABLE"); }
 }

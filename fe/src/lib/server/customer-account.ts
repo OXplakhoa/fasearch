@@ -30,7 +30,7 @@ export async function accountUpstream(
       signal: timeoutSignal(request.signal),
     });
   } catch {
-    return Response.json({ success: false, code: 503, message: "Không kết nối được máy chủ tài khoản.", result: null }, { status: 503, headers: { "cache-control": "no-store" } });
+    return Response.json({ success: false, code: 503, message: "Mạng đang chập chờn. Thử lại nhé.", result: null }, { status: 503, headers: { "cache-control": "no-store" } });
   }
   const outHeaders = new Headers({ "cache-control": "no-store" });
   const type = upstream.headers.get("content-type");

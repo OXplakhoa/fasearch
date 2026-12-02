@@ -12,6 +12,8 @@ export type AuthIdentity = {
   emailVerified?: boolean;
   /** Mã quyền nghiệp vụ hiệu lực (chỉ để ẩn/hiện ở khu quản trị). */
   permissions?: string[];
+  /** true nếu là tài khoản demo công khai chỉ xem. */
+  isDemo?: boolean;
 };
 
 export class AuthApiError extends Error {
@@ -64,7 +66,7 @@ async function parse<T>(response: Response): Promise<T> {
   try { payload = (await response.json()) as Envelope<T>; } catch { /* non-json */ }
   if (!response.ok || payload?.success !== true || payload.identity === undefined) {
     throw new AuthApiError(
-      payload?.message || "Không thể xác thực lúc này. Thử lại sau ít phút.",
+      payload?.message || "Chưa thể đăng nhập lúc này. Thử lại sau ít phút nhé.",
       response.status || 502,
       payload?.code || "AUTH_ERROR",
       payload?.errors,
@@ -85,13 +87,13 @@ export async function authLogin(username: string, password: string, signal?: Abo
     body: JSON.stringify({ username, password }),
     signal,
   });
-  const result = parse<AuthIdentity>(response);
-  const { clearFavoriteCache } = await import("./favorites-store");
+  const identity = await parse<AuthIdentity>(response);
+  invalidateAuthMemory();
+  memory = { kind: "authenticated", identity };
+  const { clearFavoriteCache, loadFavorites } = await import("./favorites-store");
   clearFavoriteCache();
-  // prefetch favorite ids for the new session (best-effort)
-  const { loadFavoriteIds } = await import("./favorites-store");
-  void loadFavoriteIds().catch(() => {});
-  return result;
+  void loadFavorites().catch(() => {});
+  return identity;
 }
 
 export async function authRegister(input: {
@@ -163,18 +165,27 @@ export async function authMe(signal?: AbortSignal): Promise<AuthIdentity> {
   // Gộp các consumer đang chờ cùng một lần /me; KHÔNG truyền AbortSignal của một
   // caller vào request dùng chung (huỷ của người này sẽ đầu độc người khác).
   if (!inflightMe) {
-    inflightMe = (async () => {
-      const response = await fetch("/api/customer-auth/me", { cache: "no-store" });
+    const request = (async () => {
+      const response = await fetch("/api/customer-auth/me?soft=1", { cache: "no-store" });
       if (response.status === 401) {
         if (generation === authGeneration) memory = { kind: "guest" };
         throw await parse<AuthIdentity>(response);
+      }
+      if (response.ok) {
+        // Soft guest answer: same outcome as the 401 path, without a red console entry.
+        const body = await response.clone().json().catch(() => null) as { guest?: unknown; code?: unknown; message?: unknown } | null;
+        if (body?.guest === true) {
+          if (generation === authGeneration) memory = { kind: "guest" };
+          throw new AuthApiError(typeof body.message === "string" ? body.message : "Cần đăng nhập.", 401, typeof body.code === "string" ? body.code : "NO_SESSION");
+        }
       }
       const identity = await parse<AuthIdentity>(response);
       if (generation === authGeneration) memory = { kind: "authenticated", identity };
       return identity;
     })().finally(() => {
-      if (inflightMe) inflightMe = null;
+      if (inflightMe === request) inflightMe = null;
     });
+    inflightMe = request;
   }
   const shared = inflightMe;
   if (!signal) return shared;
@@ -191,8 +202,6 @@ export async function authMe(signal?: AbortSignal): Promise<AuthIdentity> {
 
 export async function authLogout(signal?: AbortSignal): Promise<void> {
   ensureAuthAttempt();
-  const { clearFavoriteCache } = await import("./favorites-store");
-  clearFavoriteCache();
   const response = await fetch("/api/customer-auth/logout", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -205,6 +214,10 @@ export async function authLogout(signal?: AbortSignal): Promise<void> {
     try { const payload = (await response.json()) as { message?: string }; if (payload.message) message = payload.message; } catch { /* non-json */ }
     throw new AuthApiError(message, response.status || 502);
   }
+  const { clearFavoriteCache } = await import("./favorites-store");
+  clearFavoriteCache();
+  const { clearBuyNowIntent } = await import("../components/customer-commerce/buy-now");
+  clearBuyNowIntent();
 }
 
 export function formatAuthDate(value: string): string {
@@ -238,9 +251,56 @@ async function authAction(path: string, body: unknown, signal?: AbortSignal): Pr
   return payload.message || "Đã ghi nhận yêu cầu.";
 }
 
-/** Gui lien ket dat lai mat khau (tra loi giong nhau du email co ton tai hay khong). */
-export function requestPasswordReset(email: string, signal?: AbortSignal): Promise<string> {
-  return authAction("/api/customer-auth/password/forgot", { email }, signal);
+/** Gui ma OTP va lien ket dat lai mat khau (tra loi giong nhau du email co ton tai hay khong). */
+export async function requestPasswordReset(email: string, signal?: AbortSignal): Promise<{ message: string; cooldownSeconds: number }> {
+  const response = await fetch("/api/customer-auth/password/forgot", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email }),
+    signal,
+  });
+  let payload: (ActionEnvelope & { cooldownSeconds?: unknown }) | null = null;
+  try { payload = (await response.json()) as ActionEnvelope & { cooldownSeconds?: unknown }; } catch { /* non-json */ }
+  if (!response.ok || payload?.success !== true) {
+    throw new AuthApiError(
+      payload?.message || "Không thể thực hiện lúc này. Thử lại sau ít phút.",
+      response.status || 502,
+      payload?.code || "AUTH_ERROR",
+      payload?.errors,
+    );
+  }
+  const cooldownSeconds = typeof payload.cooldownSeconds === "number" && Number.isFinite(payload.cooldownSeconds)
+    ? Math.max(0, Math.floor(payload.cooldownSeconds))
+    : 60;
+  return { message: payload.message || "Đã ghi nhận yêu cầu.", cooldownSeconds };
+}
+
+/** Xac nhan ma OTP 6 chu so va nhan resetTicket dung mot lan. */
+export async function verifyPasswordResetOtp(
+  email: string,
+  code: string,
+  signal?: AbortSignal,
+): Promise<{ resetTicket: string; expiresInSeconds: number }> {
+  const response = await fetch("/api/customer-auth/password/otp/verify", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, code }),
+    signal,
+  });
+  let payload: (ActionEnvelope & { resetTicket?: unknown; expiresInSeconds?: unknown }) | null = null;
+  try { payload = (await response.json()) as ActionEnvelope & { resetTicket?: unknown; expiresInSeconds?: unknown }; } catch { /* non-json */ }
+  if (!response.ok || payload?.success !== true || typeof payload.resetTicket !== "string" || !payload.resetTicket) {
+    throw new AuthApiError(
+      payload?.message || "Mã xác nhận không đúng hoặc đã hết hạn.",
+      response.status || 502,
+      payload?.code || "PASSWORD_OTP_INVALID",
+      payload?.errors,
+    );
+  }
+  const expiresInSeconds = typeof payload.expiresInSeconds === "number" && Number.isFinite(payload.expiresInSeconds)
+    ? payload.expiresInSeconds
+    : 600;
+  return { resetTicket: payload.resetTicket, expiresInSeconds };
 }
 
 /** Dat mat khau moi bang token tu email. */

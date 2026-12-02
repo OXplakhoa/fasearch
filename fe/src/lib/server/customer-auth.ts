@@ -27,6 +27,8 @@ export type SafeIdentity = {
   emailVerified: boolean;
   /** Mã quyền hiệu lực (ADMIN: mọi mã; Quản lý: mã đang bật; khách hàng: rỗng). */
   permissions: string[];
+  /** true nếu là tài khoản demo công khai chỉ xem. */
+  isDemo: boolean;
 };
 
 type Envelope<T> = { success?: boolean; code?: number; message?: string; result?: T; errors?: Array<{ field?: string; reason?: string }> };
@@ -65,7 +67,7 @@ export function requireJsonPost(request: NextRequest): NextResponse | null {
       return authError("Yêu cầu không hợp lệ. Tải lại trang rồi thử lại.", 403, "BAD_ORIGIN");
     }
   } catch {
-    return authError("Dịch vụ đăng nhập chưa được cấu hình.", 503, "AUTH_CONFIG");
+    return authError("Chưa thể đăng nhập lúc này. Thử lại sau ít phút nhé.", 503, "AUTH_CONFIG");
   }
   const type = request.headers.get("content-type") ?? "";
   if (!isJsonMediaType(type)) {
@@ -81,14 +83,14 @@ export async function readJsonObject(request: NextRequest): Promise<
   try {
     parsed = await request.json();
   } catch {
-    return { ok: false, response: authError("Dữ liệu gửi lên chưa hợp lệ.", 400, "INVALID_REQUEST") };
+    return { ok: false, response: authError("Chưa thực hiện được. Kiểm tra lại thông tin rồi thử lại.", 400, "INVALID_REQUEST") };
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return { ok: false, response: authError("Dữ liệu gửi lên chưa hợp lệ.", 400, "INVALID_REQUEST") };
+    return { ok: false, response: authError("Chưa thực hiện được. Kiểm tra lại thông tin rồi thử lại.", 400, "INVALID_REQUEST") };
   }
   const prototype = Object.getPrototypeOf(parsed);
   if (prototype !== Object.prototype && prototype !== null) {
-    return { ok: false, response: authError("Dữ liệu gửi lên chưa hợp lệ.", 400, "INVALID_REQUEST") };
+    return { ok: false, response: authError("Chưa thực hiện được. Kiểm tra lại thông tin rồi thử lại.", 400, "INVALID_REQUEST") };
   }
   return { ok: true, body: parsed as Record<string, unknown> };
 }
@@ -117,11 +119,19 @@ function requestSignal(signal?: AbortSignal): AbortSignal {
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
-export async function forwardAuth(path: string, body: unknown, signal?: AbortSignal): Promise<{ response: Response; payload: Envelope<{ accessToken?: unknown; tokenType?: unknown; expiresIn?: unknown; username?: unknown; role?: unknown }> | null }> {
+const CLIENT_IP = /^[0-9a-fA-F:.]{2,45}$/;
+
+/** Real client IP set by cloudflared, so the BE login limiter buckets per visitor (BE trusts it from loopback only). */
+export function clientIpHeader(request?: NextRequest): Record<string, string> {
+  const ip = request?.headers.get("cf-connecting-ip")?.trim() ?? "";
+  return CLIENT_IP.test(ip) ? { "cf-connecting-ip": ip } : {};
+}
+
+export async function forwardAuth(path: string, body: unknown, signal?: AbortSignal, request?: NextRequest): Promise<{ response: Response; payload: Envelope<{ accessToken?: unknown; tokenType?: unknown; expiresIn?: unknown; username?: unknown; role?: unknown }> | null }> {
   const response = await fetch(`${authBackendUrl()}${path}`, {
     method: "POST",
     cache: "no-store",
-    headers: { ...upstreamHeaders(), "content-type": "application/json" },
+    headers: { ...upstreamHeaders(), ...clientIpHeader(request), "content-type": "application/json" },
     body: JSON.stringify(body),
     signal: requestSignal(signal),
   });
@@ -170,30 +180,32 @@ export function validateIdentity(payload: Envelope<Record<string, unknown>> | nu
   const permissions = Array.isArray(result.permissions)
     ? (result.permissions as unknown[]).filter((code): code is string => typeof code === "string" && /^[A-Z_]{1,64}$/.test(code))
     : [];
+  const isDemo = result.isDemo === true;
   if (!Number.isInteger(id) || id <= 0 || !username || !email || !role || !status || !createdAt) {
     throw new Error("IDENTITY_INVALID_RESPONSE");
   }
-  return { id, username, email, role, status, createdAt, emailVerified, permissions };
+  return { id, username, email, role, status, createdAt, emailVerified, permissions, isDemo };
 }
 
 export function mapUpstreamError(status: number, payload: Envelope<unknown> | null): { message: string; code: string; errors?: Array<{ field?: string; reason?: string }> } {
   const upstream = payload?.message ?? "";
   if (status === 401) return { message: "Tên đăng nhập hoặc mật khẩu không đúng.", code: "INVALID_CREDENTIALS" };
   if (status === 403) {
-    if (/locked/i.test(upstream)) return { message: "Tài khoản đang bị khóa. Liên hệ hỗ trợ để được giúp.", code: "ACCOUNT_LOCKED" };
-    if (/inactive|not active/i.test(upstream)) return { message: "Tài khoản chưa hoạt động hoặc đã bị vô hiệu hóa.", code: "ACCOUNT_INACTIVE" };
-    if (/xac thuc email|not verified/i.test(upstream)) return { message: "Tài khoản chưa xác thực email. Kiểm tra hộp thư để xác thực rồi đăng nhập lại.", code: "EMAIL_NOT_VERIFIED" };
+    if (/locked|bị khóa/i.test(upstream)) return { message: "Tài khoản đang bị khóa. Liên hệ hỗ trợ để được giúp.", code: "ACCOUNT_LOCKED" };
+    if (/inactive|not active|không hoạt động/i.test(upstream)) return { message: "Tài khoản chưa hoạt động hoặc đã bị vô hiệu hóa.", code: "ACCOUNT_INACTIVE" };
+    if (/xac thuc email|not verified/i.test(upstream)) return { message: "Bạn chưa xác nhận email. Kiểm tra hộp thư rồi đăng nhập lại.", code: "EMAIL_NOT_VERIFIED" };
     return { message: "Tài khoản không thể đăng nhập lúc này.", code: "ACCOUNT_FORBIDDEN" };
   }
   if (status === 400) {
-    if (/username.*exist/i.test(upstream)) return { message: "Tên đăng nhập đã được sử dụng.", code: "USERNAME_TAKEN" };
-    if (/email.*exist/i.test(upstream)) return { message: "Email đã được sử dụng.", code: "EMAIL_TAKEN" };
-    if (/phone.*exist/i.test(upstream)) return { message: "Số điện thoại đã được sử dụng.", code: "PHONE_TAKEN" };
+    if (/username.*exist|tên đăng nhập.*tồn tại/i.test(upstream)) return { message: "Tên đăng nhập đã được sử dụng.", code: "USERNAME_TAKEN" };
+    if (/email.*(exist|tồn tại)/i.test(upstream)) return { message: "Email đã được sử dụng.", code: "EMAIL_TAKEN" };
+    if (/(phone|số điện thoại).*(exist|tồn tại)/i.test(upstream)) return { message: "Số điện thoại đã được sử dụng.", code: "PHONE_TAKEN" };
     return { message: "Thông tin chưa hợp lệ. Kiểm tra lại các trường.", code: "VALIDATION", errors: payload?.errors };
   }
-  if (status === 415) return { message: "Dữ liệu gửi lên không được hỗ trợ.", code: "UNSUPPORTED_MEDIA" };
+  if (status === 429) return { message: "Bạn thao tác quá nhiều lần. Vui lòng thử lại sau", code: "TOO_MANY_REQUESTS" };
+  if (status === 415) return { message: "Chưa thực hiện được. Kiểm tra lại thông tin rồi thử lại.", code: "UNSUPPORTED_MEDIA" };
   if (status === 404) return { message: "Không tìm thấy tài khoản.", code: "ACCOUNT_NOT_FOUND" };
-  return { message: "Không thể xác thực lúc này. Thử lại sau ít phút.", code: "AUTH_UNAVAILABLE" };
+  return { message: "Chưa thể đăng nhập lúc này. Thử lại sau ít phút nhé.", code: "AUTH_UNAVAILABLE" };
 }
 
 function authAttempt(request: NextRequest): string | null {

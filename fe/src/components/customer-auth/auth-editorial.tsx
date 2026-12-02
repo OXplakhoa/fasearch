@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/provider";
 
 import { useState } from "react";
 
@@ -10,26 +11,26 @@ const LOGIN_PHOTO = {
 };
 
 export function AuthEditorial() {
+  const t = useT();
   const [failed, setFailed] = useState(false);
   return (
-    <figure className="auth-editorial" aria-label="Ảnh thời trang minh họa">
+    <figure className="auth-editorial" aria-label={t("Ảnh thời trang minh họa")}>
       <div className="auth-top">
         <p className="auth-eyebrow">FaSearch</p>
-        <p className="auth-statement">Gu riêng.<br />Cách tìm riêng.</p>
+        <p className="auth-statement">{t("Gu riêng.")}<br />{t("Cách tìm riêng.")}</p>
       </div>
       <div className="auth-photo">
         {failed ? (
-          <span className="auth-photo-fail" role="img" aria-label={`Không tải được ảnh: ${LOGIN_PHOTO.alt}`}>
-            Không tải được ảnh minh họa
-          </span>
+          <span className="auth-photo-fail" role="img" aria-label={t("Không tải được ảnh: {0}", [t.text(LOGIN_PHOTO.alt)])}>
+            {t("Không tải được ảnh minh họa")}</span>
         ) : (
           // eslint-disable-next-line @next/next/no-img-element -- ảnh Unsplash minh họa, không qua Image optimizer
-          <img src={LOGIN_PHOTO.src} alt={LOGIN_PHOTO.alt} loading="eager" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+          <img src={LOGIN_PHOTO.src} alt={t.text(LOGIN_PHOTO.alt)} loading="eager" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
         )}
       </div>
       <figcaption>
         <a className="auth-credit" href={LOGIN_PHOTO.page} target="_blank" rel="noopener noreferrer">
-          Ảnh Unsplash · {LOGIN_PHOTO.author}
+          {t("Ảnh Unsplash ·")}{" "}{LOGIN_PHOTO.author}
         </a>
       </figcaption>
     </figure>

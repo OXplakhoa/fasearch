@@ -18,7 +18,7 @@ export type Paged<T> = {
 
 type LoyaltyEnvelope<T> = { success?: boolean; code?: number | string; message?: string; result?: T; errors?: Array<{ reason?: string }> };
 
-async function loyaltyRequest<T>(path: string, method: "GET" | "POST" | "PUT" = "GET", body?: unknown): Promise<T> {
+async function loyaltyRequest<T>(path: string, method: "GET" | "POST" | "PUT" = "GET", body?: unknown, allowEmpty = false): Promise<T> {
   // BE là JWT-only (CSRF tắt): BFF /api/admin/loyalty/* xác thực bằng cookie phiên, không cần mã CSRF.
   const headers: Record<string, string> = method !== "GET" ? { "content-type": "application/json" } : {};
   const response = await fetch(path, {
@@ -28,7 +28,7 @@ async function loyaltyRequest<T>(path: string, method: "GET" | "POST" | "PUT" = 
     cache: "no-store",
   });
   const payload = await response.json().catch(() => null) as LoyaltyEnvelope<T> | null;
-  if (!response.ok || payload?.success !== true || !payload.result) {
+  if (!response.ok || payload?.success !== true || (!payload.result && !(allowEmpty && payload.result === null))) {
     const message = payload?.message || `Yêu cầu thất bại (HTTP ${response.status}).`;
     const reasons = payload?.errors?.map((error) => error.reason).filter((reason): reason is string => Boolean(reason));
     throw Object.assign(new Error(reasons?.length ? `${message}: ${reasons.join("; ")}` : message), {
@@ -40,7 +40,7 @@ async function loyaltyRequest<T>(path: string, method: "GET" | "POST" | "PUT" = 
 }
 
 function balance(value: unknown): LoyaltyBalance {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Phản hồi số dư điểm không hợp lệ.");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Có trục trặc nhỏ. Thử lại sau ít phút nhé.");
   const v = value as Record<string, unknown>;
   const isSafeInt = (value: unknown, min = 0) => typeof value === "number" && Number.isSafeInteger(value) && value >= min;
   const nullableSafeInt = (field: string, min = 0) => v[field] === null || isSafeInt(v[field], min);
@@ -50,17 +50,17 @@ function balance(value: unknown): LoyaltyBalance {
     || !(v.salesTierName === null || typeof v.salesTierName === "string")
     || !["KNOWN", "NO_CONFIGURED_THRESHOLDS", "HISTORY_UNKNOWN"].includes(String(v.salesTierStatus))
     || typeof v.openingRecorded !== "boolean" || !["UNCONFIGURED", "DISABLED", "ENABLED"].includes(String(v.policyStatus))
-    || !nullableSafeInt("currentPolicyId", 1) || !nullableSafeInt("currentPolicyVersion", 1)) throw new Error("Phản hồi số dư điểm không hợp lệ.");
+    || !nullableSafeInt("currentPolicyId", 1) || !nullableSafeInt("currentPolicyVersion", 1)) throw new Error("Có trục trặc nhỏ. Thử lại sau ít phút nhé.");
   return v as unknown as LoyaltyBalance;
 }
 
 function pageResult<T>(value: unknown, map: (item: unknown) => T): Paged<T> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Phản hồi trang không hợp lệ.");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Có trục trặc nhỏ. Thử lại sau ít phút nhé.");
   const v = value as Record<string, unknown>;
   if (!Array.isArray(v.content) || !Number.isSafeInteger(v.pageNumber) || (v.pageNumber as number) < 0
     || !Number.isSafeInteger(v.pageSize) || (v.pageSize as number) < 1 || (v.pageSize as number) > 100
     || !Number.isSafeInteger(v.totalElements) || (v.totalElements as number) < 0
-    || !Number.isSafeInteger(v.totalPages) || (v.totalPages as number) < 0 || typeof v.last !== "boolean") throw new Error("Phản hồi trang không hợp lệ.");
+    || !Number.isSafeInteger(v.totalPages) || (v.totalPages as number) < 0 || typeof v.last !== "boolean") throw new Error("Có trục trặc nhỏ. Thử lại sau ít phút nhé.");
   return { data: v.content.map(map), page: v.pageNumber as number, size: v.pageSize as number, totalElements: v.totalElements as number, totalPages: v.totalPages as number };
 }
 
@@ -81,7 +81,7 @@ export type OwnPolicy = {
 
 export async function fetchOwnLoyaltyPolicy(): Promise<OwnPolicy> {
   const raw = await loyaltyRequest<unknown>("/api/customer-commerce/loyalty/policy");
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Phản hồi chính sách không hợp lệ.");
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Có trục trặc nhỏ. Thử lại sau ít phút nhé.");
   const v = raw as Record<string, unknown>;
   const policy = v.policy as Record<string, unknown> | undefined;
   if (!policy || !Number.isSafeInteger(policy.policyId) || !Number.isFinite(policy.earnCurrencyPerPoint) || !Number.isFinite(policy.redeemCurrencyPerPoint)) {
@@ -161,21 +161,35 @@ export async function fetchCampaign(id: number | string): Promise<Campaign> {
 export type LoyaltyPolicyAdmin = LoyaltyPolicy;
 
 export function policyId(policy: LoyaltyPolicyAdmin): string {
-  if (!Number.isSafeInteger(policy.policyId) || policy.policyId < 1) throw new Error("Phản hồi chính sách thiếu mã hợp lệ.");
+  if (!Number.isSafeInteger(policy.policyId) || policy.policyId < 1) throw new Error("Có trục trặc nhỏ. Thử lại sau ít phút nhé.");
   return String(policy.policyId);
 }
 
+function readPolicy(raw: unknown): LoyaltyPolicyAdmin {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Dòng chính sách không hợp lệ.");
+  const p = raw as Record<string, unknown>;
+  if (!Number.isSafeInteger(p.policyId) || (p.policyId as number) < 1 || !Number.isSafeInteger(p.version) || (p.version as number) < 1
+    || typeof p.earnCurrencyPerPoint !== "number" || !Number.isFinite(p.earnCurrencyPerPoint)
+    || typeof p.redeemCurrencyPerPoint !== "number" || !Number.isFinite(p.redeemCurrencyPerPoint)
+    || !["ENABLED", "DISABLED"].includes(String(p.status)) || typeof p.createdAt !== "string") throw new Error("Dòng chính sách không hợp lệ.");
+  return p as unknown as LoyaltyPolicyAdmin;
+}
+
+/** The policy checkout uses now, read from the backend instead of searching a page of versions. */
+export async function fetchCurrentLoyaltyPolicy(): Promise<LoyaltyPolicyAdmin | null> {
+  const result = await loyaltyRequest<unknown>("/api/admin/loyalty/policies/current", "GET", undefined, true);
+  return result === null || result === undefined ? null : readPolicy(result);
+}
+
 export async function fetchLoyaltyPolicy(): Promise<LoyaltyPolicyAdmin[]> {
-  const result = await loyaltyRequest<unknown>("/api/admin/loyalty/policies?page=0&size=20");
-  return pageResult(result, (raw) => {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Dòng chính sách không hợp lệ.");
-    const p = raw as Record<string, unknown>;
-    if (!Number.isSafeInteger(p.policyId) || (p.policyId as number) < 1 || !Number.isSafeInteger(p.version) || (p.version as number) < 1
-      || typeof p.earnCurrencyPerPoint !== "number" || !Number.isFinite(p.earnCurrencyPerPoint)
-      || typeof p.redeemCurrencyPerPoint !== "number" || !Number.isFinite(p.redeemCurrencyPerPoint)
-      || !["ENABLED", "DISABLED"].includes(String(p.status)) || typeof p.createdAt !== "string") throw new Error("Dòng chính sách không hợp lệ.");
-    return p as unknown as LoyaltyPolicyAdmin;
-  }).data;
+  return (await fetchLoyaltyPolicyHistory(0, 20)).rows;
+}
+
+/** Version history, newest first, one server page at a time. */
+export async function fetchLoyaltyPolicyHistory(page: number, size = 10): Promise<{ rows: LoyaltyPolicyAdmin[]; totalPages: number; totalElements: number }> {
+  const result = await loyaltyRequest<unknown>(`/api/admin/loyalty/policies?page=${page}&size=${size}`);
+  const paged = pageResult(result, readPolicy);
+  return { rows: paged.data, totalPages: paged.totalPages, totalElements: paged.totalElements };
 }
 
 export async function createLoyaltyPolicy(body: {
@@ -190,10 +204,24 @@ export async function updateLoyaltyPolicy(policyId: number | string, body: {
   return loyaltyRequest<LoyaltyPolicyAdmin>(`/api/admin/loyalty/policies/${encodeURIComponent(String(policyId))}`, "PUT", body);
 }
 
-export type TierInfo = { tierId: number; name: string; minimumCumulativePaidSales: number | null; version: number };
+export type TierInfo = {
+  tierId: number;
+  name: string;
+  minimumCumulativePaidSales: number | null;
+  discountPercent?: number;
+  freeShippingThreshold?: number | null;
+  version: number;
+};
 
-export async function updateTierThreshold(tierId: number | string, version: number, minimumCumulativePaidSales: number): Promise<TierInfo> {
-  return loyaltyRequest<TierInfo>(`/api/admin/loyalty/tiers/${encodeURIComponent(String(tierId))}`, "PUT", { version, minimumCumulativePaidSales });
+export async function updateTierThreshold(
+  tierId: number | string,
+  version: number,
+  minimumCumulativePaidSales: number,
+  benefits?: Pick<TierInfo, "discountPercent" | "freeShippingThreshold">,
+): Promise<TierInfo> {
+  return loyaltyRequest<TierInfo>(`/api/admin/loyalty/tiers/${encodeURIComponent(String(tierId))}`, "PUT", {
+    version, minimumCumulativePaidSales, ...benefits,
+  });
 }
 
 export async function fetchTierList(): Promise<TierInfo[]> {
@@ -204,6 +232,8 @@ export async function fetchTierList(): Promise<TierInfo[]> {
     const t = raw as Record<string, unknown>;
     if (!Number.isSafeInteger(t.tierId) || (t.tierId as number) < 1 || typeof t.name !== "string"
       || !(t.minimumCumulativePaidSales === null || (typeof t.minimumCumulativePaidSales === "number" && Number.isFinite(t.minimumCumulativePaidSales)))
+      || (t.discountPercent !== undefined && (typeof t.discountPercent !== "number" || !Number.isFinite(t.discountPercent) || t.discountPercent < 0 || t.discountPercent > 100))
+      || (t.freeShippingThreshold != null && (typeof t.freeShippingThreshold !== "number" || !Number.isFinite(t.freeShippingThreshold) || t.freeShippingThreshold < 0))
       || !Number.isSafeInteger(t.version) || (t.version as number) < 0) throw new Error("Dòng hạng không hợp lệ.");
     return t as unknown as TierInfo;
   });

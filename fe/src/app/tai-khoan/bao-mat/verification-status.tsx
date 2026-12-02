@@ -1,4 +1,6 @@
 "use client";
+import { currentCustomerLoginHref } from "@/lib/customer-auth-return";
+import { useT } from "@/i18n/provider";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -9,6 +11,7 @@ import s from "./security.module.css";
 
 /** Trang thai xac thuc email tren trang Bao mat (rieng, khong doi PasswordForm). */
 export function SecurityEmailStatus() {
+  const t = useT();
   const router = useRouter();
   const [identity, setIdentity] = useState<AuthIdentity | null>(null);
 
@@ -19,7 +22,7 @@ export function SecurityEmailStatus() {
       .then((result) => { if (active) setIdentity(result); })
       .catch((failure) => {
         if (controller.signal.aborted || isAuthAbort(failure)) return;
-        if (active) router.replace("/dang-nhap?next=/tai-khoan/bao-mat");
+        if (active) router.replace(currentCustomerLoginHref());
       });
     return () => {
       active = false;
@@ -31,7 +34,7 @@ export function SecurityEmailStatus() {
   if (identity.emailVerified !== false) {
     return (
       <p className={s.verified} role="status">
-        <span className={s.badge}><span aria-hidden="true">✓</span> Đã xác thực</span>
+        <span className={s.badge}><span aria-hidden="true">✓</span> {" "}{t("Đã xác nhận")}</span>
         <span className={s.email}>{identity.email}</span>
       </p>
     );

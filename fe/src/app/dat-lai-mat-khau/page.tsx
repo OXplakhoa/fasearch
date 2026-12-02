@@ -1,10 +1,14 @@
+import { getT } from "@/i18n/server";
 import { StorefrontShell } from "@/components/storefront/storefront-shell";
 import { ResetPasswordPanel } from "@/components/customer-auth/reset-password-panel";
 
-export const metadata = {
-  title: "Đặt lại mật khẩu | FaSearch",
-  description: "Tạo mật khẩu mới cho tài khoản FaSearch.",
+export async function generateMetadata() {
+  const t = await getT();
+ return {
+  title: t("Đặt lại mật khẩu | FaSearch"),
+  description: t("Tạo mật khẩu mới cho tài khoản FaSearch."),
 };
+}
 
 export default async function ResetPasswordPage({
   searchParams,

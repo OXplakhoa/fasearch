@@ -1,13 +1,18 @@
+import { getT } from "@/i18n/server";
 import { ProfileEditor } from "@/components/customer-auth/profile-editor";
 
-export const metadata = {
-  title: "Thông tin tài khoản cá nhân | FaSearch",
-  description: "Xem và sửa thông tin cá nhân FaSearch.",
+export async function generateMetadata() {
+  const t = await getT();
+ return {
+  title: t("Thông tin tài khoản cá nhân | FaSearch"),
+  description: t("Xem và sửa thông tin cá nhân FaSearch."),
 };
+}
 
-export default function ProfilePage() {
+export default async function ProfilePage() {
+  const t = await getT();
   return (
-    <section aria-label="Thông tin cá nhân">
+    <section aria-label={t("Thông tin cá nhân")}>
       <ProfileEditor />
     </section>
   );

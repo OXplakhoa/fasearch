@@ -66,7 +66,7 @@
 .title { margin: 0; color: var(--ac-ink); font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
 .lead { margin: 0; color: var(--ac-soft); font-size: 14px; line-height: 1.55; }
 
-.field { display: grid; gap: 8px; }
+.field { display: grid; gap: 8px; align-content: start; }
 .label { color: var(--ac-ink); font-size: 14px; font-weight: 600; }
 .inputWrap { position: relative; }
 .input {
@@ -266,7 +266,7 @@ select.input { appearance: auto; }
 
 .media { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 14px; align-items: start; }
 .mediaImg { width: 64px; height: 80px; object-fit: cover; border-radius: 4px; background: var(--ac-line); }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
 .productGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
 
 .link { color: var(--ac-c); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
@@ -297,3 +297,13 @@ select.input { appearance: auto; }
 @media (prefers-reduced-motion: reduce) {
   .input, .primary, .secondary { transition: none; }
 }
+
+/* English order statuses need room beside the order number on small screens. */
+.page, .pageWide, .card { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 600px) {
+  .recentOrder { flex-wrap: wrap; align-items: flex-start; }
+  .recentOrder > :first-child { flex: 1 1 100%; }
+  .recentOrder > :last-child { flex-wrap: wrap; max-width: 100%; }
+}
+
+.list > li.vatRow { color: var(--ac-soft); font-size: 12.5px; padding-top: 6px; border-top: 0; }

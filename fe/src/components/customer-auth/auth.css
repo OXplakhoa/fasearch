@@ -91,7 +91,9 @@
 .authPage .auth-access svg { display: block; width: 18px; height: 18px; opacity: 0.7; }
 .authPage .auth-form h1 { margin: 0 0 12px; font-size: 42px; font-weight: 500; letter-spacing: -0.05em; line-height: 1.08; }
 .authPage .auth-welcome { margin: 0 0 24px; color: var(--st-ink-soft); font-size: 14px; }
-.authPage .auth-field { display: grid; gap: 9px; margin: 0 0 18px; min-width: 0; }
+.authPage .auth-field { display: grid; align-content: start; gap: 9px; margin: 0 0 18px; min-width: 0; }
+/* Gợi ý/lỗi nằm ngay dưới ô (gap 9px), cùng vị trí để đổi qua lại không nhảy. */
+.authPage .auth-field > .auth-note { margin: 0; }
 .authPage .auth-field label { font-size: 13px; font-weight: 400; }
 .authPage .auth-control {
   min-width: 0;
@@ -151,11 +153,24 @@
 .authPage .auth-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-top: 20px; }
 .authPage .auth-link { color: var(--st-brand-text); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 .authPage .auth-secondary { color: var(--st-ink-soft); font-size: 13px; }
-.authPage .auth-name-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.authPage .auth-name-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 12px; margin-bottom: 18px; }
 .authPage .auth-name-grid .auth-field { margin-bottom: 0; }
 @media (max-width: 1100px) {
   .authPage .auth-layout { gap: 26px; }
   .authPage .auth-editorial { height: 570px; }
+}
+/* Hai cột (>1080px): thẻ ảnh cao bằng cột form (đăng ký dài hơn đăng nhập,
+   form còn cao thêm khi hiện lỗi). Chiều cao cũ thành mức tối thiểu; hàng ảnh
+   (1fr) giãn ra, tiêu đề ở trên và credit ở dưới giữ nguyên. Mobile không đổi. */
+@media (min-width: 1081px) {
+  .authPage .auth-layout { align-items: stretch; }
+  .authPage .auth-editorial { height: auto; min-height: clamp(480px, 62vh, 560px); }
+  /* Ảnh không góp chiều cao nội tại (nếu không thẻ sẽ cao theo ảnh gốc). */
+  .authPage .auth-photo { position: relative; }
+  .authPage .auth-photo img { position: absolute; inset: 0; }
+}
+@media (min-width: 1081px) and (max-width: 1100px) {
+  .authPage .auth-editorial { min-height: 570px; }
 }
 @media (max-width: 900px) {
   .authPage .auth-layout { grid-template-columns: minmax(0, 1fr) minmax(300px, 1fr); gap: 22px; }
@@ -172,8 +187,8 @@
 }
 @media (max-width: 480px) {
   .authPage .auth-content { padding-inline: 16px; }
-  .authPage .auth-name-grid { grid-template-columns: 1fr; gap: 0; }
-  .authPage .auth-name-grid .auth-field { margin-bottom: 22px; }
+  .authPage .auth-name-grid { grid-template-columns: 1fr; gap: 0; margin-bottom: 0; }
+  .authPage .auth-name-grid .auth-field { margin-bottom: 18px; }
 }
 
 /* Account */
@@ -223,11 +238,13 @@
 .acctPage .acct-nav a:hover { color: var(--st-ink); }
 .acctPage .acct-nav a:focus-visible,
 .acctPage .acct-nav button:focus-visible { outline: 2px solid var(--st-focus, var(--st-brand)); outline-offset: -2px; }
-.acctPage .auth-button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 40px; padding: 8px 16px; border: 1px solid var(--st-control-border); border-radius: 7px; color: var(--st-ink); background: var(--st-surface); font: inherit; font-size: 14px; font-weight: 500; text-decoration: none; cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease; }
+.acctPage .auth-button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 40px; padding: 8px 16px; border: 1px solid var(--st-control-border); border-radius: 7px; color: var(--st-ink); background: var(--st-surface); font: inherit; font-size: 14px; font-weight: 500; text-decoration: none; cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease, border-color 150ms ease; }
 .acctPage .auth-button:focus-visible { outline: 2px solid var(--st-focus, var(--st-brand)); outline-offset: 2px; }
 .acctPage .auth-button.is-primary { color: #fff; border-color: var(--st-brand); background: var(--st-brand); }
-.acctPage .auth-button:hover { border-color: var(--st-line-strong, var(--st-control-border)); }
-.acctPage .auth-button.is-primary:hover { background: var(--st-brand-text); }
+@media (hover: hover) and (pointer: fine) {
+  .acctPage .auth-button:not(:disabled):hover { border-color: var(--st-line-strong, var(--st-control-border)); }
+  .acctPage .auth-button.is-primary:not(:disabled):hover { background: var(--st-brand-hover, var(--st-brand)); }
+}
 .acctPage .auth-button:disabled { cursor: not-allowed; opacity: 0.6; }
 .acctPage .auth-status { margin: 16px 0 0; padding: 12px 14px; border-radius: 7px; font-size: 14px; }
 .acctPage .auth-status.is-error { color: var(--st-err-text); background: var(--st-err-bg); }
@@ -270,3 +287,186 @@
 @media (max-width:600px){.acct-form-grid{grid-template-columns:1fr;gap:12px;}}
 .acct-loading-wrap{padding:24px 0;}
 .acct-profile-view{max-width:640px;}
+
+/* Forgot-password 3-step OTP flow (scoped to .authPage, Customer tokens only) */
+.authPage .otp-step-panel {
+  animation: otp-step-in 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both;
+}
+@keyframes otp-step-in {
+  from { opacity: 0; transform: translateY(8px); }
+}
+
+.authPage .otp-recipient-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 0 0 22px;
+}
+.authPage .otp-recipient-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.authPage .otp-text-btn {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--st-brand-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.authPage .otp-text-btn:hover:not(:disabled) {
+  opacity: 0.82;
+}
+.authPage .otp-text-btn:disabled {
+  color: var(--st-ink-soft);
+  text-decoration: none;
+  cursor: default;
+}
+.authPage .otp-text-btn:focus-visible {
+  outline: 2px solid var(--st-focus, var(--st-brand));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.authPage .otp-group {
+  position: relative;
+  width: 100%;
+  cursor: text;
+}
+.authPage .otp-real-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 16px;
+  caret-color: transparent;
+  z-index: 2;
+  cursor: text;
+}
+.authPage .otp-real-input:disabled {
+  cursor: not-allowed;
+}
+
+.authPage .otp-cells {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+.authPage .otp-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 52px;
+  border: 1px solid var(--st-control-border);
+  border-radius: 8px;
+  background: var(--st-surface);
+  color: var(--st-ink);
+  font-variant-numeric: tabular-nums;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1;
+  transition: border-color 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+    box-shadow 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+    background-color 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  user-select: none;
+}
+.authPage .otp-cell.is-active {
+  border-color: var(--st-brand-text, var(--st-brand));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-brand-text, var(--st-brand)) 20%, transparent);
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .authPage .otp-cell.is-active {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+.authPage .otp-cell.is-error {
+  border-color: var(--st-err-text, #a6293a);
+  background: color-mix(in srgb, var(--st-err-bg, #f9eaec) 65%, var(--st-surface, #fff));
+}
+.authPage .otp-cell.is-error.is-active {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-err-text, #a6293a) 18%, transparent);
+}
+.authPage .otp-digit {
+  display: block;
+  animation: otp-digit-in 150ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both;
+}
+/* Chữ số vừa nhập "rơi" nhẹ vào ô; ô đã điền đậm viền để thấy tiến độ. */
+@keyframes otp-digit-in {
+  from { opacity: 0; transform: translateY(5px) scale(0.92); }
+}
+.authPage .otp-cell.is-filled:not(.is-error):not(.is-active) {
+  border-color: color-mix(in srgb, var(--st-ink) 45%, var(--st-control-border));
+}
+.authPage .otp-caret {
+  width: 2px;
+  height: 24px;
+  border-radius: 1px;
+  background: var(--st-brand-text, var(--st-brand));
+  animation: otp-caret 1s steps(1, end) infinite;
+}
+.authPage .otp-cell.is-error .otp-caret {
+  background: var(--st-err-text, #a6293a);
+}
+@keyframes otp-caret {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.authPage .otp-cells.is-shaking {
+  animation: otp-shake 340ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 1;
+}
+/* Lắc tắt dần (5 → 4 → 2px) như một cái lắc đầu, không phải rung đều. */
+@keyframes otp-shake {
+  0%, 100% { transform: translateX(0); }
+  15% { transform: translateX(-5px); }
+  35% { transform: translateX(4px); }
+  55% { transform: translateX(-2px); }
+  75% { transform: translateX(1px); }
+}
+
+.authPage .otp-footer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 20px;
+}
+.authPage .otp-resend {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 480px) {
+  .authPage .otp-cell {
+    height: 50px;
+    font-size: 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .authPage .otp-step-panel,
+  .authPage .otp-cells.is-shaking,
+  .authPage .otp-caret,
+  .authPage .otp-digit {
+    animation: none !important;
+  }
+}
+html[data-motion="off"] .authPage .otp-step-panel,
+html[data-motion="off"] .authPage .otp-cells.is-shaking,
+html[data-motion="off"] .authPage .otp-caret,
+html[data-motion="off"] .authPage .otp-digit {
+  animation: none !important;
+}

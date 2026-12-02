@@ -1,0 +1,8 @@
+.appearanceSettings { margin-top: 20px; }
+.appearanceRow { display: flex; justify-content: space-between; align-items: center; gap: 20px; min-height: 52px; border-top: 1px solid var(--st-line, #ddd); font-size: 14px; }
+.appearanceRow button { width: 44px; height: 26px; padding: 3px; flex: none; border: 0; border-radius: 20px; background: #858594; cursor: pointer; }
+.appearanceRow button[aria-checked="true"] { background: #3730d8; }
+.appearanceRow button span { display: block; width: 20px; height: 20px; border-radius: 50%; background: white; transition: transform 160ms ease; }
+.appearanceRow button[aria-checked="true"] span { transform: translateX(18px); }
+@media (prefers-reduced-motion: reduce) { .appearanceRow button span { transition: none; } }
+html[data-motion="off"] .appearanceRow button span { transition: none; }
