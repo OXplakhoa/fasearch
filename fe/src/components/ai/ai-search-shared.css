@@ -1,0 +1,536 @@
+/* Shared AI search primitives used by both `/tim-kiem-ai` (`.aiPage`)
+ * and the homepage AI search module (`.hmAi`).
+ * Tokens adapt automatically to light/dark themes via `[data-theme]`. */
+
+.aiPage,
+.hmAi {
+  --ai-skel-base: #edece5;
+  --ai-skel-media: #f2f1eb;
+  --ai-skel-price: color-mix(in srgb, var(--st-brand, #3730d8) 14%, #edece5);
+  --ai-skel-sheen: rgba(255, 255, 255, 0.72);
+}
+
+html[data-theme="dark"] .aiPage,
+html[data-theme="dark"] .hmAi {
+  --ai-skel-base: #1f2127;
+  --ai-skel-media: #181a1f;
+  --ai-skel-price: color-mix(in srgb, var(--st-brand-text, #b4b0ff) 20%, #1f2127);
+  --ai-skel-sheen: rgba(255, 255, 255, 0.11);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .aiPage,
+  html:not([data-theme="light"]) .hmAi {
+    --ai-skel-base: #1f2127;
+    --ai-skel-media: #181a1f;
+    --ai-skel-price: color-mix(in srgb, var(--st-brand-text, #b4b0ff) 20%, #1f2127);
+    --ai-skel-sheen: rgba(255, 255, 255, 0.11);
+  }
+}
+
+/* ---------- Running squiggle wave inside submit CTA ---------- */
+
+.ai-squiggle-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 22px;
+  height: 20px;
+  flex: 0 0 22px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+}
+
+.ai-squiggle-track {
+  display: block;
+  width: 36px;
+  height: 20px;
+  flex: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .ai-squiggle-track {
+    will-change: transform;
+    animation: ai-squiggle-flow 680ms linear infinite;
+  }
+}
+
+@keyframes ai-squiggle-flow {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-12px, 0, 0); }
+}
+
+/* ---------- Reference thumbnail + citron scan line ---------- */
+
+.reference-thumb-wrap {
+  grid-area: thumb;
+  position: relative;
+  width: 52px;
+  height: 66px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--panel-field-bg, rgba(255, 255, 255, 0.1));
+  transition: box-shadow 180ms ease;
+}
+
+.reference-thumb-wrap .reference-thumb {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 0;
+  object-fit: contain;
+  background: transparent;
+}
+
+.reference-thumb-wrap.is-scanning {
+  box-shadow: 0 0 0 1.5px rgb(214 239 114 / 0.84);
+}
+
+.reference-scan {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.reference-scan::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 22px;
+  background: linear-gradient(
+    180deg,
+    rgb(214 239 114 / 0) 0%,
+    rgb(214 239 114 / 0.28) 38%,
+    #d6ef72 48%,
+    #d6ef72 52%,
+    rgb(214 239 114 / 0.28) 62%,
+    rgb(214 239 114 / 0) 100%
+  );
+  transform: translate3d(0, -11px, 0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .reference-scan::before {
+    will-change: transform;
+    animation: ai-thumb-scan 1.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite alternate;
+  }
+}
+
+@keyframes ai-thumb-scan {
+  0% { transform: translate3d(0, -11px, 0); }
+  100% { transform: translate3d(0, 55px, 0); }
+}
+
+.reference-thumb {
+  grid-area: thumb;
+  width: 52px;
+  height: 66px;
+  border-radius: 4px;
+  object-fit: contain;
+  background: var(--panel-field-bg, rgba(255, 255, 255, 0.1));
+}
+
+.reference-thumb-fail {
+  display: grid;
+  place-items: center;
+  color: var(--panel-muted, #cbc9f6);
+  font-size: 9px;
+  text-align: center;
+}
+
+/* ---------- ProductCard-mirrored skeleton grid ---------- */
+
+.ai-results-grid {
+  min-width: 0;
+}
+
+.ai-results-grid > * {
+  min-width: 0;
+}
+
+.ai-skel-card {
+  position: relative;
+  border: 1px solid var(--line-soft, var(--st-line-soft, #dedfd7));
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface, var(--st-surface, #ffffff));
+  display: flex;
+  flex-direction: column;
+}
+
+.ai-skel-media {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  flex: none;
+  overflow: hidden;
+  background: var(--ai-skel-media);
+}
+
+.ai-skel-body {
+  padding: 12px 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.ai-skel-bone {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: var(--ai-skel-base);
+  border-radius: 4px;
+}
+
+.ai-skel-brand {
+  height: 11px;
+  margin: 1px 0;
+  width: 38%;
+  border-radius: 999px;
+}
+
+.ai-skel-title {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-height: 39px;
+  padding-top: 2px;
+}
+
+.ai-skel-name-1 {
+  height: 13px;
+  width: 92%;
+}
+
+.ai-skel-name-2 {
+  height: 13px;
+  width: 64%;
+}
+
+.ai-skel-card:nth-child(4n + 2) .ai-skel-brand { width: 32%; }
+.ai-skel-card:nth-child(4n + 2) .ai-skel-name-2 { width: 72%; }
+.ai-skel-card:nth-child(4n + 3) .ai-skel-brand { width: 44%; }
+.ai-skel-card:nth-child(4n + 3) .ai-skel-name-2 { width: 56%; }
+.ai-skel-card:nth-child(4n + 4) .ai-skel-brand { width: 35%; }
+.ai-skel-card:nth-child(4n + 4) .ai-skel-name-2 { width: 68%; }
+
+.ai-skel-price {
+  margin-top: 6px;
+  height: 16px;
+  width: 44%;
+  border-radius: 5px;
+  background: var(--ai-skel-price);
+}
+
+.ai-skel-media::after,
+.ai-skel-bone::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 22%, var(--ai-skel-sheen) 50%, transparent 78%);
+  transform: translate3d(-100%, 0, 0);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .ai-skel-media::after,
+  html:not([data-motion="off"]) .ai-skel-bone::after {
+    will-change: transform;
+    animation: ai-skel-sweep 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    animation-delay: calc(var(--skel-i, 0) * 85ms);
+  }
+}
+
+@keyframes ai-skel-sweep {
+  0% { transform: translate3d(-100%, 0, 0); }
+  100% { transform: translate3d(100%, 0, 0); }
+}
+
+@media (max-width: 1024px) {
+  .ai-skel-card:nth-child(n + 7) { display: none; }
+}
+
+@media (max-width: 640px) {
+  .ai-skel-card:nth-child(n + 5) { display: none; }
+}
+
+/* ---------- 4s cold-start notice + staggered result reveal ---------- */
+
+.ai-wait-note {
+  min-height: 24px;
+  margin-top: 18px;
+}
+
+.ai-wait-text {
+  margin: 0;
+  color: var(--st-ink-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .ai-wait-text {
+    animation: ai-fade-up 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) backwards;
+  }
+  /* Kết quả hiện sau skeleton: thẻ đầu (lead) đi trước, khoảng cách giữa các
+     thẻ ngắn dần (40→10ms) để đọc như một làn sóng, từ thẻ 9 trở đi về cùng
+     lúc. Tổng ≈ 400ms, chỉ opacity/transform, không chặn thao tác. */
+  html:not([data-motion="off"]) .ai-results-grid > .pCard {
+    animation: ai-result-in 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) backwards;
+  }
+  html:not([data-motion="off"]) .ai-results-grid > .pCard:nth-child(2) { animation-delay: 40ms; }
+  html:not([data-motion="off"]) .ai-results-grid > .pCard:nth-child(3) { animation-delay: 75ms; }
+  html:not([data-motion="off"]) .ai-results-grid > .pCard:nth-child(4) { animation-delay: 105ms; }
+  html:not([data-motion="off"]) .ai-results-grid > .pCard:nth-child(5) { animation-delay: 130ms; }
+  html:not([data-motion="off"]) .ai-results-grid > .pCard:nth-child(6) { animation-delay: 150ms; }
+  html:not([data-motion="off"]) .ai-results-grid > .pCard:nth-child(7) { animation-delay: 165ms; }
+  html:not([data-motion="off"]) .ai-results-grid > .pCard:nth-child(8) { animation-delay: 175ms; }
+  html:not([data-motion="off"]) .ai-results-grid > .pCard:nth-child(n + 9) { animation-delay: 180ms; }
+  /* Đang tìm lại: lưới cũ mờ đi (trạng thái), không di chuyển. */
+  html:not([data-motion="off"]) .ai-results-grid {
+    transition: opacity 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  }
+}
+
+.ai-results-grid[aria-busy="true"] {
+  opacity: 0.55;
+}
+
+/* ---------- Signature (animperf): viewfinder scan → ranked lock ----------
+ * Lead: vùng kết quả được "ngắm" — 4 góc khóa vào (420ms --ease-drawer), một vạch
+ * quét chạy dọc (1.5s alternate, chỉ khi đang tìm, unmount khi xong).
+ * Kết quả về: thẻ hạng 1 đáp trước (420ms), góc ngắm thu từ khung lớn về đúng
+ * thẻ đó rồi mờ đi; các thẻ còn lại theo sau như một làn sóng (gap 45→8ms).
+ * Chỉ transform/opacity; nghỉ ở trạng thái hiển thị (fill backwards). */
+.ai-scan-stage {
+  position: relative;
+  --ai-vf: var(--st-brand, #3730d8);
+  --ai-vf-glow: rgb(55 48 216 / 0.16);
+}
+html[data-theme="dark"] .ai-scan-stage {
+  --ai-vf: #d6ef72;
+  --ai-vf-glow: rgb(214 239 114 / 0.16);
+}
+.ai-scan-overlay {
+  position: absolute;
+  inset: -8px;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+.ai-scan-frame,
+.ai-rank-lock {
+  --vf-l: 22px;
+  --vf-t: 2px;
+  background:
+    linear-gradient(var(--ai-vf), var(--ai-vf)) left top / var(--vf-l) var(--vf-t) no-repeat,
+    linear-gradient(var(--ai-vf), var(--ai-vf)) left top / var(--vf-t) var(--vf-l) no-repeat,
+    linear-gradient(var(--ai-vf), var(--ai-vf)) right top / var(--vf-l) var(--vf-t) no-repeat,
+    linear-gradient(var(--ai-vf), var(--ai-vf)) right top / var(--vf-t) var(--vf-l) no-repeat,
+    linear-gradient(var(--ai-vf), var(--ai-vf)) left bottom / var(--vf-l) var(--vf-t) no-repeat,
+    linear-gradient(var(--ai-vf), var(--ai-vf)) left bottom / var(--vf-t) var(--vf-l) no-repeat,
+    linear-gradient(var(--ai-vf), var(--ai-vf)) right bottom / var(--vf-l) var(--vf-t) no-repeat,
+    linear-gradient(var(--ai-vf), var(--ai-vf)) right bottom / var(--vf-t) var(--vf-l) no-repeat;
+}
+.ai-scan-frame {
+  position: absolute;
+  inset: 0;
+}
+.ai-scan-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 100%;
+  background: linear-gradient(180deg,
+    transparent 0,
+    transparent calc(100% - 64px),
+    var(--ai-vf-glow) calc(100% - 6px),
+    var(--ai-vf) calc(100% - 2px),
+    transparent 100%);
+  transform: translate3d(0, -100%, 0);
+  opacity: 0;
+}
+.ai-ranked {
+  position: relative;
+}
+.ai-rank-lock {
+  position: absolute;
+  /* abspos grid item: explicit end lines, otherwise "auto" = container edge */
+  grid-area: 1 / 1 / 2 / 2;
+  inset: -7px;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  --vf-l: 26px;
+  --ai-vf: var(--st-brand, #3730d8);
+}
+html[data-theme="dark"] .ai-rank-lock { --ai-vf: #d6ef72; }
+.ai-ranked[aria-busy="true"] > .ai-rank-lock { visibility: hidden; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .ai-scan-frame {
+    animation: ai-vf-lock 420ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)) backwards;
+  }
+  html:not([data-motion="off"]) .ai-scan-line {
+    animation: ai-scan-sweep 1500ms var(--ease-in-out, cubic-bezier(0.77, 0, 0.175, 1)) 180ms infinite alternate;
+  }
+  html:not([data-motion="off"]) .ai-ranked > .pCard {
+    animation: ai-result-in 300ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) backwards;
+  }
+  html:not([data-motion="off"]) .ai-ranked > .pCard:nth-child(1) {
+    animation: ai-rank-lead 420ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)) backwards;
+  }
+  html:not([data-motion="off"]) .ai-ranked > .pCard:nth-child(2) { animation-delay: 120ms; }
+  html:not([data-motion="off"]) .ai-ranked > .pCard:nth-child(3) { animation-delay: 165ms; }
+  html:not([data-motion="off"]) .ai-ranked > .pCard:nth-child(4) { animation-delay: 200ms; }
+  html:not([data-motion="off"]) .ai-ranked > .pCard:nth-child(5) { animation-delay: 228ms; }
+  html:not([data-motion="off"]) .ai-ranked > .pCard:nth-child(6) { animation-delay: 250ms; }
+  html:not([data-motion="off"]) .ai-ranked > .pCard:nth-child(7) { animation-delay: 266ms; }
+  html:not([data-motion="off"]) .ai-ranked > .pCard:nth-child(8) { animation-delay: 278ms; }
+  html:not([data-motion="off"]) .ai-ranked > .pCard:nth-child(n + 9) { animation-delay: 286ms; }
+  html:not([data-motion="off"]) .ai-ranked > .ai-rank-lock {
+    animation:
+      ai-vf-snap 560ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)) 120ms both,
+      ai-vf-release 420ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 1250ms forwards;
+  }
+}
+
+@keyframes ai-vf-lock {
+  from { opacity: 0; transform: scale(1.035); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ai-scan-sweep {
+  0% { opacity: 0; transform: translate3d(0, -100%, 0); }
+  12% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { opacity: 0.4; transform: translate3d(0, 0, 0); }
+}
+@keyframes ai-rank-lead {
+  from { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.94); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ai-vf-snap {
+  0% { opacity: 0; transform: scale(1.32); }
+  70% { opacity: 1; transform: scale(0.985); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes ai-vf-release {
+  to { opacity: 0; }
+}
+
+@keyframes ai-fade-up {
+  from { opacity: 0; transform: translate3d(0, 4px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes ai-result-in {
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.985); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+/* ---------- Guest 429 rate-limit banner ---------- */
+
+.ai-guest-limit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 16px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--st-line, #dedfd7);
+  background: var(--st-select, #f1f0ea);
+  color: var(--st-ink, #1b1c1a);
+}
+
+.ai-guest-limit:focus-visible {
+  outline: 2px solid var(--st-brand, #3730d8);
+  outline-offset: 2px;
+}
+
+.ai-guest-limit p {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.ai-guest-limit-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: var(--st-brand, #3730d8);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: transform 150ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), background-color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ai-guest-limit-cta:hover {
+    background: var(--st-brand-hover, #2d27bc);
+  }
+}
+
+.ai-guest-limit-cta:active {
+  transform: scale(0.97);
+}
+
+@media (max-width: 520px) {
+  .ai-guest-limit-cta {
+    width: 100%;
+  }
+}
+
+/* ---------- Reduced motion / motion off ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-guest-limit-cta,
+  .reference-thumb-wrap {
+    transition: none;
+  }
+  .ai-guest-limit-cta:active {
+    transform: none;
+  }
+  .ai-skel-media::after,
+  .ai-skel-bone::after,
+  .reference-scan {
+    display: none;
+    animation: none;
+  }
+  .ai-squiggle-track,
+  .ai-wait-text,
+  .ai-results-grid > .pCard {
+    animation: none;
+  }
+}
+
+html[data-motion="off"] .ai-guest-limit-cta,
+html[data-motion="off"] .reference-thumb-wrap {
+  transition: none;
+}
+
+html[data-motion="off"] .ai-guest-limit-cta:active {
+  transform: none;
+}
+
+html[data-motion="off"] .ai-skel-media::after,
+html[data-motion="off"] .ai-skel-bone::after,
+html[data-motion="off"] .reference-scan {
+  display: none;
+  animation: none;
+}
+
+html[data-motion="off"] .ai-squiggle-track,
+html[data-motion="off"] .ai-wait-text,
+html[data-motion="off"] .ai-results-grid > .pCard {
+  animation: none;
+}

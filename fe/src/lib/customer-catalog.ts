@@ -1,13 +1,23 @@
 // Typed client adapter for the public re teammate BE catalog (pinned 283503f).
 // UI receives only normalized fields; upstream envelopes/paging never leak into components.
 
-export type CatalogCategory = { id: number; name: string };
+import type { Language } from "@/i18n/config";
+import { pickCategoryName } from "./category-name.ts";
+
+export const CATALOG_PAGE_SIZE = 12;
+
+export type CatalogCategory = { id: number; name: string; categoryNameEn: string | null };
+
+export function localizedCategoryName(language: Language, name: string | null, nameEn: string | null): string | null {
+  return pickCategoryName(language, name, nameEn);
+}
 
 export type CatalogProduct = {
   id: number;
   name: string;
   categoryId: number | null;
   categoryName: string | null;
+  categoryNameEn: string | null;
   material: string | null;
   style: string | null;
   price: number;
@@ -19,10 +29,21 @@ export type CatalogProduct = {
   /** Logo thật do BE trả (null khi hãng chưa có asset) — FE chỉ render, không bịa mark. */
   brandLogoUrl: string | null;
   /** First-party provenance snapshot; present only for rows imported from a verified feed. */
-  sourceHost: string | null;
-  sourceUrl: string | null;
   sourceBrand: string | null;
   curationClass: string | null;
+  /** Present only while a live sale campaign discounts the product; `price` stays the regular price. */
+  sale?: ProductSale | null;
+};
+
+/** Sale facts from the BE; salePrice is what the cart charges while the campaign is live. */
+export type ProductSale = {
+  salePrice: number;
+  percent: number;
+  endsAt: string | null;
+  quota: number | null;
+  remaining: number | null;
+  soldOut: boolean;
+  campaignSlug: string | null;
 };
 
 export type CatalogVariant = {
@@ -74,10 +95,12 @@ export type CatalogSort =
 
 export class CatalogError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code?: string | number;
+  constructor(message: string, status: number, code?: string | number) {
     super(message);
     this.name = "CatalogError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -85,7 +108,7 @@ type Envelope<T> = { success?: boolean; code?: number; message?: string; result?
 
 const SORTS: CatalogSort[] = ["id,desc", "price,asc", "price,desc", "productName,asc", "productName,desc"];
 
-const INVALID_DATA = "Dữ liệu danh mục từ máy chủ không hợp lệ. Thử lại.";
+const INVALID_DATA = "Có trục trặc nhỏ. Thử lại sau ít phút nhé.";
 
 function requireInteger(value: unknown, minimum = 0): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < minimum) {
@@ -101,7 +124,22 @@ function requireFinite(value: unknown): number {
   return value;
 }
 
-function normalizeProduct(raw: unknown): CatalogProduct {
+export function normalizeSale(p: Record<string, unknown>, regularPrice: number): ProductSale | null {
+  const salePrice = p.salePrice;
+  if (typeof salePrice !== "number" || !Number.isFinite(salePrice) || salePrice <= 0 || salePrice >= regularPrice) return null;
+  const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.trunc(v)) : null);
+  return {
+    salePrice,
+    percent: typeof p.salePercent === "number" && p.salePercent > 0 ? Math.trunc(p.salePercent) : Math.round((1 - salePrice / regularPrice) * 100),
+    endsAt: typeof p.saleEndsAt === "string" && !Number.isNaN(Date.parse(p.saleEndsAt)) ? p.saleEndsAt : null,
+    quota: count(p.saleQuota),
+    remaining: count(p.saleRemaining),
+    soldOut: p.saleSoldOut === true,
+    campaignSlug: typeof p.saleCampaignSlug === "string" && p.saleCampaignSlug ? p.saleCampaignSlug : null,
+  };
+}
+
+export function normalizeCatalogProduct(raw: unknown): CatalogProduct {
   if (!raw || typeof raw !== "object") throw new CatalogError(INVALID_DATA, 502);
   const p = raw as Record<string, unknown>;
   const name = typeof p.productName === "string" ? p.productName.trim() : "";
@@ -111,6 +149,7 @@ function normalizeProduct(raw: unknown): CatalogProduct {
     name,
     categoryId: p.categoryId === null || p.categoryId === undefined ? null : requireInteger(p.categoryId, 1),
     categoryName: typeof p.categoryName === "string" ? p.categoryName : null,
+    categoryNameEn: typeof p.categoryNameEn === "string" ? p.categoryNameEn.trim() || null : null,
     material: typeof p.material === "string" ? p.material : null,
     style: typeof p.style === "string" ? p.style : null,
     price: requireFinite(p.price),
@@ -123,12 +162,6 @@ function normalizeProduct(raw: unknown): CatalogProduct {
       const m = raw.match(/^\/api\/v1\/brands\/([a-z0-9-]+)\/logo$/);
       return m ? `/api/catalog/brands/${m[1]}/logo` : raw;
     })(),
-    sourceHost: typeof p.sourceHost === "string" && p.sourceHost ? p.sourceHost : null,
-    sourceUrl: (() => {
-      const raw = typeof p.sourceUrl === "string" ? p.sourceUrl : null;
-      // Only absolute http(s) provenance links leave the site.
-      return raw && /^https:\/\//.test(raw) ? raw : null;
-    })(),
     sourceBrand: typeof p.sourceBrand === "string" && p.sourceBrand ? p.sourceBrand : null,
     curationClass: typeof p.curationClass === "string" && p.curationClass ? p.curationClass : null,
     imageUrl: (() => {
@@ -138,6 +171,7 @@ function normalizeProduct(raw: unknown): CatalogProduct {
       return m ? `/api/catalog/product-images/${m[1]}` : raw;
     })(),
     status: typeof p.status === "string" ? p.status : null,
+    sale: normalizeSale(p, requireFinite(p.price)),
   };
 }
 
@@ -167,7 +201,7 @@ function normalizePage(result: unknown, fallbackSize: number): CatalogPage {
     throw new CatalogError(INVALID_DATA, 502);
   }
   return {
-    items: page.content.map(normalizeProduct),
+    items: page.content.map(normalizeCatalogProduct),
     page: requireInteger(page.pageNumber),
     size: page.pageSize === undefined ? fallbackSize : requireInteger(page.pageSize, 1),
     totalElements: requireInteger(page.totalElements),
@@ -181,12 +215,13 @@ async function readEnvelope<T>(response: Response): Promise<T> {
   try {
     payload = (await response.json()) as Envelope<T>;
   } catch {
-    throw new CatalogError("Máy chủ danh mục trả về không đúng định dạng.", response.status || 502);
+    throw new CatalogError("Có trục trặc nhỏ. Thử lại sau ít phút nhé.", response.status || 502);
   }
   if (!response.ok || !payload || payload.success !== true || payload.result === undefined) {
     throw new CatalogError(
-      payload?.message || (response.status === 404 ? "Không tìm thấy sản phẩm." : "Không tải được dữ liệu danh mục."),
+      payload?.message || (response.status === 404 ? "Không tìm thấy sản phẩm." : "Chưa tải được sản phẩm. Thử lại nhé."),
       response.status || 502,
+      payload?.code,
     );
   }
   return payload.result;
@@ -199,13 +234,14 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
 
 export async function fetchCatalogCategories(signal?: AbortSignal): Promise<CatalogCategory[]> {
   const result = await getJson<unknown>("/api/catalog/categories", signal);
-  if (!Array.isArray(result)) throw new CatalogError("Danh mục không đúng định dạng.", 502);
+  if (!Array.isArray(result)) throw new CatalogError("Có trục trặc nhỏ. Thử lại sau ít phút nhé.", 502);
   return result.map((item) => {
-    if (!item || typeof item !== "object") throw new CatalogError("Danh mục không đúng định dạng.", 502);
+    if (!item || typeof item !== "object") throw new CatalogError("Có trục trặc nhỏ. Thử lại sau ít phút nhé.", 502);
     const row = item as Record<string, unknown>;
     const name = typeof row.categoryName === "string" ? row.categoryName.trim() : "";
-    if (!name) throw new CatalogError("Danh mục không đúng định dạng.", 502);
-    return { id: requireInteger(row.id, 1), name };
+    if (!name) throw new CatalogError("Có trục trặc nhỏ. Thử lại sau ít phút nhé.", 502);
+    const categoryNameEn = typeof row.categoryNameEn === "string" ? row.categoryNameEn.trim() || null : null;
+    return { id: requireInteger(row.id, 1), name, categoryNameEn };
   });
 }
 
@@ -233,12 +269,16 @@ export async function fetchCatalogProduct(id: string, signal?: AbortSignal): Pro
     `/api/catalog/products/${encodeURIComponent(id)}`,
     signal,
   );
-  const base = normalizeProduct(result);
+  return normalizeCatalogProductDetail(result);
+}
+
+export function normalizeCatalogProductDetail(result: Record<string, unknown>): CatalogProductDetail {
+  const base = normalizeCatalogProduct(result);
   if (result.variants !== null && result.variants !== undefined && !Array.isArray(result.variants)) {
     throw new CatalogError(INVALID_DATA, 502);
   }
   const variants = Array.isArray(result.variants) ? result.variants.map(normalizeVariant) : [];
-  const rawImages = (result as Record<string, unknown>).images;
+  const rawImages = result.images;
   const images = Array.isArray(rawImages)
     ? rawImages
         .filter((u): u is string => typeof u === "string" && u.length > 0)
@@ -265,6 +305,10 @@ export type CatalogBrand = { id: number; name: string; slug: string; logoUrl: st
 /** `GET /api/v1/brands` — công khai trên catalog candidate; rỗng khi chưa import. */
 export async function fetchCatalogBrands(signal?: AbortSignal): Promise<CatalogBrand[]> {
   const result = await getJson<unknown>("/api/catalog/brands", signal);
+  return normalizeCatalogBrands(result);
+}
+
+export function normalizeCatalogBrands(result: unknown): CatalogBrand[] {
   const list = Array.isArray(result) ? result : [];
   return list.flatMap((raw) => {
     if (!raw || typeof raw !== "object") return [];

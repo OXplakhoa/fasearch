@@ -1,22 +1,35 @@
 "use client";
+import { CustomerAuthLink } from "@/components/customer-auth/customer-auth-link";
+import { sourceT } from "@/i18n/translate";
+import { useT } from "@/i18n/provider";
 
 import Link from "next/link";
-import { PriceTag } from "@/components/storefront/price-tag";
 import { useRouter } from "next/navigation";
+import { customerAuthHref } from "@/lib/customer-auth-return";
+import { addLocalLineCapped, buyNowCheckoutHref, clearBuyNowIntent, writeBuyNowIntent } from "@/components/customer-commerce/buy-now";
+import { PriceTag } from "@/components/storefront/price-tag";
+import { SaleBadge } from "@/components/promo/sale-price";
+import { SizeGuide, sizeGuideFor } from "./size-guide";
+import { DeliveryEstimate } from "./delivery-estimate";
+import { PdpSaleNote } from "./pdp-sale-note";
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
-import { BackIcon, ZoomIcon } from "@/components/customer-catalog/catalog-icons";
+import { ZoomIcon } from "@/components/customer-catalog/catalog-icons";
+import { DetailBackLink, DetailSkeleton } from "./detail-skeleton";
 import { useHomeMotion } from "@/lib/home-motion";
 import {
   CatalogError,
   fetchCatalogProduct,
   formatVnd,
+  localizedCategoryName,
   type CatalogProductDetail,
 } from "@/lib/customer-catalog";
 import { axisLabel, resolveSelection } from "@/lib/variant-select";
 import { useCustomerCart } from "@/components/customer-commerce/customer-cart-provider";
 import { addCustomerCartItem } from "@/lib/customer-commerce-client";
 import { CommerceError } from "@/lib/customer-commerce";
-import { readCart, useCart, writeCart, type CartItem as GuestItem } from "@/components/storefront/storefront-client";
+import { readCart, useCart, writeCart } from "@/components/storefront/storefront-client";
+import { QuantityStepper } from "./quantity-stepper";
+import { ActionToastHost, showActionToast } from "@/components/ui/action-toast";
 import { cartStockAlertText, cartUnitForCategory, isStockShortageFailure, remainingForSku } from "@/lib/pdp-cart-stock.ts";
 import { FavoriteHeart } from "@/components/storefront/favorite-heart";
 import { recordRecent } from "@/lib/recently-viewed";
@@ -24,7 +37,11 @@ import { RatingLink } from "./rating-link";
 import { ShareButton } from "./share-button";
 import { ReviewsSection } from "./reviews-section";
 import { RecentlyViewedRail } from "./recently-viewed-rail";
+import { useSaleExpiry } from "@/components/promo/use-sale-boundaries";
 import { RelatedRail } from "./related-rail";
+import { CatalogPhoto } from "@/components/ui/catalog-photo";
+import { PDP_IMAGE_SIZES } from "@/lib/catalog-image";
+import { flyToCart } from "@/lib/fly-to-cart";
 import "@/components/customer-catalog/catalog.css";
 import "./engage.css";
 
@@ -147,6 +164,7 @@ function ImageDialog({
   onIndex: (next: number) => void;
   onClose: () => void;
 }) {
+  const t = useT();
   const ref = useRef<HTMLDialogElement>(null);
   const stageRef = useRef<HTMLButtonElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -176,8 +194,8 @@ function ImageDialog({
   const dialogKey = viewer?.trigger ?? null;
   const zoomMs = motionOK ? ZOOM_MS : 0;
   const zoomLabel = zoom.on
-    ? `Đã phóng to ${ZOOM_SCALE} lần. Bấm vào ảnh để thu nhỏ.`
-    : "Bấm vào ảnh để phóng to.";
+    ? t("Đã phóng to {0} lần. Bấm vào ảnh để thu nhỏ.", [ZOOM_SCALE])
+    : t("Bấm vào ảnh để phóng to.");
 
   function clearFallback() {
     if (fallbackRef.current !== null) { window.clearTimeout(fallbackRef.current); fallbackRef.current = null; }
@@ -588,8 +606,8 @@ function ImageDialog({
       }}
     >
       <div className="cat-chrome cat-dialog-head">
-        <h2 id="cat-dialog-title">Xem ảnh{multi ? <span className="cat-dialog-count" aria-live="polite"> {idx + 1} / {images.length}</span> : null}</h2>
-        <button className="cat-dialog-close" type="button" aria-label="Đóng ảnh phóng to" onClick={requestClose}>✕</button>
+        <h2 id="cat-dialog-title">{t("Xem ảnh")}{multi ? <span className="cat-dialog-count" aria-live="polite"> {idx + 1} / {images.length}</span> : null}</h2>
+        <button className="cat-dialog-close" type="button" aria-label={t("Đóng ảnh phóng to")} onClick={requestClose}>✕</button>
       </div>
       <div
         className="cat-chrome cat-dialog-media"
@@ -598,11 +616,11 @@ function ImageDialog({
         onTouchEnd={mediaTouchEnd}
       >
         {multi ? (
-          <button type="button" className="cat-dialog-arrow cat-dialog-prev" aria-label="Ảnh trước" onClick={prev}>‹</button>
+          <button type="button" className="cat-dialog-arrow cat-dialog-prev" aria-label={t("Ảnh trước")} onClick={prev}>‹</button>
         ) : null}
         {viewer && activeDialogSrc ? (
           failed ? (
-            <p className="cat-dialog-fail" role="img" aria-label={`Không tải được ảnh: ${viewer.alt}`}>Không tải được ảnh này.</p>
+            <p className="cat-dialog-fail" role="img" aria-label={t("Không tải được ảnh: {0}", [viewer.alt])}>{t("Không tải được ảnh này.")}</p>
           ) : (
             <button
               ref={stageRef}
@@ -610,7 +628,7 @@ function ImageDialog({
               className="cat-stage"
               data-zoom={zoom.on ? "on" : "off"}
               data-testid="cat-stage"
-              aria-label={`Ảnh lớn: ${viewer.alt}. ${zoomLabel}`}
+              aria-label={t("Ảnh lớn: {0}. {1}", [viewer.alt, zoomLabel])}
               onClick={stageClick}
               onPointerMove={stagePointerMove}
             >
@@ -621,6 +639,7 @@ function ImageDialog({
                 className="cat-stage-img is-in"
                 src={activeDialogSrc}
                 alt={viewer.alt}
+                decoding="async"
                 referrerPolicy="no-referrer"
                 draggable={false}
                 style={
@@ -651,28 +670,27 @@ function ImageDialog({
           )
         ) : null}
         {multi ? (
-          <button type="button" className="cat-dialog-arrow cat-dialog-next" aria-label="Ảnh sau" onClick={next}>›</button>
+          <button type="button" className="cat-dialog-arrow cat-dialog-next" aria-label={t("Ảnh sau")} onClick={next}>›</button>
         ) : null}
       </div>
       <div className="cat-chrome cat-dialog-foot">
         <p className="cat-dialog-caption">
           {viewer?.caption}
-          <span className="cat-zoom-hint cat-zoom-hint-desktop" aria-hidden="true"> · Bấm vào ảnh để phóng to</span>
-          <span className="cat-zoom-hint cat-zoom-hint-touch" aria-hidden="true"> · Chạm hai lần để phóng to</span>
+          <span className="cat-zoom-hint cat-zoom-hint-desktop" aria-hidden="true"> {" "}{t("· Bấm vào ảnh để phóng to")}</span>
+          <span className="cat-zoom-hint cat-zoom-hint-touch" aria-hidden="true"> {" "}{t("· Chạm hai lần để phóng to")}</span>
         </p>
         {multi ? (
-          <div className="cat-thumbs cat-dialog-thumbs" role="group" aria-label="Ảnh sản phẩm">
+          <div className="cat-thumbs cat-dialog-thumbs" role="group" aria-label={t("Ảnh sản phẩm")}>
             {images.map((src, i) => (
               <button
                 key={`${src}-${i}`}
                 type="button"
                 className="cat-thumb"
-                aria-label={`Xem ảnh ${i + 1} trên ${images.length}`}
+                aria-label={t("Xem ảnh {0} trên {1}", [i + 1, images.length])}
                 aria-current={i === idx}
                 onClick={() => go(i)}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element -- ảnh sản phẩm từ BE/minh họa */}
-                <img src={src} alt="" aria-hidden="true" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailedMap((prevMap) => (prevMap[src] ? prevMap : { ...prevMap, [src]: true }))} />
+                <CatalogPhoto src={src} alt="" aria-hidden="true" sizes="62px" maxWidth={240} onError={() => setFailedMap((prevMap) => (prevMap[src] ? prevMap : { ...prevMap, [src]: true }))} />
               </button>
             ))}
           </div>
@@ -684,12 +702,13 @@ function ImageDialog({
 
 // Guest lines reuse the stable storefront cart hook (single shared subscription).
 
-export function DetailView({ id }: { id: string }) {
-  const router = useRouter();
+export function DetailView({ id, initialProduct }: { id: string; initialProduct: CatalogProductDetail | null }) {
+  const t = useT();
   const [retry, setRetry] = useState(0);
   const viewKey = `${id}|${retry}`;
-  const [settled, setSettled] = useState<{ key: string; data?: CatalogProductDetail; error?: string; notFound?: boolean }>({ key: "" });
+  const [settled, setSettled] = useState<{ key: string; data?: CatalogProductDetail; error?: string; notFound?: boolean }>(() => initialProduct ? { key: viewKey, data: initialProduct } : { key: "" });
   const product = settled.key === viewKey ? settled.data ?? null : null;
+  const categoryLabel = product && localizedCategoryName(t.lang, product.categoryName, product.categoryNameEn);
   const loading = settled.key !== viewKey;
   const notFound = settled.key === viewKey ? settled.notFound ?? false : false;
   const error = settled.key === viewKey ? settled.error ?? "" : "";
@@ -703,15 +722,95 @@ export function DetailView({ id }: { id: string }) {
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const fromRect = useRef<DOMRect | null>(null);
   const { enabled: motionOK } = useHomeMotion();
+  const router = useRouter();
   const [addBusy, setAddBusy] = useState(false);
+  const [buyBusy, setBuyBusy] = useState(false);
   const [addNotice, setAddNotice] = useState("");
   const [addError, setAddError] = useState("");
   const [stockAlert, setStockAlert] = useState("");
   const { cart, authState, refresh, setCart } = useCustomerCart();
-  const guestLines = useCart();
+  const localMode = authState === "demo" ? "demo" : "guest";
+  const guestLines = useCart(localMode);
   const reqId = useRef(0);
+  const colorBlock = useRef<HTMLDivElement>(null);
+  const sizeBlock = useRef<HTMLDivElement>(null);
+  const buyButton = useRef<HTMLButtonElement>(null);
+  const buyNowButton = useRef<HTMLButtonElement>(null);
+  // Khóa đồng bộ: bấm đúp nhanh hơn lần render setAddBusy vẫn chỉ thêm một lần.
+  const submitLock = useRef(false);
+  const buyBar = useRef<HTMLDivElement>(null);
+  const nudgeTimer = useRef<number | undefined>(undefined);
+  const [missingSize, setMissingSize] = useState(false);
+  const [deliveryOpened, setDeliveryOpened] = useState(false);
+  const [nudge, setNudge] = useState<"color" | "size" | null>(null);
+  const [barOn, setBarOn] = useState(false);
+
+  const productId = product?.id;
+  useEffect(() => {
+    const button = buyButton.current;
+    const bar = buyBar.current;
+    if (productId === undefined || !button || !bar) return;
+
+    const mobile = window.matchMedia("(max-width: 760px)");
+    const footer = document.querySelector(".ftRoot");
+    let frame: number | undefined;
+
+    function update() {
+      const viewport = window.visualViewport;
+      const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight);
+      const focused = document.activeElement;
+      const focusInBar = focused instanceof HTMLElement && bar?.contains(focused);
+      const passedPurchase = mobile.matches && Boolean(button && button.getBoundingClientRect().bottom <= 0);
+      const footerVisible = Boolean(footer && footer.getBoundingClientRect().top < bottom);
+      const focusBounds = focused instanceof HTMLElement && focused !== document.body && !focusInBar && bar?.closest(".catPage")?.contains(focused)
+        ? focused.getBoundingClientRect() : null;
+      const coversFocus = focusBounds && bar && focusBounds.top < bottom && focusBounds.bottom > bottom - bar.offsetHeight;
+      const visible = passedPurchase && !footerVisible && !coversFocus;
+
+      if (!visible && focusInBar && focused instanceof HTMLElement) {
+        // Trả focus về nút cùng vai trò trong khu mua; nút đó bị khóa thì dùng nút còn lại.
+        const twin = focused.classList.contains("cat-primary") ? buyNowButton.current : button;
+        const other = twin === button ? buyNowButton.current : button;
+        (twin && !twin.disabled ? twin : other && !other.disabled ? other : null)?.focus({ preventScroll: true });
+      }
+      setBarOn(visible);
+    }
+
+    function schedule() {
+      if (frame !== undefined) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = undefined;
+        update();
+      });
+    }
+
+    const observer = new IntersectionObserver(schedule);
+    observer.observe(button);
+    if (footer) observer.observe(footer);
+    const observerSize = new ResizeObserver(schedule);
+    observerSize.observe(bar);
+    mobile.addEventListener("change", schedule);
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    window.visualViewport?.addEventListener("resize", schedule);
+    document.addEventListener("focusin", update);
+    document.addEventListener("focusout", schedule);
+    schedule();
+    return () => {
+      observer.disconnect();
+      observerSize.disconnect();
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      mobile.removeEventListener("change", schedule);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      window.visualViewport?.removeEventListener("resize", schedule);
+      document.removeEventListener("focusin", update);
+      document.removeEventListener("focusout", schedule);
+    };
+  }, [productId]);
 
   useEffect(() => {
+    if (initialProduct && retry === 0) return;
     const controller = new AbortController();
     const my = ++reqId.current;
     fetchCatalogProduct(id, controller.signal)
@@ -722,6 +821,7 @@ export function DetailView({ id }: { id: string }) {
         // nhiều lựa chọn thì khách phải chọn thật (giống mẫu Nike đã đối chiếu).
         setColor("");
         setSize("");
+        setMissingSize(false);
         setQuantity(1);
         setStockAlert("");
         setAddNotice("");
@@ -736,11 +836,11 @@ export function DetailView({ id }: { id: string }) {
         setSettled({
           key: viewKey,
           notFound: err instanceof CatalogError && err.status === 404,
-          error: err instanceof CatalogError && err.status === 404 ? undefined : err instanceof CatalogError ? err.message : "Không kết nối được máy chủ danh mục. Thử lại.",
+          error: err instanceof CatalogError && err.status === 404 ? undefined : err instanceof CatalogError ? sourceT.error(err) : sourceT("Mạng đang chập chờn. Thử lại nhé."),
         });
       });
     return () => controller.abort();
-  }, [id, retry, viewKey]);
+  }, [id, initialProduct, retry, viewKey]);
 
   // "Đã xem gần đây": ghi nhận ngay khi sản phẩm tải xong (localStorage, tối đa 12).
   const viewedId = product?.id;
@@ -749,7 +849,13 @@ export function DetailView({ id }: { id: string }) {
   const viewedImage = product?.imageUrl;
   useEffect(() => {
     if (viewedId && viewedName && typeof viewedPrice === "number") {
-      recordRecent({ id: viewedId, name: viewedName, price: viewedPrice, image: viewedImage ?? undefined, href: `/san-pham/${viewedId}` });
+      recordRecent({
+        id: viewedId,
+        name: viewedName,
+        price: viewedPrice,
+        image: viewedImage ?? undefined,
+        href: `/san-pham/${viewedId}`,
+      });
     }
   }, [viewedId, viewedName, viewedPrice, viewedImage]);
 
@@ -760,15 +866,23 @@ export function DetailView({ id }: { id: string }) {
   const selection = resolveSelection(variants, color, size);
   const colors = selection.colors;
   const sizesForColor = selection.sizes;
+  const guide = sizeGuideFor(product?.categoryName, product?.categoryNameEn, sizesForColor);
   // Nhãn trục trung thực: mau_sac đôi khi mang chữ nguồn không phải màu
   // (đặt cọc/đặt hàng) — khi đó nhãn trung tính, không bao giờ hiện "Màu".
-  const colorAxisLabel = axisLabel(colors, "color");
-  const sizeAxisLabel = axisLabel(sizesForColor, "size");
+  const optionPrompt = (label: string) => {
+    const option = label.toLowerCase();
+    return t.lang === "en" ? `${/^[aeiou]/.test(option) ? "an" : "a"} ${option}` : option;
+  };
+  const colorAxisLabel = t.text(axisLabel(colors, "color"));
+  const sizeAxisLabel = t.text(axisLabel(sizesForColor, "size"));
   const selected = selection.selected;
-  const price = product ? product.price + (selected?.additionalPrice ?? 0) : 0;
+  const saleExpired = useSaleExpiry(product?.sale?.endsAt);
+  const sale = !saleExpired && product?.sale && !product.sale.soldOut ? product.sale : null;
+  const price = product ? (sale?.salePrice ?? product.price) + (selected?.additionalPrice ?? 0) : 0;
+  const regularPrice = product ? product.price + (selected?.additionalPrice ?? 0) : 0;
   const needColor = selection.needColor;
   const needSize = selection.needSize;
-  const ambiguous = selection.ambiguous;
+  const showSizeError = needSize && missingSize;
 
   // Gallery: mảng ảnh BE (sau này) hoặc imageUrl đơn hiện tại. Tính trực tiếp mỗi render
   // (rẻ, vài phần tử) để React Compiler không phải giữ memo thủ công.
@@ -784,7 +898,7 @@ export function DetailView({ id }: { id: string }) {
   // dùng cỡ hiệu dụng của SKU, dự phòng cỡ khách đã chọn.
   const effSizeForNote = selected?.size || size;
   const lowNote = selected && selected.availableStock !== null && selected.availableStock !== undefined && selected.availableStock >= 1 && selected.availableStock <= 3 && effSizeForNote
-    ? `Size ${effSizeForNote} chỉ còn ${selected.availableStock} sản phẩm`
+    ? t("Size {0} chỉ còn {1} sản phẩm", [effSizeForNote, selected.availableStock])
     : null;
   // Part B: số lượng SKU đang chọn đã có trong giỏ (ghế đếm ở header dùng chung
   // nguồn này) để kẹp stepper và nhận diện giỏ đã giữ hết tồn.
@@ -792,7 +906,7 @@ export function DetailView({ id }: { id: string }) {
   const inCart = selected && skuId !== null
     ? (authState === "authenticated" && cart
       ? cart.items.reduce((n, line) => n + (line.skuId === skuId ? line.quantity : 0), 0)
-      : authState === "guest"
+      : (authState === "guest" || authState === "demo")
         ? guestLines.reduce((n, line) => n + (line.skuId === skuId ? line.qty || 0 : 0), 0)
         : 0)
     : 0;
@@ -800,20 +914,23 @@ export function DetailView({ id }: { id: string }) {
   const remaining = remainingForSku(available, inCart);
   const cartFull = available !== null && available > 0 && inCart >= available;
   // Số lượng hiệu dụng kẹp về trần còn thêm được — suy ra lúc render, không effect.
-  const cappedQty = remaining !== null
-    ? (remaining <= 0 ? 1 : Math.min(Math.max(1, quantity), remaining))
-    : Math.max(1, quantity);
-  // Part C: đã chọn mà tồn ≥ 4 thì chỉ một dòng lặng "Còn hàng" (không nêu số).
+  const qtyMax = Math.max(1, Math.min(MAX_LINE_QTY, remaining ?? MAX_LINE_QTY));
+  const cappedQty = Math.max(1, Math.min(quantity, qtyMax));
+  // Đã chọn mà tồn ≥ 4: ghi số còn lại cạnh ô số lượng (tồn 1–3 dùng lowNote).
   const inStockNote = selected && !lowNote && selected.availableStock !== null && selected.availableStock !== undefined && selected.availableStock >= 4 && effSizeForNote
-    ? "Còn hàng"
+    ? t("Còn {0} sản phẩm", [selected.availableStock])
     : null;
   // SKU hết hàng (tồn khả dụng bằng 0): khóa nút mua.
   const soldOut = selected?.availableStock === 0;
+  const showBuyBar = Boolean(product && barOn && !viewer);
+  const buyNowLabel = buyBusy ? t("Đang xử lý") : t("pdp.buyNow");
+  const buyLabel = addBusy && !buyBusy ? t("Đang thêm…") : soldOut ? t("Hết hàng") : cartFull ? t("Đã có đủ trong giỏ") : t("Thêm vào giỏ");
 
   function chooseColor(next: string) {
     setColor(next);
     // Đổi màu ⇒ bỏ cỡ đã chọn (cỡ thuộc về màu cũ có thể không tồn tại).
     setSize("");
+    setMissingSize(false);
     setStockAlert("");
     setAddNotice("");
     setAddError("");
@@ -851,31 +968,100 @@ export function DetailView({ id }: { id: string }) {
     trigger?.focus();
   }
 
-  async function addToCart() {
-    if (!selected || addBusy) return;
+  function confirmAdded(meta: string) {
+    if (!product) return;
+    showActionToast({
+      eyebrow: t("Đã thêm vào giỏ hàng"),
+      title: product.name,
+      detail: [meta, t("SL {0}", [cappedQty])].filter(Boolean).join(" · "),
+      thumb: product.imageUrl,
+      actionLabel: t("Xem giỏ hàng"),
+      href: "/gio-hang",
+      ms: 6000,
+    });
+  }
+
+  /** Thiếu lựa chọn: cuộn tới nhóm còn thiếu, nhấp viền và đưa focus vào lựa chọn đầu tiên. */
+  function nudgeOption() {
+    const which = needColor ? "color" : needSize ? "size" : null;
+    const el = which === "color" ? colorBlock.current : sizeBlock.current;
+    if (!which || !el) return;
+    el.scrollIntoView({ block: "center", behavior: motionOK ? "smooth" : "auto" });
+    setNudge(which);
+    if (which === "size") setMissingSize(true);
+    window.clearTimeout(nudgeTimer.current);
+    nudgeTimer.current = window.setTimeout(() => setNudge(null), 1500);
+    const option = el.querySelector<HTMLButtonElement>(".cat-option-chip:not(:disabled)");
+    (option ?? el).focus({ preventScroll: true });
+  }
+
+  /** Ảnh sản phẩm bay vào giỏ ở header (bỏ qua khi giảm chuyển động / header ẩn). */
+  function launchCartFlight(origin?: HTMLElement) {
+    flyToCart(document.querySelector(".cat-detail-figure .cat-detail-image-button img"), origin);
+  }
+
+  async function addToCart(buy = false, origin?: HTMLElement) {
+    if (!selected) { nudgeOption(); return; }
+    if (submitLock.current || addBusy || authState === "checking") return;
+    submitLock.current = true;
     setAddBusy(true);
+    setBuyBusy(buy);
+    let navigating = false;
     setAddNotice("");
     setAddError("");
     setStockAlert("");
+    const meta = [color, size].filter(Boolean).join(" · ");
+    const sku = selected.skuId;
+    const fullAlert = () => cartStockAlertText({
+      size: effSizeForNote || null,
+      available,
+      inCart: available ?? inCart,
+      unit: cartUnitForCategory(product?.categoryName),
+    });
+    /** Thêm vào giỏ cục bộ, kẹp theo tồn; false khi giỏ đã giữ hết tồn (không thêm gì). */
+    function addLocal(mode: typeof localMode): boolean {
+      const next = addLocalLineCapped(readCart(mode), sku, cappedQty, available, (qty) => (
+        { id: product?.id ?? Number(id), name: product?.name ?? t("Sản phẩm"), price: regularPrice, image: product?.imageUrl ?? undefined, qty, meta, skuId: sku, color, size }
+      ), MAX_LINE_QTY);
+      if (next) writeCart(next, mode);
+      return next !== null;
+    }
+    /** Mua ngay: thanh toán riêng dòng này qua ?mua-ngay=, không đụng lựa chọn đã lưu của giỏ. */
+    function goCheckout(signIn: boolean) {
+      writeBuyNowIntent({ skuId: sku, productId: product?.id ?? Number(id), qty: cappedQty });
+      navigating = true;
+      const href = buyNowCheckoutHref(sku);
+      router.push(signIn ? customerAuthHref(href) : href);
+      // Điều hướng bị hủy (không rời trang) thì mở khóa lại sau một lúc.
+      window.setTimeout(() => { submitLock.current = false; setAddBusy(false); setBuyBusy(false); }, 8000);
+    }
+    function local(mode: typeof localMode) {
+      const added = addLocal(mode);
+      if (added && !buy) launchCartFlight(origin);
+      if (buy) {
+        // Giỏ đã giữ hết tồn mà không có dòng nào (không thể xảy ra khi còn hàng) thì báo như Thêm vào giỏ.
+        if (added || readCart(mode).some((line) => line.skuId === sku)) goCheckout(mode === "guest");
+        else setStockAlert(fullAlert());
+      } else if (added) confirmAdded(meta);
+      else setStockAlert(fullAlert());
+    }
     try {
-      const next = await addCustomerCartItem(selected.skuId, cappedQty);
-      setCart(next);
-      setAddNotice(`Đã thêm ${cappedQty} × ${product?.name ?? "sản phẩm"} vào giỏ hàng.`);
+      if (!buy) clearBuyNowIntent();
+      if (authState === "demo" || authState === "guest") {
+        local(localMode);
+      } else {
+        // Mua ngay khi giỏ đã giữ đủ tồn: không thêm nữa, chỉ thanh toán dòng đó.
+        const reuse = buy && cartFull && cart;
+        const next = reuse ? cart : await addCustomerCartItem(sku, cappedQty);
+        if (!reuse && !buy) launchCartFlight(origin);
+        setCart(next);
+        if (buy) goCheckout(false); else confirmAdded(meta);
+      }
     } catch (failure) {
       if (failure instanceof CommerceError && failure.status === 401) {
-        const current = readCart() as GuestItem[];
-        const meta = [color, size].filter(Boolean).join(" · ");
-        const existing = current.find((line) => line.skuId === selected.skuId && line.meta === meta);
-        const next = existing
-          ? current.map((line) => line === existing ? { ...line, qty: line.qty + cappedQty } : line)
-          : [...current, { id: product?.id ?? Number(id), name: product?.name ?? "Sản phẩm", price, image: product?.imageUrl ?? undefined, qty: cappedQty, meta, skuId: selected.skuId, color, size }];
-        writeCart(next);
-        // Giữ nguyên sản phẩm/biến thể/số lượng trong giỏ tạm rồi chuyển thẳng
-        // tới đăng nhập; giỏ sẽ nhập lại đúng một dòng sau khi đăng nhập.
-        setAddNotice("Đang chuyển tới đăng nhập để giữ món này trong giỏ của bạn…");
-        router.push("/dang-nhap?next=%2Fgio-hang");
+        local("guest");
       } else if (failure instanceof CommerceError && failure.status === 403) {
-        setAddError("Tài khoản của bạn có vai trò Quản trị viên/Quản lý. Chức năng mua hàng trực tuyến chỉ dành cho tài khoản Khách hàng. Vui lòng chuyển sang tài khoản Khách hàng để đặt đơn.");
+        setAddError(t("Tài khoản của bạn có vai trò Quản trị viên/Quản lý. Chức năng mua hàng trực tuyến chỉ dành cho tài khoản Khách hàng. Vui lòng chuyển sang tài khoản Khách hàng để đặt đơn."));
       } else if (selected && isStockShortageFailure(failure)) {
         // Giỏ đã giữ hết tồn (không phải hết hàng thật): đồng bộ giỏ rồi báo
         // theo mức đầy (inCart = available) — không bao giờ bảo qty 1 "giảm số lượng".
@@ -887,32 +1073,31 @@ export function DetailView({ id }: { id: string }) {
           unit: cartUnitForCategory(product?.categoryName),
         }));
       } else {
-        setAddError(failure instanceof Error ? failure.message : "Không thêm được vào giỏ. Thử lại.");
+        setAddError(failure instanceof Error ? t.error(failure) : t("Không thêm được vào giỏ. Thử lại."));
       }
     } finally {
-      setAddBusy(false);
+      // Đang điều hướng sang thanh toán: giữ khóa để không bấm đúp.
+      if (!navigating) { submitLock.current = false; setAddBusy(false); setBuyBusy(false); }
     }
   }
 
   return (
     <div className="catPage">
       <div className="cat-content cat-detail-content">
-        <Link className="cat-text-button cat-back" href="/nam">
-          <BackIcon /> Sản phẩm
-        </Link>
+        <DetailBackLink />
 
         {loading ? (
-          <p className="cat-status cat-info" role="status">Đang tải sản phẩm…</p>
+          <DetailSkeleton />
         ) : notFound ? (
           <div className="cat-empty">
-            <h2>Không tìm thấy sản phẩm</h2>
-            <p>Sản phẩm có thể đã ngừng hiển thị hoặc mã không hợp lệ.</p>
-            <Link className="cat-text-button" href="/nam">Về danh sách sản phẩm</Link>
+            <h2>{t("Không tìm thấy sản phẩm")}</h2>
+            <p>{t("Sản phẩm có thể đã ngừng hiển thị hoặc mã không hợp lệ.")}</p>
+            <Link className="cat-text-button" href="/nam">{t("Về danh sách sản phẩm")}</Link>
           </div>
         ) : error ? (
           <div className="cat-status cat-error" role="alert">
-            {error}{" "}
-            <button className="cat-text-button" type="button" onClick={() => setRetry((n) => n + 1)}>Thử lại</button>
+            {t.text(error)}{" "}
+            <button className="cat-text-button" type="button" onClick={() => setRetry((n) => n + 1)}>{t("Thử lại")}</button>
           </div>
         ) : product ? (
           <>
@@ -923,24 +1108,25 @@ export function DetailView({ id }: { id: string }) {
                   <button
                     className="cat-detail-image-button"
                     type="button"
-                    aria-label={`Phóng to ảnh ${product.name}${goodGallery.length > 1 ? ` (${goodGallery.indexOf(activeSrc) + 1} trên ${goodGallery.length})` : ""}`}
+                    aria-label={t("Phóng to ảnh {0}{1}", [product.name, goodGallery.length > 1 ? ` (${goodGallery.indexOf(activeSrc) + 1} trên ${goodGallery.length})` : ""])}
                     onClick={(event) => openZoom(event.currentTarget)}
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element -- ảnh sản phẩm từ BE/minh họa */}
-                    <img
+                    <CatalogPhoto
                       className="cat-detail-image"
                       key={activeSrc}
                       src={activeSrc}
                       alt={product.name}
+                      sizes={PDP_IMAGE_SIZES}
+                      minWidth={320}
+                      maxWidth={1920}
                       loading="eager"
-                      decoding="async"
-                      referrerPolicy="no-referrer"
+                      fetchPriority={imgIdx === 0 ? "high" : undefined}
                       onError={() => setFailedSrcs((prev) => (prev[activeSrc] ? prev : { ...prev, [activeSrc]: true }))}
                     />
                     <span className="cat-image-zoom" aria-hidden="true"><ZoomIcon /></span>
                   </button>
                   {gallery.length > 1 ? (
-                    <div className="cat-thumbs" role="group" aria-label="Ảnh sản phẩm">
+                    <div className="cat-thumbs" role="group" aria-label={t("Ảnh sản phẩm")}>
                       {gallery.map((src, i) => {
                         // Thumbnail hỏng chỉ ẩn chính nó, không sập cả gallery.
                         if (failedSrcs[src]) return null;
@@ -949,12 +1135,11 @@ export function DetailView({ id }: { id: string }) {
                             key={`${src}-${i}`}
                             type="button"
                             className="cat-thumb"
-                            aria-label={`Xem ảnh ${i + 1} trên ${gallery.length}`}
+                            aria-label={t("Xem ảnh {0} trên {1}", [i + 1, gallery.length])}
                             aria-current={src === activeSrc}
                             onClick={() => setImgIdx(i)}
                           >
-                            {/* eslint-disable-next-line @next/next/no-img-element -- ảnh sản phẩm từ BE/minh họa */}
-                            <img src={src} alt="" aria-hidden="true" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailedSrcs((prev) => (prev[src] ? prev : { ...prev, [src]: true }))} />
+                            <CatalogPhoto src={src} alt="" aria-hidden="true" sizes="62px" maxWidth={240} onError={() => setFailedSrcs((prev) => (prev[src] ? prev : { ...prev, [src]: true }))} />
                           </button>
                         );
                       })}
@@ -962,13 +1147,12 @@ export function DetailView({ id }: { id: string }) {
                   ) : null}
                 </>
               ) : (
-                <span className="cat-detail-image-fail" role="img" aria-label={`Không tải được ảnh: ${product.name}`}>
-                  Không tải được ảnh sản phẩm
-                </span>
+                <span className="cat-detail-image-fail" role="img" aria-label={t("Không tải được ảnh: {0}", [product.name])}>
+                  {t("Không tải được ảnh sản phẩm")}</span>
               )}
             </figure>
 
-            <section className="cat-detail-info" aria-label="Thông tin và lựa chọn sản phẩm">
+            <section className="cat-detail-info" aria-label={t("Thông tin và lựa chọn sản phẩm")}>
               {product.brandName ? (
                 <p className="cat-detail-brand">
                   {/* Logo hãng do BE cung cấp, đã kiểm định; FE chỉ hiển thị ở cỡ
@@ -987,14 +1171,23 @@ export function DetailView({ id }: { id: string }) {
               ) : null}
               <h1>{product.name}</h1>
               <RatingLink productId={product.id} />
-              <p className="cat-detail-price"><PriceTag value={price} size="hero" /></p>
+              <p className="cat-detail-price">
+                {sale ? (
+                  <span className="pdSaleRow">
+                    <PriceTag value={price} size="hero" />
+                    <s className="saleWas">{formatVnd(regularPrice)}</s>
+                    <SaleBadge sale={sale} />
+                  </span>
+                ) : <PriceTag value={price} size="hero" />}
+              </p>
+              {sale ? <PdpSaleNote sale={sale} /> : null}
               {selected && selected.additionalPrice > 0 ? (
-                <p className="cat-price-note">Giá theo lựa chọn của bạn (đã gồm phụ thu nếu có).</p>
+                <p className="cat-price-note">{t("Giá theo lựa chọn của bạn (đã gồm phụ thu nếu có).")}</p>
               ) : null}
 
               {colors.length > 1 ? (
-                <div className="cat-option-block">
-                  <h2>{colorAxisLabel} <span>{color || "Chọn"}</span></h2>
+                <div className={`cat-option-block${nudge === "color" ? " is-nudge" : ""}`} ref={colorBlock}>
+                  <h2>{colorAxisLabel} <span>{color || t("Chọn")}</span></h2>
                   <div className="cat-option-options">
                     {colors.map((option) => (
                       <button
@@ -1013,8 +1206,19 @@ export function DetailView({ id }: { id: string }) {
               ) : null}
 
               {sizesForColor.length > 1 ? (
-                <div className="cat-option-block">
-                  <h2>{sizeAxisLabel} <span>{size || "Chọn"}</span></h2>
+                <div
+                  className="cat-option-block"
+                  ref={sizeBlock}
+                  role="group"
+                  aria-labelledby="pdp-size-label"
+                  aria-describedby={showSizeError ? "pdp-size-error" : undefined}
+                  data-missing={showSizeError || undefined}
+                  tabIndex={-1}
+                >
+                  <div className="pdSizeHead">
+                    <h2 id="pdp-size-label">{sizeAxisLabel} <span>{size || t("Chọn")}</span></h2>
+                    {guide ? <SizeGuide kind={guide} /> : null}
+                  </div>
                   <div className="cat-option-options">
                     {sizesForColor.map((option) => {
                       const st = sizeState(stocksBySize.get(option));
@@ -1027,9 +1231,9 @@ export function DetailView({ id }: { id: string }) {
                           key={option}
                           aria-pressed={size === option}
                           disabled={out}
-                          title={out ? "Hết hàng" : undefined}
-                          aria-label={out ? `${option}, Hết hàng` : low ? `${option}, sắp hết` : option}
-                          onClick={() => { setSize(option); setStockAlert(""); setAddNotice(""); setAddError(""); }}
+                          title={out ? t("Hết hàng") : undefined}
+                          aria-label={out ? t("{0}, Hết hàng", [option]) : low ? t("{0}, sắp hết", [option]) : option}
+                          onClick={() => { setSize(option); setMissingSize(false); setNudge(null); setStockAlert(""); setAddNotice(""); setAddError(""); }}
                         >
                           {low ? <span className="cat-lowdot" aria-hidden="true" /> : null}
                           <span>{option}</span>
@@ -1037,44 +1241,56 @@ export function DetailView({ id }: { id: string }) {
                       );
                     })}
                   </div>
-                  {lowNote ? <p className="cat-low-note" role="status">{lowNote}</p> : inStockNote ? <p className="cat-ok-note" role="status">{inStockNote}</p> : null}
+                  <p id="pdp-size-error" className="pdSizeError" role="status">
+                    {showSizeError ? t("Chọn {0} để thêm vào giỏ.", [optionPrompt(sizeAxisLabel)]) : null}
+                  </p>
+                  {lowNote ? <p className="cat-low-note" role="status">{t.text(lowNote)}</p> : null}
                 </div>
-              ) : sizesForColor.length === 1 && lowNote ? (
-                <p className="cat-low-note" role="status">{lowNote}</p>
-              ) : sizesForColor.length === 1 && inStockNote ? (
-                <p className="cat-ok-note" role="status">{inStockNote}</p>
+              ) : guide || lowNote ? (
+                <div className="pdSizeHead">
+                  {lowNote ? <p className="cat-low-note" role="status">{t.text(lowNote)}</p> : null}
+                  {guide ? <SizeGuide kind={guide} /> : null}
+                </div>
               ) : null}
 
               {!variants.length ? (
-                <p className="cat-readonly-note">Sản phẩm này chưa có lựa chọn màu hoặc kích thước.</p>
+                <p className="cat-readonly-note">{t("Sản phẩm này chưa có lựa chọn màu hoặc kích thước.")}</p>
               ) : null}
 
               {/* R5: không còn dòng "Cỡ có sẵn" thừa — các pill cỡ đã liệt kê đủ. */}
 
               <div className="cat-buy-row">
-                <div className="cat-stepper" aria-label="Số lượng">
-                  <button type="button" aria-label="Giảm số lượng" disabled={cappedQty <= 1} onClick={() => { setStockAlert(""); setQuantity((q) => Math.max(1, Math.min(q, cappedQty) - 1)); }}>−</button>
-                  <span aria-live="polite"><span key={cappedQty} className="qty-tick">{cappedQty}</span></span>
-                  <button type="button" aria-label="Tăng số lượng" disabled={cappedQty >= MAX_LINE_QTY || (remaining !== null && cappedQty >= Math.max(remaining, 0))} title={cartFull ? "Bạn đã thêm hết số lượng còn lại vào giỏ" : undefined} onClick={() => { setStockAlert(""); setQuantity(Math.min(MAX_LINE_QTY, cappedQty + 1)); }}>+</button>
+                <QuantityStepper
+                  key={`${product.id}:${skuId ?? ""}`}
+                  value={cappedQty}
+                  max={qtyMax}
+                  cartFull={cartFull}
+                  onCommit={(next) => { setStockAlert(""); setQuantity(next); }}
+                />
+                <div className="cat-buy-actions">
+                  <button ref={buyButton} className="cat-button cat-outline" type="button" disabled={addBusy || authState === "checking" || soldOut || cartFull || (!selected && !needColor && !needSize)} aria-busy={(addBusy && !buyBusy) || undefined} aria-describedby={stockAlert ? "cat-stock-alert" : undefined} onClick={(event) => void addToCart(false, event.currentTarget)}>
+                    {buyLabel}
+                  </button>
+                  <button ref={buyNowButton} className="cat-button cat-primary cat-buy-now" type="button" disabled={addBusy || authState === "checking" || soldOut || (!selected && !needColor && !needSize)} aria-busy={buyBusy || undefined} aria-describedby={stockAlert ? "cat-stock-alert" : undefined} onClick={(event) => void addToCart(true, event.currentTarget)}>
+                    {buyNowLabel}
+                  </button>
                 </div>
-                <button className="cat-button cat-primary" type="button" disabled={!selected || addBusy || soldOut || cartFull} aria-describedby={stockAlert ? "cat-stock-alert" : undefined} onClick={addToCart}>
-                  {addBusy ? "Đang thêm…" : soldOut ? "Hết hàng" : cartFull ? "Đã có đủ trong giỏ" : "Thêm vào giỏ"}
-                </button>
               </div>
+              {inStockNote ? <p className="cat-ok-note" role="status">{t.text(inStockNote)}</p> : null}
               {stockAlert ? (
                 <p id="cat-stock-alert" className="cat-stock-alert" role="alert">
-                  {stockAlert} <Link className="cat-text-button" href="/gio-hang">Xem giỏ hàng</Link>
+                  {t.text(stockAlert)} <Link className="cat-text-button" href="/gio-hang">{t("Xem giỏ hàng")}</Link>
                 </p>
               ) : null}
-              {needColor || needSize || (!selected && variants.length > 0 && !ambiguous) || ambiguous ? (
+              {needColor || (!selected && !needSize && variants.length > 0) ? (
                 <p className="cat-readonly-note" role="status" id="cat-buy-note">
-                  {needColor ? `Chọn ${colorAxisLabel.toLowerCase()} để thêm vào giỏ.` : needSize ? `Chọn ${sizeAxisLabel.toLowerCase()} để thêm vào giỏ.` : "Phiên bản chưa xác định được — liên hệ cửa hàng để được tư vấn."}
+                  {needColor ? t("Chọn {0} để thêm vào giỏ.", [optionPrompt(colorAxisLabel)]) : t("Mẫu này chưa đặt mua được. Liên hệ cửa hàng để được tư vấn.")}
                 </p>
               ) : null}
-              {addNotice ? <p className="cat-readonly-note" role="status">{addNotice}{addNotice.includes("Đăng nhập") ? <> <Link className="cat-text-button" href="/dang-nhap?next=%2Fgio-hang">Đăng nhập →</Link></> : null}</p> : null}
+              {addNotice ? <p className="cat-readonly-note" role="status">{t.text(addNotice)}{addNotice.includes(t("Đăng nhập")) ? <> <CustomerAuthLink className="cat-text-button">{t("Đăng nhập →")}</CustomerAuthLink></> : null}</p> : null}
               {/* Warm stock note: small inline copy under the add-to-cart row,
                   always in DOM with min-height so success/error swaps cause no layout jump. */}
-              <p className="cat-stock-note" role="status" aria-live="polite">{addError}</p>
+              <p className="cat-stock-note" role="status" aria-live="polite">{t.text(addError)}</p>
 
               <div className="pdActions">
                 <FavoriteHeart productId={product.id} label size={18} />
@@ -1083,14 +1299,14 @@ export function DetailView({ id }: { id: string }) {
 
               <div className="cat-disclosures">
                 <details>
-                  <summary>Thông tin sản phẩm</summary>
+                  <summary>{t("Thông tin sản phẩm")}</summary>
                   <dl className="cat-attr-list">
-                    {product.categoryName ? (<div><dt>Danh mục</dt><dd>{product.categoryName}</dd></div>) : null}
-                    {product.material ? (<div><dt>Chất liệu</dt><dd>{product.material}</dd></div>) : null}
-                    {product.style ? (<div><dt>Kiểu dáng</dt><dd>{product.style}</dd></div>) : null}
-                    {product.brandName ? (<div><dt>Thương hiệu</dt><dd>{product.brandName}</dd></div>) : null}
-                    {!product.categoryName && !product.material && !product.style && !product.brandName && !product.description ? (
-                      <div><dt>Thông tin</dt><dd>Chưa có thông tin bổ sung.</dd></div>
+                    {categoryLabel ? (<div><dt>{t("pdp.category")}</dt><dd>{categoryLabel}</dd></div>) : null}
+                    {product.material ? (<div><dt>{t("Chất liệu")}</dt><dd>{product.material}</dd></div>) : null}
+                    {product.style ? (<div><dt>{t("Kiểu dáng")}</dt><dd>{product.style}</dd></div>) : null}
+                    {product.brandName ? (<div><dt>{t("pdp.brand")}</dt><dd>{product.brandName}</dd></div>) : null}
+                    {!categoryLabel && !product.material && !product.style && !product.brandName && !product.description ? (
+                      <div><dt>{t("Thông tin")}</dt><dd>{t("Chưa có thông tin bổ sung.")}</dd></div>
                     ) : null}
                   </dl>
                   {product.description ? (
@@ -1101,15 +1317,15 @@ export function DetailView({ id }: { id: string }) {
                       ))}
                     </div>
                   ) : null}
-                  {product.sourceHost ? (
-                    <p className="cat-source-inline">
-                      Tham khảo: {product.sourceUrl ? (<a href={product.sourceUrl} target="_blank" rel="noopener noreferrer">{product.sourceHost}</a>) : product.sourceHost}
-                    </p>
-                  ) : null}
                 </details>
-                <details>
-                  <summary>Giao hàng &amp; đổi trả</summary>
-                  <div className="cat-tech-body">Liên hệ cửa hàng để biết chính sách giao hàng và đổi trả hiện hành.</div>
+                <details onToggle={(event) => { if (event.currentTarget.open) setDeliveryOpened(true); }}>
+                  <summary>{t("Giao hàng & đổi trả")}</summary>
+                  <div className="cat-tech-body">
+                    {deliveryOpened && (authState === "authenticated" || authState === "demo")
+                      ? <DeliveryEstimate quantity={cappedQty} />
+                      : null}
+                    {t("Liên hệ cửa hàng để biết chính sách giao hàng và đổi trả hiện hành.")}
+                  </div>
                 </details>
               </div>
             </section>
@@ -1119,6 +1335,21 @@ export function DetailView({ id }: { id: string }) {
           <RecentlyViewedRail currentId={product.id} />
           </>
         ) : null}
+        {product ? (
+          <div ref={buyBar} className={`cat-buybar${showBuyBar ? " is-on" : ""}`} inert={!showBuyBar}>
+            <div className="cat-buybar-price">
+              <strong>{formatVnd(price)}</strong>
+              {sale ? <s>{formatVnd(regularPrice)}</s> : null}
+            </div>
+            <button className="cat-button cat-outline" type="button" disabled={addBusy || authState === "checking" || soldOut || cartFull || (!selected && !needColor && !needSize)} onClick={(event) => void addToCart(false, event.currentTarget)}>
+              {buyLabel}
+            </button>
+            <button className="cat-button cat-primary" type="button" disabled={addBusy || authState === "checking" || soldOut || (!selected && !needColor && !needSize)} aria-busy={buyBusy || undefined} onClick={(event) => void addToCart(true, event.currentTarget)}>
+              {buyNowLabel}
+            </button>
+          </div>
+        ) : null}
+        <ActionToastHost lift={showBuyBar} />
         <ImageDialog
           viewer={viewer}
           motionOK={motionOK}

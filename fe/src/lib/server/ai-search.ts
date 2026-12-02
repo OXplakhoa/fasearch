@@ -1,11 +1,12 @@
 import type { NextRequest } from "next/server";
-import { readJsonObject } from "@/lib/server/customer-auth";
+import { normalizeSale } from "@/lib/customer-catalog";
+import { authCookie, readJsonObject } from "@/lib/server/customer-auth";
 
 const BE = process.env.FASEARCH_BACKEND_URL?.replace(/\/+$/, "") || "http://127.0.0.1:18126";
 const MAX_FILE = 5 * 1024 * 1024;
 const MAX_QUERY = 200;
 
-type UpstreamItem = { id?: unknown; score?: unknown; productId?: unknown; productName?: unknown; brandName?: unknown; price?: unknown; imageUrl?: unknown; colors?: unknown };
+type UpstreamItem = { id?: unknown; score?: unknown; productId?: unknown; productName?: unknown; brandName?: unknown; price?: unknown; imageUrl?: unknown; colors?: unknown; salePrice?: unknown; salePercent?: unknown; saleEndsAt?: unknown };
 type Upstream = { success?: boolean; message?: string; result?: { total?: unknown; items?: unknown } };
 
 function jsonError(message: string, status: number, code = "AI_SEARCH_ERROR") {
@@ -29,8 +30,10 @@ function normalize(payload: Upstream) {
     const name = typeof item.productName === "string" ? item.productName.trim() : "";
     const price = typeof item.price === "number" && Number.isFinite(item.price) ? item.price : null;
     if (!sourceId || score === null || productId === null || !name || price === null) throw new Error("AI_INVALID_RESULT");
+    const sale = normalizeSale(item, price);
     return {
       sourceId, score, productId, name, price,
+      ...(sale?.endsAt ? { salePrice: sale.salePrice, salePercent: sale.percent, saleEndsAt: sale.endsAt } : {}),
       brandName: typeof item.brandName === "string" && item.brandName ? item.brandName : null,
       imageUrl: catalogImage(item.imageUrl),
       colors: Array.isArray(item.colors) ? item.colors.filter((c): c is string => typeof c === "string" && c.length > 0) : [],
@@ -39,11 +42,33 @@ function normalize(payload: Upstream) {
   return { total: results.length, results };
 }
 
+const IP_LITERAL = /^[0-9a-fA-F:.]{2,45}$/;
+
+/**
+ * Danh tính gửi lên BE: phiên đăng nhập (nếu có) để BE miễn giới hạn khách, và IP thật do Cloudflare
+ * gắn (cloudflared ghi đè CF-Connecting-IP; FE chỉ lắng nghe 127.0.0.1 nên không ai gọi thẳng được).
+ * BE chỉ tin header này khi kết nối đến từ loopback.
+ */
+export function identityHeaders(request: NextRequest): Record<string, string> {
+  const out: Record<string, string> = {};
+  const token = authCookie(request);
+  if (token) out.authorization = `Bearer ${token}`;
+  const ip = request.headers.get("cf-connecting-ip")?.trim() ?? "";
+  if (IP_LITERAL.test(ip)) out["cf-connecting-ip"] = ip;
+  return out;
+}
+
 async function forward(path: string, body: BodyInit, headers: Record<string, string>): Promise<Response> {
   try {
     const upstream = await fetch(`${BE}${path}`, { method: "POST", headers: { accept: "application/json", ...headers }, body, cache: "no-store", signal: AbortSignal.timeout(60000) });
     let payload: Upstream | null = null;
     try { payload = (await upstream.json()) as Upstream; } catch {}
+    if (upstream.status === 429) {
+      const retry = Number(upstream.headers.get("retry-after"));
+      const res = jsonError(payload?.message || "Bạn đã hết lượt tìm AI cho khách.", 429, "GUEST_SEARCH_LIMIT");
+      if (Number.isFinite(retry) && retry > 0) res.headers.set("retry-after", String(Math.floor(retry)));
+      return res;
+    }
     if (!upstream.ok || !payload?.success) return jsonError(payload?.message || "Dịch vụ tìm kiếm AI không khả dụng.", upstream.status || 503, "AI_UPSTREAM_ERROR");
     try { return Response.json({ success: true, code: 200, message: "Tìm kiếm AI thành công", result: normalize(payload) }, { headers: { "cache-control": "no-store" } }); }
     catch { return jsonError("Máy chủ AI trả về kết quả không hợp lệ.", 502, "AI_INVALID_RESULT"); }
@@ -53,12 +78,13 @@ async function forward(path: string, body: BodyInit, headers: Record<string, str
 }
 
 export async function aiSearch(request: NextRequest, mode: string): Promise<Response> {
+  const identity = identityHeaders(request);
   if (mode === "text") {
     const parsed = await readJsonObject(request); if (!parsed.ok) return parsed.response;
     const query = typeof parsed.body.query === "string" ? parsed.body.query.trim() : "";
     if (!query || [...query].length > MAX_QUERY) return jsonError("Nhập mô tả 1–200 ký tự.", 400, "INVALID_QUERY");
     const limit = typeof parsed.body.limit === "number" && Number.isInteger(parsed.body.limit) && parsed.body.limit >= 1 && parsed.body.limit <= 24 ? parsed.body.limit : 12;
-    return forward("/api/v1/search/text", JSON.stringify({ query, limit }), { "content-type": "application/json" });
+    return forward("/api/v1/search/text", JSON.stringify({ query, limit }), { ...identity, "content-type": "application/json" });
   }
   if (mode !== "image" && mode !== "multimodal") return jsonError("Chế độ tìm kiếm chưa hỗ trợ.", 400, "INVALID_MODE");
   let form: FormData;
@@ -75,9 +101,9 @@ export async function aiSearch(request: NextRequest, mode: string): Promise<Resp
     if (!query || [...query].length > MAX_QUERY) return jsonError("Nhập mô tả bổ sung 1–200 ký tự.", 400, "INVALID_QUERY");
     const weight = Number(form.get("text_weight") ?? 0.5);
     out.append("query", query); out.append("text_weight", String(Number.isFinite(weight) && weight >= 0 && weight <= 1 ? weight : 0.5));
-    return forward("/api/v1/search/multimodal", out, {});
+    return forward("/api/v1/search/multimodal", out, identity);
   }
-  return forward("/api/v1/search/image", out, {});
+  return forward("/api/v1/search/image", out, identity);
 }
 
 export async function aiImage(request: NextRequest): Promise<Response> {

@@ -1,4 +1,5 @@
 import { catalogUpstream, jsonError, readJson, resolveCatalogImage } from "@/lib/catalog-upstream";
+import { CATALOG_PAGE_SIZE } from "@/lib/customer-catalog";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,7 @@ export async function GET(request: Request) {
     return jsonError("Khoảng giá chưa hợp lệ.", 400);
   }
   const page = intInRange(url.searchParams.get("page"), 0, 10000) ?? 0;
-  const size = intInRange(url.searchParams.get("size"), 1, 24) ?? 6;
+  const size = intInRange(url.searchParams.get("size"), 1, 24) ?? CATALOG_PAGE_SIZE;
   const sortRaw = url.searchParams.get("sort") ?? "id,desc";
   const sort = SORTS.has(sortRaw) ? sortRaw : "id,desc";
 
@@ -74,6 +75,6 @@ export async function GET(request: Request) {
       { status: upstream.status },
     );
   } catch {
-    return jsonError("Không kết nối được máy chủ danh mục.", 503);
+    return jsonError("Mạng đang chập chờn. Thử lại nhé.", 503);
   }
 }

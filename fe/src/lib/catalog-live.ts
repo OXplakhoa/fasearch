@@ -4,7 +4,7 @@
 
 /** 400–500ms: đủ để gom nhịp gõ, vẫn thấy phản hồi tức thời. */
 export const KEYWORD_DEBOUNCE_MS = 500;
-/** Chỉ hiện skeleton khi chưa có dữ liệu và đã chờ lâu hơn ngưỡng này. */
+/** Chỉ chạy vệt quét nếu lúc tải đầu đã chờ lâu hơn ngưỡng này. */
 export const SLOW_LOAD_MS = 250;
 
 /** Có nên hẹn một lần commit từ khóa? Không khi trùng đã commit hoặc đang soạn IME. */

@@ -15,6 +15,6 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     }
     return Response.json({ ...payload, result: payload.result.map((p) => ({ ...p, imageUrl: resolveCatalogImage(p.imageUrl as string | null | undefined) })) }, { status: upstream.status });
   } catch {
-    return jsonError("Không kết nối được máy chủ danh mục.", 503);
+    return jsonError("Mạng đang chập chờn. Thử lại nhé.", 503);
   }
 }

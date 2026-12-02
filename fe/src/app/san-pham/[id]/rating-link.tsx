@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/provider";
 
 import { useEffect, useState } from "react";
 import { REVIEWS_CHANGED_EVENT, fetchReviewSummary, type ReviewSummary } from "@/lib/review-client";
@@ -6,6 +7,7 @@ import { Stars } from "./stars";
 
 /** Dòng sao + số đánh giá ngay dưới tên sản phẩm; bấm cuộn tới #danh-gia. */
 export function RatingLink({ productId }: { productId: number }) {
+  const t = useT();
   const [summary, setSummary] = useState<ReviewSummary | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -34,8 +36,8 @@ export function RatingLink({ productId }: { productId: number }) {
   return summary.count === 0 ? (
     <p className="pdRatingLine">
       <a className="pdRatingAnchor" href="#danh-gia" onClick={jump}>
-        <Stars value={0} size={16} label="Chưa có đánh giá" />
-        <span className="pdRatingText">Chưa có đánh giá</span>
+        <Stars value={0} size={16} label={t("Chưa có đánh giá")} />
+        <span className="pdRatingText">{t("Chưa có đánh giá")}</span>
       </a>
     </p>
   ) : (
@@ -43,7 +45,7 @@ export function RatingLink({ productId }: { productId: number }) {
       <a className="pdRatingAnchor" href="#danh-gia" onClick={jump}>
         <Stars value={summary.average} size={16} />
         <strong>{summary.average.toFixed(1)}</strong>
-        <span className="pdRatingText">({summary.count.toLocaleString("vi-VN")} đánh giá)</span>
+        <span className="pdRatingText">{t("({0} đánh giá)", [summary.count.toLocaleString(t.locale)])}</span>
       </a>
     </p>
   );

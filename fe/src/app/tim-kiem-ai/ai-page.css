@@ -100,13 +100,15 @@ html[data-theme="dark"] .aiPage .ai-input {
 }
 
 .aiPage .mode-switch {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 12px;
   margin-bottom: 24px;
   border-bottom: 1px solid var(--panel-line);
 }
 .aiPage .mode-switch button {
+  flex: 0 1 auto;
   min-height: 42px;
   margin-bottom: -1px;
   padding: 6px 2px 11px;
@@ -116,6 +118,7 @@ html[data-theme="dark"] .aiPage .ai-input {
   background: transparent;
   font: inherit;
   font-size: 14px;
+  white-space: nowrap;
   cursor: pointer;
 }
 .aiPage .mode-switch button[aria-pressed="true"] {
@@ -168,21 +171,6 @@ html[data-theme="dark"] .aiPage .ai-input {
 .aiPage .reference-compact:focus-within {
   outline: 2px solid var(--panel-focus);
   outline-offset: 3px;
-}
-.aiPage .reference-thumb {
-  grid-area: thumb;
-  width: 52px;
-  height: 66px;
-  border-radius: 4px;
-  object-fit: contain;
-  background: var(--panel-field-bg);
-}
-.aiPage .reference-thumb-fail {
-  display: grid;
-  place-items: center;
-  color: var(--panel-muted);
-  font-size: 9px;
-  text-align: center;
 }
 .aiPage .reference-meta {
   grid-area: meta;
@@ -242,13 +230,25 @@ html[data-theme="dark"] .aiPage .ai-input {
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
+  transition: transform 150ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), background-color 150ms ease;
 }
-.aiPage .search-submit:hover {
-  background: #c8e35f;
+@media (hover: hover) and (pointer: fine) {
+  .aiPage .search-submit:not(:disabled):hover {
+    background: #c8e35f;
+  }
+}
+.aiPage .search-submit:not(:disabled):active {
+  transform: scale(0.97);
 }
 .aiPage .search-submit:disabled {
   cursor: not-allowed;
   opacity: 0.6;
+}
+.aiPage .search-submit[data-busy="true"]:disabled {
+  opacity: 1;
+  cursor: progress;
+  background: var(--st-citron, #d6ef72);
+  box-shadow: inset 0 0 0 1.5px rgb(37 43 12 / 0.18);
 }
 .aiPage .panel-note {
   margin: 12px 0 0;
@@ -517,20 +517,6 @@ html[data-theme="dark"] .aiPage .ai-input {
   color: var(--st-ink-soft);
   font-size: 11px;
   text-decoration: underline;
-}
-.aiPage .skeleton-card {
-  min-height: 300px;
-  aspect-ratio: 4 / 5;
-  border-radius: 4px;
-  background: var(--st-select);
-}
-/* Final frozen correction (styles.css:848): placeholders follow result columns,
- * không tràn ở 320/390; không dùng overflow clipping để che lỗi. */
-.aiPage .ai-output .skeleton-card {
-  min-width: 0;
-  width: 100%;
-  min-height: 0;
-  aspect-ratio: 4 / 5;
 }
 .aiPage .search-status {
   margin: 0 0 14px;
@@ -838,3 +824,24 @@ html[data-theme="dark"] .aiPage .ai-input {
 
 /* Gợi ý dán ảnh từ clipboard trong nút chọn ảnh. */
 .aiPage .upload-select .upload-paste-hint { opacity: 0.72; font-size: 0.86em; font-weight: 400; }
+
+@media (prefers-reduced-motion: reduce) {
+  .aiPage .search-submit {
+    transition: none;
+  }
+  .aiPage .search-submit:not(:disabled):active {
+    transform: none;
+  }
+}
+html[data-motion="off"] .aiPage .search-submit {
+  transition: none;
+}
+html[data-motion="off"] .aiPage .search-submit:not(:disabled):active {
+  transform: none;
+}
+
+.aiPage .ai-result-status {
+  display: inline-grid;
+  justify-items: end;
+}
+.aiPage .ai-result-status > span { grid-area: 1 / 1; }

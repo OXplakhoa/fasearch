@@ -1,21 +1,40 @@
 "use client";
+import { CustomerAuthLink } from "@/components/customer-auth/customer-auth-link";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 
 import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { StorefrontShell } from "@/components/storefront/storefront-shell";
-import { ProductCard, type CardProduct } from "@/components/storefront/product-card";
-import { colorSwatch } from "@/lib/color-swatch";
+import { ProductCard } from "@/components/storefront/product-card";
+import {
+  AiGuestLimitBanner,
+  AiReferenceThumb,
+  AiScanOverlay,
+  AiSearchIcon,
+  AiSkeletonGrid,
+  AiSquiggleIcon,
+  AiUploadIcon,
+  fileToDataUrl,
+  runAiSearchRequest,
+} from "@/components/ai/ai-search-shared";
+import { fetchCatalogProduct } from "@/lib/customer-catalog";
 import { authMe, type AuthIdentity } from "@/lib/customer-auth-client";
 import { recordSearchHistory } from "@/lib/customer-account-client";
-import { searchAi, type AiSearchMode } from "@/lib/ai-client";
-import { parseAiResults, validateQuery, type AiHit } from "@/lib/ai-search";
+import type { AiSearchMode } from "@/lib/ai-client";
+import { normalizeImage } from "@/lib/image-normalize";
 import {
-  AI_MAX_BYTES,
-  checkImageDimensions,
+  AI_LONG_WAIT_MS,
+  AI_PENDING_KEY,
+  consumeAiHandoff,
+  hitToCard,
+} from "@/lib/ai-handoff";
+import { validateQuery, type AiHit } from "@/lib/ai-search";
+import {
+  composedFallbackMode,
   validateComposed,
   validateImageFile,
-  type AiMode,
-} from "@/lib/ai-full";
+  type AiMode, AI_MODES, AI_COMBINED_ENABLED } from "@/lib/ai-full";
 import {
   AI_EXAMPLES,
   AI_MODE_HINTS,
@@ -26,24 +45,7 @@ import {
 } from "./ai-fixtures";
 import "./ai-page.css";
 
-/* ---------- Icons: exact 20x20 reference geometry (app.js icon()) ---------- */
-
-function AiSearchIcon({ size = 19 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <circle cx="8.8" cy="8.8" r="5.8" />
-      <path d="m13.2 13.2 4 4" />
-    </svg>
-  );
-}
-
-function AiUploadIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <path d="M10 13V3m-4 4 4-4 4 4M3 12v5h14v-5" />
-    </svg>
-  );
-}
+const SKELETON_COUNT = 8;
 
 /* ---------- Media with explicit failure states ---------- */
 
@@ -58,12 +60,12 @@ function AiPhotoFrame({
   eager?: boolean;
   forceFail?: boolean;
 }) {
+  const t = useT();
   const [failed, setFailed] = useState(forceFail);
   if (failed) {
     return (
-      <span className="ai-img-fail" role="img" aria-label={`Không tải được ảnh: ${photo.alt}`}>
-        Không tải được ảnh minh họa
-      </span>
+      <span className="ai-img-fail" role="img" aria-label={t("Không tải được ảnh: {0}", [photo.alt])}>
+        {t("Không tải được ảnh minh họa")}</span>
     );
   }
   return (
@@ -71,7 +73,7 @@ function AiPhotoFrame({
     <img
       className={className}
       src={photo.src}
-      alt={photo.alt}
+      alt={t.text(photo.alt)}
       loading={eager ? "eager" : "lazy"}
       decoding="async"
       referrerPolicy="no-referrer"
@@ -87,12 +89,18 @@ type DoneState = {
   mock?: boolean;
 };
 
+/** Một bộ kết quả mới → khóa mới → lưới mount lại để nhịp hiện thẻ chạy lại. */
+function resultSetKey(done: DoneState): string {
+  return `${done.label}|${done.hits.length}|${done.hits.slice(0, 4).map((hit) => hit.sourceId).join(",")}`;
+}
+
 type SearchState =
   | { kind: "idle" }
-  | { kind: "loading" }
+  | { kind: "loading"; label?: string; previous?: DoneState }
   | DoneState
   | { kind: "error"; message: string }
   | { kind: "session"; message: string }
+  | { kind: "limit" }
   | { kind: "forbidden"; message: string };
 
 type FieldError = { message: string; target: "query" | "file" } | null;
@@ -111,49 +119,24 @@ function mockHits(): AiHit[] {
   }));
 }
 
-function previewSearchState(preview: PreviewState | null): SearchState {
+function previewSearchState(preview: PreviewState | null, t: Translator): SearchState {
   if (!preview) return { kind: "idle" };
-  if (preview === "pending") return { kind: "loading" };
+  if (preview === "pending") return { kind: "loading", label: "" };
   if (preview === "results" || preview === "imagefail") {
     return {
       kind: "done",
       hits: mockHits(),
-      label: "“Áo thun đen, dáng rộng, phối quần jeans”",
+      label: t("“Áo thun đen, dáng rộng, phối quần jeans”"),
       mock: true,
     };
   }
   if (preview === "empty") {
-    return { kind: "done", hits: [], label: "“Áo màu trắng, dáng rộng”", mock: true };
+    return { kind: "done", hits: [], label: t("“Áo màu trắng, dáng rộng”"), mock: true };
   }
-  if (preview === "error") return { kind: "error", message: "Không thể tìm kiếm mẫu. Hãy thử lại." };
-  if (preview === "session") return { kind: "session", message: "Phiên đăng nhập đã hết. Đăng nhập lại rồi tìm tiếp." };
-  if (preview === "forbidden") return { kind: "forbidden", message: "Tài khoản của bạn không có quyền tìm bằng AI." };
+  if (preview === "error") return { kind: "error", message: t("Không thể tìm kiếm mẫu. Hãy thử lại.") };
+  if (preview === "session") return { kind: "session", message: t("Phiên đăng nhập đã hết. Đăng nhập lại rồi tìm tiếp.") };
+  if (preview === "forbidden") return { kind: "forbidden", message: t("Tài khoản của bạn không có quyền tìm bằng AI.") };
   return { kind: "idle" };
-}
-
-function errorMessage(status: number): string {
-  if (status === 400) return "Yêu cầu chưa hợp lệ. Kiểm tra mô tả/ảnh rồi thử lại.";
-  if (status === 413) return "Ảnh quá lớn. Chọn ảnh nhỏ hơn rồi thử lại.";
-  if (status === 415) return "Định dạng ảnh chưa được hỗ trợ. Chọn ảnh JPEG hoặc PNG.";
-  if (status === 502) return "Máy chủ trả về không đúng định dạng. Thử lại sau ít phút.";
-  if (status === 503) return "Tìm kiếm AI tạm thời chưa sẵn sàng. Thử lại sau ít phút.";
-  return "Không kết nối được máy chủ. Giữ nguyên đầu vào rồi thử lại.";
-}
-
-/* ---------- Kết quả: thẻ sản phẩm dùng chung với catalog ---------- */
-
-function hitToCard(hit: AiHit): CardProduct {
-  const swatches = hit.colors.map(colorSwatch).filter((c): c is string => c !== null);
-  const dots = swatches.slice(0, 4);
-  return {
-    id: hit.productId,
-    name: hit.name,
-    price: hit.price,
-    image: hit.imageUrl ?? undefined,
-    colors: dots,
-    moreColors: hit.colors.length > dots.length ? hit.colors.length - dots.length : undefined,
-    href: `/san-pham/${hit.productId}`,
-  };
 }
 
 /* ---------- Example board ---------- */
@@ -165,11 +148,11 @@ function ExamplesBoard({
   selected: string;
   onPick: (exampleId: string) => void;
 }) {
+  const t = useT();
   return (
     <>
       <div className="examples-heading">
-        <h2>Gợi ý để bắt đầu</h2>
-        <p>Chọn một ảnh mẫu để điền sẵn mô tả, chưa tìm ngay.</p>
+        <h2>{t("Gợi ý để bắt đầu")}</h2>
       </div>
       <div className="examples-board">
         {AI_EXAMPLES.map((example) => (
@@ -178,16 +161,16 @@ function ExamplesBoard({
             className={`search-example ${example.layout}`}
             type="button"
             aria-pressed={selected === example.id}
-            aria-label={`Dùng mô tả ${example.query}: chuyển sang tìm bằng chữ, điền vào ô mô tả, chưa tìm ngay`}
+            aria-label={t("Dùng mô tả {0}: chuyển sang tìm bằng chữ, điền vào ô mô tả, chưa tìm ngay", [t.text(example.query)])}
             onClick={() => onPick(example.id)}
           >
             <span className="example-image">
               <AiPhotoFrame photo={AI_PHOTOS[example.photo]} />
             </span>
             <span className="example-caption">
-              <span>{example.title}</span>
+              <span>{t.text(example.title)}</span>
               <span className="example-use" aria-hidden="true">
-                <span className="use-verb">Dùng mô tả</span><AiSearchIcon size={17} />
+                <span className="use-verb">{t("Dùng mô tả")}</span><AiSearchIcon size={17} />
               </span>
             </span>
           </button>
@@ -199,7 +182,18 @@ function ExamplesBoard({
 
 /* ---------- Main view ---------- */
 
-export function AiSearchView({ preview }: { preview: PreviewState | null }) {
+export function AiSearchView({
+  preview,
+  initialPhotoId = null,
+  initialQuery = null,
+  initialHandoff = false,
+}: {
+  preview: PreviewState | null;
+  initialPhotoId?: number | null;
+  initialQuery?: string | null;
+  initialHandoff?: boolean;
+}) {
+  const t = useT();
   const isPreview = Boolean(preview);
   const [me, setMe] = useState<AuthIdentity | null>(null);
   const [checking, setChecking] = useState(!isPreview);
@@ -207,12 +201,14 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
   const [query, setQuery] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [state, setState] = useState<SearchState>(() => previewSearchState(preview));
+  const [state, setState] = useState<SearchState>(() => previewSearchState(preview, t));
   const [fieldError, setFieldError] = useState<FieldError>(null);
   const [selectedExample, setSelectedExample] = useState("");
   const [previewFailed, setPreviewFailed] = useState(false);
+  const [slowWait, setSlowWait] = useState(false);
 
   const generationRef = useRef(0);
+  const pendingRef = useRef<{ mode: AiMode; query: string; file: File | null } | null>(null);
   const opRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -239,7 +235,7 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
   }, [isPreview]);
 
   useEffect(() => {
-    if (state.kind === "error" || state.kind === "session" || state.kind === "forbidden") errorRef.current?.focus();
+    if (state.kind === "error" || state.kind === "session" || state.kind === "limit" || state.kind === "forbidden") errorRef.current?.focus({ preventScroll: true });
   }, [state]);
 
   // Object URL cleanup on replace/unmount.
@@ -268,7 +264,8 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
       abortRef.current = null;
       opRef.current = null;
     }
-    setState((current) => (current.kind === "loading" ? { kind: "idle" } : current));
+    setSlowWait(false);
+    setState((current) => (current.kind === "loading" ? current.previous ?? { kind: "idle" } : current));
   }
 
   function isOwner(owner: number) {
@@ -280,36 +277,47 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
     requestAnimationFrame(() => fileInputRef.current?.focus());
   }
 
+  const pickTicketRef = useRef(0);
+  const [preparing, setPreparing] = useState(false);
   function onFile(files: FileList | null) {
     if (!files || files.length === 0) return;
     pickFile(files[0]);
   }
 
-  function pickFile(next: File) {
+  async function pickFile(original: File) {
     invalidatePending();
+    const ticket = ++pickTicketRef.current;
+    setPreparing(true);
+    let next: File;
     try {
+      if (original.size <= 0) throw new Error("empty");
+      next = await normalizeImage(original);
       validateImageFile(next);
-    } catch (error) {
-      setFieldError({ message: error instanceof Error ? error.message : "Ảnh chưa hợp lệ.", target: "file" });
+    } catch {
+      if (ticket !== pickTicketRef.current) return;
+      setPreparing(false);
+      setFieldError({ message: t("Ảnh này chưa đọc được. Thử ảnh JPG hoặc PNG nhé."), target: "file" });
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
+    if (ticket !== pickTicketRef.current) return;
+    setPreparing(false);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setFile(next);
     setPreviewUrl(URL.createObjectURL(next));
     setPreviewFailed(false);
     setFieldError(null);
-    setState({ kind: "idle" });
   }
 
   function removeFile() {
     invalidatePending();
+    pickTicketRef.current += 1;
+    setPreparing(false);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setFile(null);
     setPreviewUrl(null);
     setPreviewFailed(false);
     setFieldError(null);
-    setState({ kind: "idle" });
     if (fileInputRef.current) fileInputRef.current.value = "";
     requestAnimationFrame(() => fileInputRef.current?.focus());
   }
@@ -333,7 +341,7 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
       const ext = image.type === "image/jpeg" ? "jpg" : image.type === "image/png" ? "png" : image.type.split("/")[1] || "img";
       const generic = !image.name || /^image\.\w+$/i.test(image.name);
       const named = generic ? new File([image], `anh-dan-tu-clipboard.${ext}`, { type: image.type }) : image;
-      if (mode === "text") setMode(query.trim() ? "composed" : "image");
+      if (mode === "text") setMode(query.trim() && AI_COMBINED_ENABLED ? "composed" : "image");
       if (fileInputRef.current) fileInputRef.current.value = "";
       pickFile(named);
     };
@@ -345,32 +353,139 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
     return () => document.removeEventListener("paste", listener);
   }, [isPreview]);
 
+  // `?anh=<id>` (ví dụ ảnh ở Home): tải ảnh sản phẩm thật cùng origin, chuyển sang
+  // chế độ Ảnh và chọn sẵn ảnh đó — chưa tìm ngay. Lỗi thì giữ trang như bình thường.
+  const pickFileRef = useRef<(next: File) => void | Promise<void>>(() => {});
+  useEffect(() => {
+    pickFileRef.current = pickFile;
+  });
+  useEffect(() => {
+    if (isPreview || !initialPhotoId) return;
+    const controller = new AbortController();
+    (async () => {
+      const product = await fetchCatalogProduct(String(initialPhotoId), controller.signal);
+      if (!product.imageUrl || !product.imageUrl.startsWith("/")) return;
+      const response = await fetch(product.imageUrl, { signal: controller.signal });
+      if (!response.ok) return;
+      const blob = await response.blob();
+      const type = blob.type.startsWith("image/") ? blob.type : null;
+      if (!type || controller.signal.aborted) return;
+      const base = product.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || `san-pham-${initialPhotoId}`;
+      setMode("image");
+      pickFileRef.current(new File([blob], `${base}.${type === "image/png" ? "png" : "jpg"}`, { type }));
+    })().catch(() => {});
+    return () => controller.abort();
+  }, [initialPhotoId, isPreview]);
+
   function pickExample(exampleId: string) {
     const example = AI_EXAMPLES.find((item) => item.id === exampleId);
     if (!example) return;
     invalidatePending();
     setSelectedExample(example.id);
     setMode("text");
-    setQuery(example.query);
+    setQuery(t.text(example.query));
     setFieldError(null);
-    setState({ kind: "idle" });
     requestAnimationFrame(() => queryRef.current?.focus());
   }
 
-  async function decodeCheck(next: File): Promise<void> {
-    const url = URL.createObjectURL(next);
+  // Giữ ý định tìm (chế độ, mô tả, ảnh ≤3MB) qua bước đăng nhập; chỉ sống trong tab này, hết hạn sau 30 phút.
+  function savePending() {
+    const intent = pendingRef.current;
+    if (!intent) return;
     try {
-      const image = new Image();
-      await new Promise<void>((resolve, reject) => {
-        image.onload = () => resolve();
-        image.onerror = () => reject(new Error("Không đọc được ảnh. Chọn JPEG/PNG khác."));
-        image.src = url;
-      });
-      checkImageDimensions(image.naturalWidth, image.naturalHeight);
-    } finally {
-      URL.revokeObjectURL(url);
-    }
+      const base = { mode: intent.mode, query: intent.query, at: Date.now() };
+      sessionStorage.setItem(AI_PENDING_KEY, JSON.stringify(base));
+      if (intent.file && intent.file.size <= 3 * 1024 * 1024) {
+        void fileToDataUrl(intent.file).then((dataUrl) => {
+          try {
+            sessionStorage.setItem(AI_PENDING_KEY, JSON.stringify({ ...base, image: dataUrl }));
+          } catch { /* quá hạn mức: chỉ giữ chữ */ }
+        }).catch(() => {});
+      }
+    } catch { /* storage bị chặn: bỏ qua */ }
   }
+
+  const runRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    runRef.current = () => void run();
+  });
+  const [autoRun, setAutoRun] = useState(false);
+  const handoffConsumedRef = useRef(false);
+  useEffect(() => {
+    if (isPreview || checking || !me || initialPhotoId) return;
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem(AI_PENDING_KEY);
+      if (raw) sessionStorage.removeItem(AI_PENDING_KEY);
+    } catch { /* ignore */ }
+    if (!raw) return;
+    let saved: { mode?: unknown; query?: unknown; at?: unknown; image?: unknown } | null = null;
+    try { saved = JSON.parse(raw); } catch { return; }
+    if (!saved || typeof saved.at !== "number" || Date.now() - saved.at > 30 * 60 * 1000) return;
+    const savedMode = AI_MODES.find((m) => m === saved.mode);
+    if (!savedMode) return;
+    handoffConsumedRef.current = true;
+    const savedQuery = typeof saved.query === "string" ? saved.query.slice(0, 200) : "";
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot resume after login
+    setMode(savedMode);
+    setQuery(savedQuery);
+    if (savedMode === "text") {
+      if (savedQuery.trim()) setAutoRun(true);
+      return;
+    }
+    const dataUrl = typeof saved.image === "string" && /^data:image\/(jpeg|png);base64,/.test(saved.image) ? saved.image : null;
+    if (!dataUrl) return;
+    void fetch(dataUrl).then((r) => r.blob()).then((blob) => {
+      pickFileRef.current(new File([blob], blob.type === "image/png" ? "anh-tim-kiem.png" : "anh-tim-kiem.jpg", { type: blob.type }));
+      if (savedMode === "image" || savedQuery.trim()) setAutoRun(true);
+    }).catch(() => {});
+  }, [isPreview, checking, me, initialPhotoId]);
+
+  // Hand-off từ trang chủ (`?q=...` hoặc `?handoff=1` kèm ảnh trong sessionStorage): chạy 1 lần cho cả khách lẫn thành viên.
+  useEffect(() => {
+    if (isPreview || checking || initialPhotoId || handoffConsumedRef.current) return;
+    try {
+      if (me && sessionStorage.getItem(AI_PENDING_KEY)) return;
+    } catch { /* ignore */ }
+
+    if (initialQuery) {
+      handoffConsumedRef.current = true;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot handoff from homepage ?q=
+      setMode("text");
+      setQuery(initialQuery);
+      setAutoRun(true);
+      return;
+    }
+    if (initialHandoff) {
+      handoffConsumedRef.current = true;
+      const saved = consumeAiHandoff(typeof window !== "undefined" ? window.sessionStorage : null);
+      if (!saved) return;
+      if (saved.mode === "text" && saved.query) {
+        setMode("text");
+        setQuery(saved.query);
+        setAutoRun(true);
+        return;
+      }
+      if (saved.mode === "image" && saved.image) {
+        setMode("image");
+        const name = saved.fileName || "anh-tim-kiem.jpg";
+        void fetch(saved.image).then((r) => r.blob()).then((blob) => {
+          const type = blob.type === "image/png" ? "image/png" : "image/jpeg";
+          void pickFileRef.current(new File([blob], name, { type }));
+          setAutoRun(true);
+        }).catch(() => {});
+      }
+    }
+  }, [isPreview, checking, me, initialPhotoId, initialQuery, initialHandoff]);
+
+  useEffect(() => {
+    if (!autoRun) return;
+    const ready = mode === "text" ? query.trim() !== "" : file !== null;
+    if (!ready) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot resume after login or homepage handoff
+    setAutoRun(false);
+    runRef.current();
+  }, [autoRun, mode, query, file]);
 
   function focusSearchField() {
     if (mode === "image") fileInputRef.current?.focus();
@@ -397,29 +512,41 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
 
     setFieldError(null);
 
+    // Tab Kết hợp: chỉ có ảnh thì tìm bằng ảnh, chỉ có chữ thì tìm bằng chữ.
+    const effectiveMode = composedFallbackMode(mode, query, file);
+
     // Synchronous validation trước khi chiếm lock: lỗi field/auth không để lại lock.
-    if (mode === "text") {
+    if (effectiveMode === "text") {
       let q: string;
       try {
         q = validateQuery(query);
         recordedQuery = q;
       } catch (error) {
-        setFieldError({ message: error instanceof Error ? error.message : "Mô tả chưa hợp lệ.", target: "query" });
+        setFieldError({ message: error instanceof Error ? t.error(error) : t("Mô tả chưa hợp lệ."), target: "query" });
         focusField("query");
         return;
       }
       label = `“${q}”`;
       searchMode = "text";
+      if (!isPreview) {
+        const url = new URL(window.location.href);
+        if (url.searchParams.get("q") !== q || url.searchParams.has("anh") || url.searchParams.has("handoff")) {
+          url.searchParams.set("q", q);
+          url.searchParams.delete("anh");
+          url.searchParams.delete("handoff");
+          window.history.replaceState(null, "", url);
+        }
+      }
       body = JSON.stringify({ query: q, limit });
-    } else if (mode === "image") {
+    } else if (effectiveMode === "image") {
       if (!file) {
-        setFileError("Chọn 1 ảnh JPEG/PNG ≤5MiB để tìm bằng ảnh.");
+        setFileError(t("Chọn 1 ảnh để tìm bằng ảnh."));
         return;
       }
       try {
         validateImageFile(file);
       } catch (error) {
-        setFileError(error instanceof Error ? error.message : "Ảnh chưa hợp lệ.");
+        setFileError(error instanceof Error ? t.error(error) : t("Ảnh chưa hợp lệ."));
         return;
       }
       decodeFile = file;
@@ -432,13 +559,13 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
       body = form;
     } else {
       if (!file) {
-        setFileError("Chế độ kết hợp cần 1 ảnh JPEG/PNG ≤5MiB.");
+        setFileError(t("Chế độ kết hợp cần 1 ảnh."));
         return;
       }
       try {
         validateImageFile(file);
       } catch (error) {
-        setFileError(error instanceof Error ? error.message : "Ảnh chưa hợp lệ.");
+        setFileError(error instanceof Error ? t.error(error) : t("Ảnh chưa hợp lệ."));
         return;
       }
       let q = "";
@@ -446,7 +573,7 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
         q = validateComposed(query, file).q;
         recordedQuery = q;
       } catch (error) {
-        setFieldError({ message: error instanceof Error ? error.message : "Từ khóa chưa hợp lệ.", target: "query" });
+        setFieldError({ message: error instanceof Error ? t.error(error) : t("Từ khóa chưa hợp lệ."), target: "query" });
         focusField("query");
         return;
       }
@@ -460,10 +587,7 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
       body = form;
     }
 
-    if (!me) {
-      setState({ kind: "session", message: "Cần đăng nhập để tìm bằng AI." });
-      return;
-    }
+    pendingRef.current = { mode, query: recordedQuery && effectiveMode !== "image" ? recordedQuery : "", file: decodeFile };
 
     // Lock BEFORE the first await (image/composed decode included). A second
     // synchronous submit sees opRef and returns; UI shows loading immediately.
@@ -471,69 +595,55 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
     opRef.current = owner;
     const controller = new AbortController();
     abortRef.current = controller;
-    setState({ kind: "loading" });
-    let stage: "decode" | "request" | "json" = "decode";
+    setSlowWait(false);
+    setState((current) => ({
+      kind: "loading",
+      label,
+      previous: current.kind === "done" ? current : undefined,
+    }));
 
     try {
-      if (decodeFile) {
-        await decodeCheck(decodeFile);
-        if (!isOwner(owner)) return;
-      }
-      stage = "request";
-      const response = await searchAi(searchMode, body, controller.signal);
-      if (!isOwner(owner)) return;
-      if (response.status === 401) {
-        setState({ kind: "session", message: "Phiên đăng nhập đã hết. Đăng nhập lại rồi tìm tiếp." });
+      const outcome = await runAiSearchRequest({
+        mode: searchMode,
+        body,
+        decodeFile,
+        controller,
+        t,
+      });
+      if (!isOwner(owner) || outcome.kind === "aborted") return;
+      if (outcome.kind === "decodeError") {
+        setState({ kind: "idle" });
+        setFileError(outcome.message);
         return;
       }
-      if (response.status === 403) {
-        setState({ kind: "forbidden", message: "Tài khoản của bạn không có quyền tìm bằng AI." });
+      if (outcome.kind === "session") {
+        setState({ kind: "session", message: outcome.message });
         return;
       }
-      if (!response.ok) {
-        let fallback = errorMessage(response.status);
-        if (response.status < 500) {
-          try {
-            const payload = (await response.json()) as { message?: string };
-            if (payload?.message) fallback = payload.message;
-          } catch {
-            /* non-JSON */
-          }
-          if (!isOwner(owner)) return;
-        }
-        setState({ kind: "error", message: fallback });
+      if (outcome.kind === "limit") {
+        setState({ kind: "limit" });
         return;
       }
-      stage = "json";
-      const payload = await response.json();
-      if (!isOwner(owner)) return;
-      const hits = parseAiResults(payload);
-      if (!isOwner(owner)) return;
-      setState({ kind: "done", hits, label });
+      if (outcome.kind === "forbidden") {
+        setState({ kind: "forbidden", message: outcome.message });
+        return;
+      }
+      if (outcome.kind === "error") {
+        setState({ kind: "error", message: outcome.message });
+        return;
+      }
+      setState({ kind: "done", hits: outcome.hits, label });
       // Record successful real search to per-account history (fire-and-forget).
       // Only SUCCESS is recorded here; failures/cancellations are not faked.
       const modeMap: Record<string, "TEXT" | "IMAGE" | "MULTIMODAL"> = { text: "TEXT", image: "IMAGE", multimodal: "MULTIMODAL" };
-      const refs = hits.map((h) => h.productId).slice(0, 50);
-      void recordSearchHistory({
+      const refs = outcome.hits.map((h) => h.productId).slice(0, 50);
+      if (me) void recordSearchHistory({
         mode: modeMap[searchMode] ?? "TEXT",
         query: recordedQuery || undefined,
-        resultCount: hits.length,
+        resultCount: outcome.hits.length,
         resultRefs: JSON.stringify(refs),
         status: "SUCCESS",
       }).catch(() => { /* history recording is best-effort; never blocks search */ });
-    } catch (error) {
-      if (!isOwner(owner) || controller.signal.aborted) return;
-      if (stage === "decode") {
-        setState({ kind: "idle" });
-        setFileError(error instanceof Error ? error.message : "Ảnh chưa hợp lệ.");
-        return;
-      }
-      setState({
-        kind: "error",
-        message: stage === "json"
-          ? "Máy chủ trả về không đúng định dạng. Thử lại sau ít phút."
-          : "Không kết nối được máy chủ. Giữ nguyên đầu vào rồi thử lại.",
-      });
     } finally {
       // Chỉ chủ sở hữu được mở lock; invalidation/new op không bị unlock nhầm.
       if (opRef.current === owner) {
@@ -544,6 +654,16 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
   }
 
   const busy = state.kind === "loading";
+  const shown = state.kind === "loading" ? state.previous : state.kind === "done" ? state : undefined;
+  const shownCount = shown?.hits.length ?? 0;
+  const countLabel = shownCount > 0 ? `${shownCount} ${t.count("kết quả", shownCount)}` : "";
+  const announcement = busy ? t("Đang tìm…") : state.kind === "done" ? countLabel || t("Không có kết quả") : "";
+  const showSlowWait = busy && slowWait;
+  useEffect(() => {
+    if (state.kind !== "loading") return;
+    const id = window.setTimeout(() => setSlowWait(true), AI_LONG_WAIT_MS);
+    return () => window.clearTimeout(id);
+  }, [state]);
   const fieldErrorOnFile = fieldError?.target === "file";
   const fieldErrorOnQuery = fieldError?.target === "query";
   const fileDescribedBy = fieldErrorOnFile ? "ai-mode-hint ai-field-error" : "ai-mode-hint";
@@ -556,36 +676,46 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
 
     const heading = (
       <div className="results-head">
-        <h2>Kết quả</h2>
-        {state.kind === "done" && state.hits.length > 0 ? (
-          <span className="result-count">{state.hits.length} kết quả</span>
-        ) : null}
+        <h2>{t("Kết quả tìm kiếm")}</h2>
+        <span className="result-count ai-result-status" aria-hidden="true">
+          {countLabel ? <span style={{ visibility: busy ? "hidden" : "visible" }}>{countLabel}</span> : null}
+          {countLabel || busy ? <span style={{ visibility: busy ? "visible" : "hidden" }}>{t("Đang tìm…")}</span> : null}
+        </span>
       </div>
     );
+
+    if (shown && shownCount > 0) {
+      return (
+        <>
+          {heading}
+          {shown.label ? <p className="results-query">{shown.label}</p> : null}
+          <div className="ai-scan-stage">
+            {busy ? <AiScanOverlay /> : null}
+            <div className="pgGrid ai-results-grid ai-ranked" aria-busy={busy} key={resultSetKey(shown)}>
+              {shown.hits.map((hit, index) => (
+                <ProductCard key={hit.sourceId} product={hitToCard(hit)} priority={index === 0} />
+              ))}
+              {/* Góc ngắm khóa vào kết quả hạng 1 (đặt cuối để không lệch :nth-child). */}
+              <span className="ai-rank-lock" aria-hidden="true" />
+            </div>
+          </div>
+          {shown.mock ? (
+            <p className="result-provenance">{t("Kết quả mẫu dùng cho kiểm tra giao diện; không phải sản phẩm thật.")}</p>
+          ) : null}
+        </>
+      );
+    }
 
     if (state.kind === "loading") {
       return (
         <>
           {heading}
-          <p className="search-status" role="status">Đang tìm…</p>
-          <div className="results-grid" aria-hidden="true">
-            <div className="skeleton-card" />
-            <div className="skeleton-card" />
-          </div>
-        </>
-      );
-    }
-
-    if (state.kind === "done" && state.hits.length === 0) {
-      return (
-        <>
-          {heading}
-          <div className="empty-state">
-            <h3>Không có kết quả</h3>
-            <p>Thử đổi mô tả hoặc ảnh.</p>
-            <button className="text-button" type="button" onClick={focusSearchField}>
-              Sửa tìm kiếm
-            </button>
+          {state.label ? <p className="results-query">{state.label}</p> : null}
+          <div aria-busy="true"><AiSkeletonGrid count={SKELETON_COUNT} /></div>
+          <div className="ai-wait-note" aria-live="polite" aria-atomic="true">
+            {showSlowWait ? (
+              <p className="ai-wait-text">{t("Đang chuẩn bị bộ tìm kiếm…")}</p>
+            ) : null}
           </div>
         </>
       );
@@ -595,15 +725,12 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
       return (
         <>
           {heading}
-          {state.label ? <p className="results-query">{state.label}</p> : null}
-          <div className="pgGrid ai-results-grid">
-            {state.hits.map((hit) => (
-              <ProductCard key={hit.sourceId} product={hitToCard(hit)} />
-            ))}
+          <div className="empty-state">
+            <h3>{t("Không có kết quả")}</h3>
+            <p>{t("Thử đổi mô tả hoặc ảnh.")}</p>
+            <button className="text-button" type="button" onClick={focusSearchField}>
+              {t("Sửa tìm kiếm")}</button>
           </div>
-          {state.mock ? (
-            <p className="result-provenance">Kết quả mẫu dùng cho kiểm tra giao diện; không phải sản phẩm thật.</p>
-          ) : null}
         </>
       );
     }
@@ -612,14 +739,26 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
       return (
         <>
           {heading}
-          <div ref={errorRef} className="status error" role="alert" tabIndex={-1}>{state.message}</div>
+          <div ref={errorRef} className="status error" role="alert" tabIndex={-1}>{t.text(state.message)}</div>
           <div className="state-actions">
             {!isPreview ? (
-              <button className="text-button" type="button" onClick={() => run()}>Thử lại (giữ đầu vào)</button>
+              <button className="text-button" type="button" onClick={() => run()}>{t("Thử lại")}</button>
             ) : null}
             <button className="text-button" type="button" onClick={focusSearchField}>
-              Sửa tìm kiếm
-            </button>
+              {t("Sửa tìm kiếm")}</button>
+          </div>
+        </>
+      );
+    }
+
+    if (state.kind === "limit") {
+      return (
+        <>
+          {heading}
+          <AiGuestLimitBanner bannerRef={errorRef} onBeforeNavigate={savePending} />
+          <div className="state-actions">
+            <button className="text-button" type="button" onClick={focusSearchField}>
+              {t("Sửa tìm kiếm")}</button>
           </div>
         </>
       );
@@ -629,12 +768,11 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
       return (
         <>
           {heading}
-          <div ref={errorRef} className="status error" role="alert" tabIndex={-1}>{state.message}</div>
+          <div ref={errorRef} className="status error" role="alert" tabIndex={-1}>{t.text(state.message)}</div>
           <div className="state-actions">
-            <Link className="text-button" href="/dang-nhap?next=/tim-kiem-ai">Đăng nhập →</Link>
+            <CustomerAuthLink className="text-button">{t("Đăng nhập →")}</CustomerAuthLink>
             <button className="text-button" type="button" onClick={focusSearchField}>
-              Sửa tìm kiếm
-            </button>
+              {t("Sửa tìm kiếm")}</button>
           </div>
         </>
       );
@@ -643,12 +781,11 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
     return (
       <>
         {heading}
-        <div ref={errorRef} className="status error" role="alert" tabIndex={-1}>{state.message}</div>
+        <div ref={errorRef} className="status error" role="alert" tabIndex={-1}>{t.text(state.message)}</div>
         <div className="state-actions">
-          <Link className="text-button" href="/tai-khoan">Tài khoản của tôi →</Link>
+          <Link className="text-button" href="/tai-khoan">{t("Tài khoản của tôi →")}</Link>
           <button className="text-button" type="button" onClick={focusSearchField}>
-            Sửa tìm kiếm
-          </button>
+            {t("Sửa tìm kiếm")}</button>
         </div>
       </>
     );
@@ -666,10 +803,10 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
                 <path d="M44 4V44" />
               </svg>
             </span>
-            <h1 id="search-title">Tìm đồ</h1>
-            <form className="search-form" onSubmit={run} aria-label="Tìm bằng AI">
-              <div className="mode-switch" role="group" aria-label="Cách tìm kiếm">
-                {(["text", "image", "composed"] as AiMode[]).map((item) => (
+            <h1 id="search-title">{t("Tìm đồ")}</h1>
+            <form className="search-form" onSubmit={run} aria-label={t("Tìm bằng AI")}>
+              <div className="mode-switch" role="group" aria-label={t("Cách tìm kiếm")}>
+                {AI_MODES.map((item) => (
                   <button
                     key={item}
                     type="button"
@@ -678,18 +815,17 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
                       invalidatePending();
                       setMode(item);
                       setFieldError(null);
-                      setState({ kind: "idle" });
                     }}
                   >
-                    {item === "text" ? "Chữ" : item === "image" ? "Ảnh" : "Kết hợp"}
+                    {item === "text" ? t("Chữ") : item === "image" ? t("Ảnh") : t("Kết hợp")}
                   </button>
                 ))}
               </div>
-              <p className="mode-hint" id="ai-mode-hint">{AI_MODE_HINTS[mode]}</p>
+              <p className="mode-hint" id="ai-mode-hint">{t.text(AI_MODE_HINTS[mode])}</p>
 
               {mode !== "image" ? (
                 <div className="field query-field">
-                  <label htmlFor="ai-query">Mô tả</label>
+                  <label htmlFor="ai-query">{t("Mô tả")}</label>
                   <textarea
                     ref={queryRef}
                     className="textarea"
@@ -702,7 +838,7 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
                       if (fieldErrorOnQuery) setFieldError(null);
                     }}
                     maxLength={200}
-                    placeholder="áo khoác đen dáng rộng…"
+                    placeholder={t("áo khoác đen dáng rộng…")}
                     aria-invalid={fieldErrorOnQuery || undefined}
                     aria-describedby={queryDescribedBy}
                   />
@@ -711,14 +847,14 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
 
               {mode !== "text" ? (
                 <div className="field upload-field">
-                  <span className="ai-sr-only" id="ai-image-label">Ảnh tham chiếu</span>
+                  <span className="ai-sr-only" id="ai-image-label">{t("Ảnh tham chiếu")}</span>
                   <input
                     ref={fileInputRef}
                     className="ai-sr-only"
                     id="ai-file"
                     name="file"
                     type="file"
-                    accept="image/jpeg,image/png"
+                    accept="image/*"
                     onChange={(event) => onFile(event.target.files)}
                     aria-labelledby="ai-image-label"
                     aria-invalid={fieldErrorOnFile || undefined}
@@ -726,74 +862,63 @@ export function AiSearchView({ preview }: { preview: PreviewState | null }) {
                   />
                   {file && previewUrl ? (
                     <div className="reference-compact">
-                      {previewFailed ? (
-                        <span className="reference-thumb reference-thumb-fail" role="img" aria-label={`Không tải được ảnh: ${file.name}`}>
-                          Không tải được ảnh
-                        </span>
-                      ) : (
-                        // eslint-disable-next-line @next/next/no-img-element -- object URL preview
-                        <img
-                          className="reference-thumb"
-                          src={previewUrl}
-                          alt={`Ảnh tham chiếu đã chọn: ${file.name}`}
-                          onError={() => setPreviewFailed(true)}
-                        />
-                      )}
+                      <AiReferenceThumb
+                        src={previewUrl}
+                        fileName={file.name}
+                        scanning={busy}
+                        failed={previewFailed}
+                        onError={() => setPreviewFailed(true)}
+                      />
                       <span className="reference-meta">
                         <span className="file-name">{file.name}</span>
                       </span>
                       <span className="reference-actions">
                         <button className="mini-button" type="button" onClick={() => fileInputRef.current?.click()}>
-                          Thay ảnh
-                        </button>
-                        <button className="mini-button" type="button" aria-label="Xóa ảnh tham chiếu" onClick={removeFile}>
-                          Xóa
-                        </button>
+                          {t("Thay ảnh")}</button>
+                        <button className="mini-button" type="button" aria-label={t("Xóa ảnh tham chiếu")} onClick={removeFile}>
+                          {t("Xóa")}</button>
                       </span>
                     </div>
                   ) : (
                     <label className="upload-select" htmlFor="ai-file">
                       <AiUploadIcon />
-                      <span>Chọn ảnh</span>
-                      <span className="upload-paste-hint">hoặc dán Ctrl+V</span>
+                      <span>{t("Chọn ảnh")}</span>
+                      <span className="upload-paste-hint">{t("hoặc dán Ctrl+V")}</span>
                     </label>
                   )}
-                  <p className="panel-note">JPEG/PNG · ≤{Math.round(AI_MAX_BYTES / 1024 / 1024)}MiB · ≤4000px · dán được ảnh từ clipboard.</p>
                 </div>
               ) : null}
 
               {fieldError ? (
-                <p className="panel-error" id="ai-field-error" role="alert">{fieldError.message}</p>
+                <p className="panel-error" id="ai-field-error" role="alert">{t.text(fieldError.message)}</p>
               ) : null}
 
               <button
                 className="search-submit"
                 type="submit"
-                disabled={busy || checking || isPreview}
+                disabled={busy || preparing || checking || isPreview}
+                data-busy={busy ? "true" : undefined}
+                aria-busy={busy || undefined}
                 aria-describedby={isPreview ? "ai-preview-limit" : undefined}
               >
-                <AiSearchIcon />
-                {busy ? "Đang tìm…" : "Tìm kiếm"}
+                {busy ? <AiSquiggleIcon /> : <AiSearchIcon />}
+                <span>{busy ? t("Đang tìm…") : t("Tìm kiếm")}</span>
               </button>
 
               {isPreview ? (
-                <p className="panel-note" id="ai-preview-limit">Dạng xem thử: nút tìm kiếm không gửi AI thật.</p>
-              ) : !checking && !me ? (
-                <p className="panel-note">
-                  Cần đăng nhập để tìm bằng AI.{" "}
-                  <Link className="panel-link" href="/dang-nhap?next=/tim-kiem-ai">Đăng nhập →</Link>
-                </p>
+                <p className="panel-note" id="ai-preview-limit">{t("Dạng xem thử: nút tìm kiếm không gửi AI thật.")}</p>
               ) : null}
             </form>
           </section>
 
-          <section className="ai-output" aria-label="Kết quả tìm kiếm" aria-busy={busy} ref={outputRef} tabIndex={-1}>
+          <section className="ai-output" aria-label={t("Kết quả tìm kiếm")} ref={outputRef} tabIndex={-1}>
             {preview ? (
               <p className="preview-note" role="note">
-                Dạng xem thử (mock) — không gọi AI thật · ?preview={preview}
+                {t("Dạng xem thử (mock) — không gọi AI thật · ?preview=")}{preview}
               </p>
             ) : null}
-            {checking ? <p className="search-status" role="status">Đang kiểm tra phiên đăng nhập…</p> : renderOutput()}
+            <div className="ai-sr-only" role="status">{announcement}</div>
+            {checking ? <p className="search-status" role="status">{t("Đang kiểm tra tài khoản…")}</p> : renderOutput()}
           </section>
         </div>
       </div>

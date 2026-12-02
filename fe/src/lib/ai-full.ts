@@ -3,6 +3,10 @@
 
 export type AiMode = "text" | "image" | "composed";
 
+/** Combined (image + text) search toggle; false hides it everywhere. */
+export const AI_COMBINED_ENABLED = true;
+export const AI_MODES: AiMode[] = AI_COMBINED_ENABLED ? ["text", "image", "composed"] : ["text", "image"];
+
 export type AiDatasetMeta = {
   sourceId: string;
   score: number;
@@ -30,7 +34,7 @@ export const AI_MAX_DIM = 4000;
 export function validateImageFile(file: File): void {
   const type = file.type.toLowerCase();
   if (type !== "image/jpeg" && type !== "image/png") {
-    throw new Error("Chỉ nhận ảnh JPEG/PNG thật (quy định máy chủ).");
+    throw new Error("Chỉ nhận ảnh JPEG hoặc PNG.");
   }
   if (file.size <= 0) throw new Error("Tệp ảnh rỗng.");
   if (file.size > AI_MAX_BYTES) throw new Error("Ảnh vượt quá 5MiB. Chọn ảnh nhỏ hơn rồi thử lại.");
@@ -42,8 +46,17 @@ export function checkImageDimensions(width: number, height: number): void {
     throw new Error("Không đọc được kích thước ảnh. Chọn ảnh JPEG/PNG khác.");
   }
   if (width > AI_MAX_DIM || height > AI_MAX_DIM) {
-    throw new Error(`Ảnh ${Math.round(width)}×${Math.round(height)} vượt quá 4000×4000 pixel của máy chủ.`);
+    throw new Error(`Ảnh ${Math.round(width)}×${Math.round(height)} quá lớn. Chọn ảnh tối đa 4000×4000 pixel.`);
   }
+}
+
+/** Tab Kết hợp thiếu một trong hai đầu vào thì chạy như tab còn lại; đủ cả hai mới gọi API kết hợp. */
+export function composedFallbackMode(mode: AiMode, query: string, file: File | null): AiMode {
+  if (mode !== "composed") return mode;
+  const hasText = query.trim().length > 0;
+  if (file && !hasText) return "image";
+  if (!file && hasText) return "text";
+  return mode;
 }
 
 export function validateComposed(query: string, file: File | null): { q: string } {
@@ -57,10 +70,10 @@ export function validateComposed(query: string, file: File | null): { q: string 
 
 export function describeAiStatus(status: AiStatus | null): string {
   if (!status) return "Chưa tải được trạng thái AI.";
-  if (!status.ready) return "AI chưa sẵn sàng (đang index/thiếu publication/timeout). Giao dịch vẫn chạy độc lập.";
+  if (!status.ready) return "Tìm kiếm AI đang tạm nghỉ. Bạn vẫn mua sắm bình thường.";
   const n = status.eligibleImageCount;
-  if (n === 0) return "AI đã sẵn sàng nhưng chưa có kết quả phù hợp (tập rỗng hợp lệ — khác với index chưa build).";
-  return `AI sẵn sàng · ${n ?? "—"} ảnh đủ điều kiện · bản dữ liệu ${status.datasetVersion ?? "—"}.`;
+  if (n === 0) return "Chưa có kết quả phù hợp.";
+  return "Tìm kiếm AI đã sẵn sàng.";
 }
 
 export function isPurchasable(hit: AiDatasetMeta): boolean {
@@ -68,6 +81,6 @@ export function isPurchasable(hit: AiDatasetMeta): boolean {
 }
 
 export function datasetKindLabel(nguonDuLieu: string | null | undefined): string {
-  if (!nguonDuLieu) return "Tập dữ liệu AI (nguồn chưa công bố)";
-  return `Nguồn dữ liệu: ${nguonDuLieu}`;
+  if (!nguonDuLieu) return "Ảnh tham khảo từ AI";
+  return `Ảnh tham khảo: ${nguonDuLieu}`;
 }

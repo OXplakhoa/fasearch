@@ -14,7 +14,7 @@ export async function GET() {
     const payload = (await readJson(upstream)) as {
       success?: boolean;
       message?: string;
-      result?: Array<{ id?: unknown; categoryName?: unknown; productCount?: unknown }>;
+      result?: Array<{ id?: unknown; categoryName?: unknown; categoryNameEn?: unknown; productCount?: unknown }>;
     } | null;
     if (!upstream.ok || !payload?.success || !Array.isArray(payload.result)) {
       return Response.json(
@@ -30,7 +30,7 @@ export async function GET() {
       row.categoryName.trim() !== "" &&
       typeof row.productCount === "number" &&
       row.productCount > 0
-        ? [{ id: row.id, categoryName: row.categoryName }]
+        ? [{ id: row.id, categoryName: row.categoryName, categoryNameEn: typeof row.categoryNameEn === "string" ? row.categoryNameEn : null }]
         : [],
     );
     return Response.json(
@@ -38,6 +38,6 @@ export async function GET() {
       { status: 200 },
     );
   } catch {
-    return jsonError("Không kết nối được máy chủ danh mục.", 503);
+    return jsonError("Mạng đang chập chờn. Thử lại nhé.", 503);
   }
 }

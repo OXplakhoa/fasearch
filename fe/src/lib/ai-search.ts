@@ -1,6 +1,7 @@
 // Pure helpers cho demo tìm chữ AI (browser-facing contract trong
 // .agent/tasks/ai-text-demo-slice/CONTRACT.md). BE giữ nguyên envelope
 // ApiResponse { success, code, message, result, errors }.
+import { normalizeSale, type ProductSale } from "./customer-catalog.ts";
 
 export type AiHit = {
   /** Mã điểm vector (khóa ổn định cho UI, không hiển thị). */
@@ -12,6 +13,7 @@ export type AiHit = {
   name: string;
   brandName: string | null;
   price: number;
+  sale?: ProductSale;
   /** Ảnh chính theo catalog (`/api/catalog/product-images/...`) hoặc null. */
   imageUrl: string | null;
   /** Tên các màu còn hàng. */
@@ -43,6 +45,9 @@ type RawHit = {
   name?: unknown;
   brandName?: unknown;
   price?: unknown;
+  salePrice?: unknown;
+  salePercent?: unknown;
+  saleEndsAt?: unknown;
   imageUrl?: unknown;
   colors?: unknown;
 };
@@ -65,21 +70,22 @@ export function parseAiResults(payload: unknown): AiHit[] {
   const envelope = payload as { result?: { results?: unknown } };
   const results = envelope?.result?.results;
   if (!Array.isArray(results)) {
-    throw new Error("Máy chủ trả về không đúng định dạng. Thử lại.");
+    throw new Error("Có trục trặc nhỏ. Thử lại sau ít phút nhé.");
   }
   return results.map((item) => {
     const raw = item as RawHit;
     if (typeof raw.sourceId !== "string" || !raw.sourceId) {
-      throw new Error("Máy chủ trả về không đúng định dạng. Thử lại.");
+      throw new Error("Có trục trặc nhỏ. Thử lại sau ít phút nhé.");
     }
     if (typeof raw.score !== "number" || !Number.isFinite(raw.score)) {
-      throw new Error("Máy chủ trả về điểm số không hợp lệ. Thử lại.");
+      throw new Error("Có trục trặc nhỏ. Thử lại sau ít phút nhé.");
     }
     if (typeof raw.productId !== "number" || !Number.isInteger(raw.productId) || raw.productId < 1
       || typeof raw.name !== "string" || !raw.name.trim()
       || typeof raw.price !== "number" || !Number.isFinite(raw.price)) {
-      throw new Error("Máy chủ trả về không đúng định dạng. Thử lại.");
+      throw new Error("Có trục trặc nhỏ. Thử lại sau ít phút nhé.");
     }
+    const sale = normalizeSale(raw, raw.price);
     return {
       sourceId: raw.sourceId,
       score: raw.score,
@@ -87,6 +93,7 @@ export function parseAiResults(payload: unknown): AiHit[] {
       name: raw.name.trim(),
       brandName: typeof raw.brandName === "string" && raw.brandName ? raw.brandName : null,
       price: raw.price,
+      ...(sale?.endsAt ? { sale } : {}),
       imageUrl: toCatalogImageUrl(raw.imageUrl),
       colors: Array.isArray(raw.colors) ? raw.colors.filter((c): c is string => typeof c === "string" && c.length > 0) : [],
     };

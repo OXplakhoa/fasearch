@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/provider";
 
 import { useEffect, useRef, useState } from "react";
 
@@ -35,6 +36,7 @@ async function copyText(text: string): Promise<boolean> {
 
 /** Chia sẻ: Web Share API (điện thoại) → sao chép liên kết (máy tính) + toast. */
 export function ShareButton({ title, price }: { title: string; price?: string }) {
+  const t = useT();
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
@@ -58,16 +60,16 @@ export function ShareButton({ title, price }: { title: string; price?: string })
       }
     }
     const ok = await copyText(url);
-    show(ok ? "Đã sao chép liên kết sản phẩm" : "Không sao chép được. Hãy sao chép địa chỉ trên thanh trình duyệt.", ok ? "ok" : "err");
+    show(ok ? t("Đã sao chép liên kết sản phẩm") : t("Không sao chép được. Hãy sao chép địa chỉ trên thanh trình duyệt."), ok ? "ok" : "err");
   }
 
   return (
     <>
       <button className="pdShare" type="button" onClick={share}>
-        <ShareIcon /> <span>Chia sẻ</span>
+        <ShareIcon /> <span>{t("Chia sẻ")}</span>
       </button>
       <span className={"pdToast" + (toast ? " is-on" : "") + (toast?.tone === "err" ? " is-err" : "")} role="status" aria-live="polite">
-        {toast?.text ?? ""}
+        {t.text(toast?.text ?? "")}
       </span>
     </>
   );

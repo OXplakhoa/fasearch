@@ -160,8 +160,6 @@
 .catPage .cat-attr-list > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; }
 .catPage .cat-attr-list dt { color: var(--st-ink-soft); font-size: 12.5px; }
 .catPage .cat-attr-list dd { margin: 0; font-size: 13.5px; overflow-wrap: anywhere; }
-.catPage .cat-source-inline { margin: 12px 0 0; color: var(--st-ink-soft); font-size: 12px; }
-.catPage .cat-source-inline a { color: inherit; text-decoration: underline; }
 .catPage .cat-size-hint { margin: 10px 0 0; color: var(--st-ink-soft); font-size: 12.5px; }
 @media (max-width: 760px) {
   .catPage .cat-attr-list > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }

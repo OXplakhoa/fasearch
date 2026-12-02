@@ -1,0 +1,7 @@
+/* Base star layers, shared by the PDP and admin reviews. PDP keeps its .catPage overrides in engage.css. */
+.pdStars { position: relative; display: inline-flex; vertical-align: middle; line-height: 0; }
+.pdStarRow { display: inline-flex; gap: 1px; }
+.pdStarsBase { color: var(--st-line, #d8d8de); }
+.pdStarsBase svg, .pdStarsFill svg { fill: currentColor; stroke: none; }
+.pdStarsFill { position: absolute; inset: 0 auto 0 0; overflow: hidden; color: var(--pd-star, #d99a00); white-space: nowrap; }
+.pdStarsFill .pdStarRow { flex: none; }

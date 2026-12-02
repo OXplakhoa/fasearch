@@ -33,14 +33,14 @@ export function resolveCatalogImage(raw: unknown): string | null {
   }
 }
 
-export async function catalogUpstream(path: string, params?: URLSearchParams): Promise<Response> {
+export async function catalogUpstream(path: string, params?: URLSearchParams, timeoutMs = 8000): Promise<Response> {
   const base = BASE();
   const qs = params && [...params.keys()].length > 0 ? `?${params.toString()}` : "";
   return fetch(`${base}${path}${qs}`, {
     method: "GET",
     cache: "no-store",
     headers: { accept: "application/json" },
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 }
 

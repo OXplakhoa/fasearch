@@ -1,0 +1,122 @@
+.catPage {
+  --cat-scan-fill: color-mix(in srgb, var(--st-brand-text) 8%, var(--st-select));
+  --cat-scan-ink: color-mix(in srgb, var(--st-brand-text) 37%, var(--st-line));
+}
+
+.cat-scan-block {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--cat-scan-fill);
+}
+
+.cat-scan-heading {
+  color: transparent;
+  background: linear-gradient(transparent 20%, var(--cat-scan-fill) 20% 76%, transparent 76%);
+  box-decoration-break: clone;
+}
+
+.cat-scan-filter-title { width: 52px; height: 10px; margin: 5px 0 32px; }
+.cat-scan-filter-label { width: 72px; margin: 0 0 18px; }
+.cat-scan-options { display: grid; gap: 4px; margin-bottom: 58px; }
+.cat-scan-option { display: flex; align-items: center; gap: 10px; min-height: 40px; padding-inline: 16px; }
+.cat-scan-option:first-child { border-radius: 7px; background: var(--cat-scan-fill); }
+.cat-scan-option:first-child .cat-scan-block { background: var(--cat-scan-ink); opacity: 0.4; }
+.cat-scan-radio { width: 8px; height: 8px; border: 1px solid var(--cat-scan-ink); border-radius: 50%; }
+.cat-scan-range { height: 4px; margin: 60px 10px 0; border-radius: 2px; background: var(--cat-scan-fill); }
+
+.cat-scan-mobile-filter { display: flex; align-items: center; gap: 8px; }
+.cat-scan-mobile-filter::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-block-start: 1px solid var(--cat-scan-ink);
+  border-inline-end: 1px solid var(--cat-scan-ink);
+  transform: rotate(45deg);
+}
+.cat-scan-mobile-filter > .cat-scan-block { width: 54px; }
+.cat-scan-result { width: 104px; }
+.catPage .cat-sort-trigger.cat-scan-sort {
+  justify-content: space-between;
+  width: 154px;
+  border-color: var(--st-line);
+  background: var(--st-surface);
+  cursor: default;
+}
+.cat-scan-sort > .cat-scan-block { width: 72%; }
+.cat-scan-sort::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-block-end: 1px solid var(--cat-scan-ink);
+  border-inline-end: 1px solid var(--cat-scan-ink);
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.catPage .cat-scan-products .cat-chip {
+  color: transparent;
+  background: var(--cat-scan-fill);
+  cursor: default;
+}
+
+.catPage .cat-scan-products .cat-product-photo.cat-scan-photo {
+  background: var(--cat-scan-fill);
+  border-color: var(--st-line);
+}
+.cat-scan-frame {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 4 / 5;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--st-brand-text) 5%, transparent), transparent 62%);
+}
+.cat-scan-frame::before,
+.cat-scan-frame::after {
+  position: absolute;
+  z-index: 1;
+  width: 15px;
+  height: 15px;
+  border: 0 solid var(--cat-scan-ink);
+  content: "";
+}
+.cat-scan-frame::before { inset: 12px auto auto 12px; border-width: 1px 0 0 1px; }
+.cat-scan-frame::after { inset: auto 12px 12px auto; border-width: 0 1px 1px 0; }
+.cat-scan-sweep {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  mask-image: linear-gradient(to right, transparent, black 12%, black 88%, transparent);
+  background: linear-gradient(to bottom,
+    transparent 34%,
+    color-mix(in srgb, var(--st-brand-text) 8%, transparent) calc(50% - 1px),
+    color-mix(in srgb, var(--st-citron) 92%, var(--st-brand-text)) 50%,
+    transparent calc(50% + 2px));
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .cat-scan-sweep {
+    animation: cat-scan-pass 1.4s cubic-bezier(0.35, 0, 0.55, 1) 1 both;
+  }
+}
+@keyframes cat-scan-pass {
+  from { transform: translateY(-64%); opacity: 0; }
+  20%, 76% { opacity: 0.88; }
+  to { transform: translateY(68%); opacity: 0; }
+}
+
+.cat-scan-brand,
+.cat-scan-price,
+.cat-scan-meta { display: flex; align-items: center; height: 1lh; }
+.cat-scan-name > .cat-scan-block:first-child { width: 77%; margin-block-start: 0.38em; }
+.cat-scan-name > .cat-scan-block:last-child { width: 54%; margin-block-start: 0.71em; }
+.cat-scan-brand > .cat-scan-block { width: 23%; height: 6px; }
+.cat-scan-price > .cat-scan-block { width: 31%; height: 10px; }
+.cat-scan-meta > .cat-scan-block { width: 65%; height: 6px; }
+
+@media (max-width: 760px) {
+  .catPage .cat-sort-trigger.cat-scan-sort { width: 176px; }
+}
+@media (max-width: 480px) {
+  .cat-scan-frame::before,
+  .cat-scan-frame::after { width: 11px; height: 11px; }
+  .cat-scan-frame::before { inset: 9px auto auto 9px; }
+  .cat-scan-frame::after { inset: auto 9px 9px auto; }
+}

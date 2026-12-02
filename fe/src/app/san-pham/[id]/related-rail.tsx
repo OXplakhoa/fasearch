@@ -1,12 +1,15 @@
 "use client";
+import { useT } from "@/i18n/provider";
 
 import { useEffect, useState } from "react";
 import { ProductCard, type CardProduct } from "@/components/storefront/product-card";
+import { normalizeSale } from "@/lib/customer-catalog";
 
-type RelatedApi = { id: number; productName: string; price: number; imageUrl?: string | null };
+type RelatedApi = { id: number; productName: string; price: number; imageUrl?: string | null; salePrice?: number; salePercent?: number; saleEndsAt?: string };
 
 /** "Có thể bạn cũng thích": tối đa 8 sản phẩm cùng danh mục/thương hiệu, chỉ hàng còn bán (BE lọc). Lỗi/rỗng ⇒ ẩn. */
 export function RelatedRail({ productId }: { productId: number }) {
+  const t = useT();
   const [state, setState] = useState<{ id: number; items: CardProduct[] } | null>(null);
 
   useEffect(() => {
@@ -19,7 +22,10 @@ export function RelatedRail({ productId }: { productId: number }) {
           id: productId,
           items: payload.result
             .filter((p) => p.id !== productId && typeof p.price === "number")
-            .map((p) => ({ id: p.id, name: p.productName, price: p.price, image: p.imageUrl ?? undefined, href: `/san-pham/${p.id}` })),
+            .map((p): CardProduct => ({
+              id: p.id, name: p.productName, price: p.price, image: p.imageUrl ?? undefined,
+              href: `/san-pham/${p.id}`, sale: normalizeSale(p, p.price) ?? undefined,
+            })),
         });
       })
       .catch(() => { /* rail là phần phụ: lỗi thì ẩn, không chặn trang */ });
@@ -30,9 +36,9 @@ export function RelatedRail({ productId }: { productId: number }) {
   return (
     <section className="pdRelated" aria-labelledby="pd-related-title">
       <div className="pdSectionHead">
-        <h2 id="pd-related-title">Có thể bạn cũng thích</h2>
+        <h2 id="pd-related-title">{t("Có thể bạn cũng thích")}</h2>
       </div>
-      <ul className="pdRail" tabIndex={0} aria-label="Sản phẩm liên quan, cuộn ngang">
+      <ul className="pdRail" tabIndex={0} aria-label={t("Sản phẩm liên quan, cuộn ngang")}>
         {state.items.map((item) => (
           <li key={item.id}><ProductCard product={item} /></li>
         ))}

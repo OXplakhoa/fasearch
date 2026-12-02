@@ -7,7 +7,7 @@ function notify() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(RECENT_EVENT));
 }
 
-export type RecentItem = { id: number; name: string; price: number; image?: string; href: string };
+export type RecentItem = { id: number; name: string; price: number; oldPrice?: number; salePercent?: number; image?: string; href: string };
 
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
 
@@ -17,6 +17,8 @@ function valid(item: unknown): item is RecentItem {
   return typeof r.id === "number" && Number.isSafeInteger(r.id) && r.id > 0
     && typeof r.name === "string" && r.name.length > 0
     && typeof r.price === "number" && Number.isFinite(r.price)
+    && (r.oldPrice === undefined || (typeof r.oldPrice === "number" && Number.isFinite(r.oldPrice) && r.oldPrice > 0))
+    && (r.salePercent === undefined || (typeof r.salePercent === "number" && Number.isFinite(r.salePercent) && r.salePercent > 0))
     && typeof r.href === "string" && r.href.startsWith("/san-pham/")
     && (r.image === undefined || typeof r.image === "string");
 }

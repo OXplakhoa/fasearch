@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/provider";
 
 import { useRef, useState } from "react";
 import { formatVnd } from "@/lib/customer-catalog";
@@ -30,6 +31,7 @@ export function PriceRange({
   onCommit: (next: PriceBounds) => void;
   idPrefix: string;
 }) {
+  const t = useT();
   // draft = chỉ tồn tại trong lúc kéo / bấm phím; null ⇒ suy ra từ giá trị đã commit.
   const [draft, setDraft] = useState<[number, number] | null>(null);
   const [typed, setTyped] = useState<{ lo?: string; hi?: string }>({});
@@ -121,13 +123,13 @@ export function PriceRange({
     const a = parseExactPrice(loText);
     const b = parseExactPrice(hiText);
     if (a.kind === "invalid" || b.kind === "invalid") {
-      setError("Chỉ nhập số tiền hợp lệ (đơn vị đ), ví dụ 500000.");
+      setError(t("Chỉ nhập số tiền hợp lệ (đơn vị đ), ví dụ 500000."));
       return;
     }
     const nlo = a.kind === "value" ? a.value : null;
     const nhi = b.kind === "value" ? b.value : null;
     if (nlo !== null && nhi !== null && nlo > nhi) {
-      setError("Giá từ phải nhỏ hơn hoặc bằng giá đến.");
+      setError(t("Giá từ phải nhỏ hơn hoặc bằng giá đến."));
       return;
     }
     setError("");
@@ -158,7 +160,7 @@ export function PriceRange({
   return (
     <div className="cat-price">
       <p className="cat-price-readout" aria-live="polite">
-        {active ? `${formatVnd(lo)} – ${formatVnd(hi)}` : "Mọi mức giá"}
+        {active ? `${formatVnd(lo)} – ${formatVnd(hi)}` : t("Mọi mức giá")}
       </p>
       <div className="cat-price-instrument" aria-busy={status === "loading"}>
         {status === "loading" && !extent ? (
@@ -182,7 +184,7 @@ export function PriceRange({
                     className="cat-price-thumb"
                     role="slider"
                     tabIndex={0}
-                    aria-label={thumb === 0 ? "Giá thấp nhất" : "Giá cao nhất"}
+                    aria-label={thumb === 0 ? t("Giá thấp nhất") : t("Giá cao nhất")}
                     aria-valuemin={thumb === 0 ? min : lo}
                     aria-valuemax={thumb === 0 ? hi : max}
                     aria-valuenow={v}
@@ -201,21 +203,21 @@ export function PriceRange({
           </>
         ) : (
           <p className="cat-filter-note" role="status">
-            {extent ? `Tập này chỉ có một mức giá: ${formatVnd(extent.min)}.` : "Chưa có thang giá cho tập sản phẩm này — vẫn nhập giá chính xác bên dưới được."}
+            {extent ? t("Tập này chỉ có một mức giá: {0}.", [formatVnd(extent.min)]) : t("Chưa có thang giá cho tập sản phẩm này — vẫn nhập giá chính xác bên dưới được.")}
           </p>
         )}
       </div>
       <div className="cat-price-grid">
         <div className="cat-field">
-          <label htmlFor={`${idPrefix}-min`}>Từ</label>
-          <input id={`${idPrefix}-min`} className="cat-input" placeholder={extent ? formatVnd(min) : "Không giới hạn"} value={shownLo} {...fieldProps("lo")} />
+          <label htmlFor={`${idPrefix}-min`}>{t("Từ")}</label>
+          <input id={`${idPrefix}-min`} className="cat-input" placeholder={extent ? formatVnd(min) : t("Không giới hạn")} value={shownLo} {...fieldProps("lo")} />
         </div>
         <div className="cat-field">
-          <label htmlFor={`${idPrefix}-max`}>Đến</label>
-          <input id={`${idPrefix}-max`} className="cat-input" placeholder={extent ? formatVnd(max) : "Không giới hạn"} value={shownHi} {...fieldProps("hi")} />
+          <label htmlFor={`${idPrefix}-max`}>{t("Đến")}</label>
+          <input id={`${idPrefix}-max`} className="cat-input" placeholder={extent ? formatVnd(max) : t("Không giới hạn")} value={shownHi} {...fieldProps("hi")} />
         </div>
       </div>
-      {error ? <p className="cat-filter-note cat-price-error" role="alert" id={errId}>{error}</p> : null}
+      {error ? <p className="cat-filter-note cat-price-error" role="alert" id={errId}>{t.text(error)}</p> : null}
     </div>
   );
 }

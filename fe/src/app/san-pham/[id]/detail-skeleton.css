@@ -1,0 +1,18 @@
+.pdRouteSkeletonStatus {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.pdRouteSkeletonBlock { border-radius: 8px; background: var(--st-select); }
+.pdRouteSkeleton .cat-detail-image { border-radius: inherit; }
+.pdRouteSkeleton .cat-detail-info { display: grid; gap: 18px; align-content: start; }
+.pdRouteSkeleton .cat-buy-row { margin-top: 6px; }
+.pdRouteSkeletonBrand { width: 84px; height: 22px; }
+.pdRouteSkeletonTitle { width: 82%; height: clamp(34px, 4vw, 54px); }
+.pdRouteSkeletonPrice { width: 42%; height: 36px; }
+.pdRouteSkeletonOptions > span { width: 46px; height: 42px; }
+.pdRouteSkeletonQty { width: 120px; height: 48px; }
+.pdRouteSkeletonAction { flex: 1; height: 48px; }
+@media (max-width: 480px) { .pdRouteSkeletonAction { flex: 0 0 48px; } }

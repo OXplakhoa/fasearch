@@ -1,0 +1,24 @@
+.catPage .cat-detail-price .pdSaleRow { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.catPage .cat-detail-price .pdSaleRow .saleWas { font-size: 15px; letter-spacing: 0; }
+.pdSaleNote {
+  --pd-lime: #d6ef72;
+  margin: -6px 3px 26px;
+  padding: 14px 16px 16px;
+  display: grid;
+  gap: 4px;
+  max-width: 380px;
+  background: #0b0c08;
+  color: #f6f6ef;
+  box-shadow: 3px 0 0 0 var(--pd-lime), -3px 0 0 0 var(--pd-lime), 0 3px 0 0 var(--pd-lime), 0 -3px 0 0 var(--pd-lime);
+  --st-ink: #f6f6ef;
+  --st-ink-soft: #b9bba9;
+}
+.pdSaleEnds { display: grid; grid-template-columns: 10px minmax(0, 1fr); grid-template-rows: auto 24px; align-items: center; gap: 4px 10px; margin: 0; color: #f6f6ef; font-size: 13.5px; }
+.pdSaleEnds b { grid-column: 1 / -1; color: var(--pd-lime); font-family: var(--font-bf-pixel), ui-monospace, Menlo, monospace; font-size: 24px; font-weight: 400; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; line-height: 1; }
+.pdSaleDot { width: 10px; height: 10px; background: var(--pd-lime); }
+.pdSaleNote .saleStockText { color: #b9bba9; }
+.pdSaleNote .saleStockBar { box-shadow: 0 0 0 2px #3a3c2c; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .pdSaleDot { animation: pd-sale-blink 1s steps(2, end) infinite; }
+}
+@keyframes pd-sale-blink { 50% { opacity: 0.2; } }

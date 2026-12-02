@@ -12,6 +12,6 @@ export async function GET() {
     }
     return Response.json({ success: true, code: 200, message: "OK", result: payload.result }, { headers: { "cache-control": "no-store" } });
   } catch {
-    return jsonError("Không kết nối được máy chủ catalog.", 503);
+    return jsonError("Mạng đang chập chờn. Thử lại nhé.", 503);
   }
 }
