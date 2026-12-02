@@ -1,3 +1,7 @@
+import type { TierSnapshot } from "./tier-breakdown.ts";
+import { vatIncluded } from "./vat.ts";
+import { DEMO_READ_ONLY_CODE, DEMO_READ_ONLY_MESSAGE, isDemoReadOnlyPayload } from "./demo-guard.ts";
+
 // Typed, narrow client for candidate BE cart/order APIs. The token never enters
 // this module: it calls the same-origin BFF and receives normalized data only.
 
@@ -9,9 +13,18 @@ export type CustomerCartItem = {
   barcode: string | null;
   imageUrl: string | null;
   unitPrice: number;
+  /** Regular unit price while a sale price is applied; null otherwise. */
+  originalUnitPrice: number | null;
+  saleEndsAt?: string | null;
   quantity: number;
   totalPrice: number;
+  /** Live available stock on the cart item (null if omitted by legacy callers). */
+  availableStock?: number | null;
+  available?: boolean;
+  unavailableReason?: "HIDDEN";
 };
+
+export const CART_SKU_UNAVAILABLE_CODE = "4110";
 
 export type CustomerCart = {
   cartId: number;
@@ -20,7 +33,7 @@ export type CustomerCart = {
   items: CustomerCartItem[];
 };
 
-export type CustomerOrder = {
+export type CustomerOrder = TierSnapshot & {
   orderId: number;
   orderCode: string;
   status: string;
@@ -31,6 +44,8 @@ export type CustomerOrder = {
   discountAmount: number;
   shippingFee: number;
   totalAmount: number;
+  /** VAT 10% already contained in totalAmount (shipping included). */
+  vatAmount: number;
   voucherId: number | null;
   voucherCode: string | null;
   voucherCampaignName: string | null;
@@ -47,6 +62,7 @@ export type CustomerOrder = {
 
 export type CustomerOrderItem = {
   skuId: number;
+  productId: number | null;
   productName: string;
   color: string | null;
   size: string | null;
@@ -56,15 +72,18 @@ export type CustomerOrderItem = {
   totalPrice: number;
   discountAmount: number;
   pointsDiscountAmount: number | null;
+  tierDiscountAmount?: number;
 };
 
-export type CartQuoteLine = { skuId: number; productName: string; quantity: number; unitPrice: number; totalPrice: number; discountAmount: number; pointsDiscountAmount: number };
-export type CustomerCartQuote = {
+export type CartQuoteLine = { skuId: number; productName: string; quantity: number; unitPrice: number; totalPrice: number; discountAmount: number; pointsDiscountAmount: number; originalUnitPrice?: number | null; saleRemaining?: number | null; tierDiscountAmount?: number };
+export type CustomerCartQuote = TierSnapshot & {
   freeShipping?: boolean; items: CartQuoteLine[]; subTotal: number; voucherCode: string | null; voucherDiscount: number;
   remainingMerchandiseAmount: number; redeemedPoints: number; pointsDiscount: number; allowedRedeemedPoints: number;
   availablePoints: number | null; policyStatus: "UNCONFIGURED" | "DISABLED" | "ENABLED";
   loyaltyPolicyId: number | null; loyaltyPolicyVersion: number | null; redeemCurrencyPerPoint: number | null;
   merchandiseAmountDue: number; quoteFingerprint: string;
+  /** VAT 10% already contained in merchandiseAmountDue. */
+  vatAmount: number;
 };
 
 export type CustomerOrderDetail = CustomerOrder & {
@@ -86,8 +105,9 @@ export type CustomerOrderPage = {
   isLast: boolean;
 };
 
-export type ShippingQuote = { shippingFee: number; estimatedDays: string; distanceKm?: number | null; method?: string; baseFee?: number; shippingDiscount?: number };
+export type ShippingQuote = TierSnapshot & { shippingFee: number; estimatedDays: string; distanceKm?: number | null; method?: string; baseFee?: number; shippingDiscount?: number };
 
+// The catalog has no SKU weights. Keep this estimate aligned with OrderServiceImpl.java.
 export const DEFAULT_WEIGHT_PER_ITEM_GRAM = 300;
 
 export function calculateCartWeightGram(totalItems: number): number {
@@ -130,10 +150,16 @@ export function stockMessageFor(haystack: string): string {
 
 export function formatCommerceUpstreamError(
   status: number,
-  payload: { code?: unknown; message?: unknown; errors?: unknown } | null,
+  payload: { code?: unknown; errorCode?: unknown; message?: unknown; errors?: unknown } | null,
   safeErrors = false,
   businessErrors = false,
 ): { status: number; body: { success: false; code: number | string; message: string; errors?: Array<{ field: string; reason: string }>; result: null } } {
+  if (isDemoReadOnlyPayload(status, payload)) {
+    return {
+      status: 403,
+      body: { success: false, code: DEMO_READ_ONLY_CODE, message: DEMO_READ_ONLY_MESSAGE, result: null },
+    };
+  }
   let code: number | string = status;
   let upstreamMessage = "";
   let errors: Array<{ field: string; reason: string }> | undefined;
@@ -150,19 +176,23 @@ export function formatCommerceUpstreamError(
   }
 
   const messages: Record<number, string> = {
-    4101: "Mã voucher không tồn tại.", 4102: "Chiến dịch hoặc mã voucher đang tạm dừng.",
+    4101: "Mã voucher chưa đúng. Kiểm tra lại nhé.", 4102: "Voucher đang tạm dừng.",
     4103: "Voucher chưa đến thời gian sử dụng.", 4104: "Voucher đã hết hạn.",
     4105: "Voucher đã hết lượt sử dụng.", 4106: "Voucher không áp dụng cho giỏ hàng này.",
-    4107: "Giá hoặc ưu đãi đã thay đổi. Hãy báo giá lại trước khi đặt hàng.",
-    4108: "Yêu cầu đặt hàng đã thay đổi. Hãy tải lại giỏ hàng.",
+    4107: "Giá hoặc ưu đãi vừa thay đổi. Kiểm tra lại giỏ hàng trước khi tiếp tục.",
+    4108: "Giỏ hàng vừa thay đổi. Tải lại giỏ hàng rồi đặt tiếp nhé.",
     4109: "Chiến dịch đã được cập nhật. Hãy tải lại trước khi sửa tiếp.",
+    [CART_SKU_UNAVAILABLE_CODE]: "Sản phẩm không còn bán.",
+    4111: errors?.some(({ field }) => field === "deliveryLatitude")
+      ? "Ghim giao hàng phải nằm trong TP.HCM."
+      : "Khu vực giao hàng chưa hợp lệ.",
     4202: "Chưa có chính sách điểm để đổi.",
     4203: "Chính sách điểm đang tắt; số dư vẫn được giữ.",
     4204: "Điểm vượt quá số dư hoặc mức giảm tối đa hiện tại.",
     4205: "Số dư khách đã được ghi nhận mở đầu trước đó.",
     4206: "Chính sách đã đổi. Tải lại rồi thử lại.",
     4207: "Ngưỡng hạng đã đổi. Tải lại rồi thử lại.",
-    4208: "Trạng thái điểm đã thay đổi đồng thời. Tải lại báo giá.",
+    4208: "Điểm của bạn vừa thay đổi. Kiểm tra lại giỏ hàng nhé.",
   };
 
   let message = typeof code === "number" && messages[code] ? messages[code] : "";
@@ -176,11 +206,15 @@ export function formatCommerceUpstreamError(
     } else if (/unauthenticated|unauthorized|hết phiên|chưa đăng nhập/i.test(upstreamMessage)) {
       message = "Vui lòng đăng nhập lại để tiếp tục.";
     } else if (/not found|không tìm thấy/i.test(upstreamMessage)) {
-      message = "Không tìm thấy dữ liệu yêu cầu.";
+      message = "Không tìm thấy nội dung bạn cần.";
     } else if (/already paid|đã thanh toán/i.test(upstreamMessage)) {
       message = "Đơn hàng đã được thanh toán.";
     } else if (/invoice before completion/i.test(upstreamMessage)) {
       message = "Đơn hàng cần được ghi nhận thu tiền (hóa đơn) trước khi hoàn tất.";
+    } else if (/chọn ít nhất một sản phẩm/i.test(upstreamMessage)) {
+      message = "Vui lòng chọn ít nhất một sản phẩm để thanh toán.";
+    } else if (/không có trong giỏ hàng/i.test(upstreamMessage)) {
+      message = "Một số sản phẩm đã chọn không có trong giỏ hàng.";
     }
   }
 
@@ -196,7 +230,7 @@ export function formatCommerceUpstreamError(
         message = "Tài khoản không có quyền thực hiện thao tác này.";
         break;
       } else if (/not found|không tìm thấy/i.test(err.reason)) {
-        message = "Không tìm thấy dữ liệu yêu cầu.";
+        message = "Không tìm thấy nội dung bạn cần.";
         break;
       }
     }
@@ -205,10 +239,10 @@ export function formatCommerceUpstreamError(
   if (!message) {
     message = status === 401 ? "Vui lòng đăng nhập lại."
       : status === 403 ? "Bạn không có quyền thực hiện thao tác này."
-        : status === 404 ? "Không tìm thấy dữ liệu yêu cầu."
-          : status === 409 ? "Dữ liệu đã thay đổi. Tải lại rồi thử lại."
+        : status === 404 ? "Không tìm thấy nội dung bạn cần."
+          : status === 409 ? "Nội dung vừa thay đổi. Tải lại trang rồi thử lại nhé."
             : status >= 500 ? "Dịch vụ đang bận. Thử lại sau."
-              : "Yêu cầu chưa thể xử lý. Kiểm tra lại dữ liệu.";
+              : "Chưa thực hiện được. Kiểm tra lại thông tin rồi thử lại.";
   }
 
   // Returns sends curated Vietnamese AppException reasons; preserve these for actionable validation.
@@ -238,7 +272,7 @@ export class CommerceError extends Error {
   }
 }
 
-const INVALID = "Dữ liệu máy chủ trả về không đúng định dạng. Thử lại.";
+const INVALID = "Có trục trặc nhỏ. Thử lại sau ít phút nhé.";
 const finite = (v: unknown, min = 0): number => {
   if (typeof v !== "number" || !Number.isFinite(v) || v < min) throw new CommerceError(INVALID, 502);
   return v;
@@ -259,7 +293,13 @@ function normalizeItem(raw: unknown): CustomerCartItem {
   return {
     skuId: integer(v.skuId, 1), productName: typeof v.productName === "string" ? v.productName : "",
     color: text(v.color), size: text(v.size), barcode: text(v.barcode), imageUrl: text(v.imageUrl),
-    unitPrice: finite(v.unitPrice), quantity: integer(v.quantity, 1), totalPrice: finite(v.totalPrice),
+    unitPrice: finite(v.unitPrice),
+    originalUnitPrice: v.originalUnitPrice === null || v.originalUnitPrice === undefined ? null : finite(v.originalUnitPrice),
+    saleEndsAt: typeof v.saleEndsAt === "string" && Number.isFinite(Date.parse(v.saleEndsAt)) ? v.saleEndsAt : null,
+    quantity: integer(v.quantity, 1), totalPrice: finite(v.totalPrice),
+    availableStock: v.availableStock === null || v.availableStock === undefined ? null : integer(v.availableStock, 0),
+    ...(typeof v.available === "boolean" ? { available: v.available } : {}),
+    ...(v.unavailableReason === "HIDDEN" ? { unavailableReason: v.unavailableReason } : {}),
   };
 }
 
@@ -283,11 +323,12 @@ export function normalizeOrder(raw: unknown): CustomerOrder {
     && v.discountAmount !== null && v.discountAmount !== undefined;
   if ((voucherCode && (!voucherId || !voucherCampaignName || voucherCampaignVersion === null || v.discountAmount === undefined || v.discountAmount === null)) || (voucherId !== null && !voucherCode && !legacyVoucherReference)) throw new CommerceError(INVALID, 502);
   return {
+    ...normalizeTierSnapshot(v),
     orderId: integer(v.orderId, 1), orderCode: typeof v.orderCode === "string" ? v.orderCode : "",
     status: typeof v.status === "string" ? v.status : "", customerName: text(v.customerName),
     customerPhone: text(v.customerPhone), deliveryAddress: text(v.deliveryAddress),
     subTotal: finite(v.subTotal), discountAmount: finite(v.discountAmount ?? 0), shippingFee: finite(v.shippingFee ?? 0),
-    totalAmount: finite(v.totalAmount), voucherId, voucherCode, voucherCampaignName, voucherCampaignVersion,
+    totalAmount: finite(v.totalAmount), vatAmount: v.vatAmount === null || v.vatAmount === undefined ? vatIncluded(finite(v.totalAmount)) : finite(v.vatAmount), voucherId, voucherCode, voucherCampaignName, voucherCampaignVersion,
     redeemedPoints: v.redeemedPoints === null || v.redeemedPoints === undefined ? null : integer(v.redeemedPoints),
     pointsDiscount: v.pointsDiscount === null || v.pointsDiscount === undefined ? null : finite(v.pointsDiscount),
     loyaltyPolicyId: v.loyaltyPolicyId === null || v.loyaltyPolicyId === undefined ? null : integer(v.loyaltyPolicyId, 1),
@@ -296,6 +337,19 @@ export function normalizeOrder(raw: unknown): CustomerOrder {
     earnedPoints: v.earnedPoints === null || v.earnedPoints === undefined ? null : integer(v.earnedPoints),
     replayed: v.replayed === true, createdAt: typeof v.createdAt === "string" ? v.createdAt : "",
   };
+}
+
+export function normalizeTierSnapshot(v: Record<string, unknown>): TierSnapshot {
+  const tierName = text(v.tierName);
+  const tierDiscountPercent = v.tierDiscountPercent == null ? null : finite(v.tierDiscountPercent);
+  const tierDiscount = finite(v.tierDiscount ?? 0);
+  const tierShippingDiscount = finite(v.tierShippingDiscount ?? 0);
+  const tierFreeShipping = v.tierFreeShipping === true;
+  if ((tierDiscountPercent ?? 0) > 100
+    || (!tierName && (tierDiscount > 0 || tierShippingDiscount > 0 || tierFreeShipping))) {
+    throw new CommerceError(INVALID, 502);
+  }
+  return { tierName, tierDiscountPercent, tierDiscount, tierShippingDiscount, tierFreeShipping };
 }
 
 export function normalizeCheckoutOrder(raw: unknown, requestedVoucherCode?: string): CustomerOrder {
@@ -313,9 +367,10 @@ export function normalizeCartQuote(raw: unknown): CustomerCartQuote {
     || typeof v.quoteFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(v.quoteFingerprint)
     || !["UNCONFIGURED", "DISABLED", "ENABLED"].includes(String(v.policyStatus))) throw new CommerceError(INVALID, 502);
   const quote = {
+    ...normalizeTierSnapshot(v),
     items: v.items.map((rawItem) => {
       const item = record(rawItem);
-      return { skuId: integer(item.skuId, 1), productName: typeof item.productName === "string" ? item.productName : "", quantity: integer(item.quantity, 1), unitPrice: finite(item.unitPrice), totalPrice: finite(item.totalPrice), discountAmount: finite(item.discountAmount), pointsDiscountAmount: finite(item.pointsDiscountAmount) };
+      return { skuId: integer(item.skuId, 1), productName: typeof item.productName === "string" ? item.productName : "", quantity: integer(item.quantity, 1), unitPrice: finite(item.unitPrice), totalPrice: finite(item.totalPrice), discountAmount: finite(item.discountAmount), pointsDiscountAmount: finite(item.pointsDiscountAmount), tierDiscountAmount: finite(item.tierDiscountAmount ?? 0), originalUnitPrice: item.originalUnitPrice == null ? null : finite(item.originalUnitPrice), saleRemaining: item.saleRemaining == null ? null : integer(item.saleRemaining) };
     }),
     freeShipping: v.freeShipping === true, subTotal: finite(v.subTotal), voucherCode: text(v.voucherCode), voucherDiscount: finite(v.voucherDiscount),
     remainingMerchandiseAmount: finite(v.remainingMerchandiseAmount), redeemedPoints: integer(v.redeemedPoints),
@@ -326,8 +381,11 @@ export function normalizeCartQuote(raw: unknown): CustomerCartQuote {
     loyaltyPolicyVersion: v.loyaltyPolicyVersion === null ? null : integer(v.loyaltyPolicyVersion, 1),
     redeemCurrencyPerPoint: v.redeemCurrencyPerPoint === null ? null : finite(v.redeemCurrencyPerPoint),
     merchandiseAmountDue: finite(v.merchandiseAmountDue), quoteFingerprint: v.quoteFingerprint,
+    vatAmount: v.vatAmount === null || v.vatAmount === undefined ? vatIncluded(finite(v.merchandiseAmountDue)) : finite(v.vatAmount),
   };
-  if (Math.abs(quote.remainingMerchandiseAmount - (quote.subTotal - quote.voucherDiscount)) > 0.01
+  const allocatedTierDiscount = quote.items.reduce((total, line) => total + line.tierDiscountAmount, 0);
+  if (Math.round(allocatedTierDiscount * 100) !== Math.round((quote.tierDiscount ?? 0) * 100)
+    || Math.abs(quote.remainingMerchandiseAmount - (quote.subTotal - (quote.tierDiscount ?? 0) - quote.voucherDiscount)) > 0.01
     || Math.abs(quote.merchandiseAmountDue - (quote.remainingMerchandiseAmount - quote.pointsDiscount)) > 0.01
     || quote.pointsDiscount > quote.remainingMerchandiseAmount) throw new CommerceError(INVALID, 502);
   return quote;
@@ -351,7 +409,7 @@ export function normalizeOrderDetail(raw: unknown): CustomerOrderDetail {
     items: v.items.map((x) => {
       const i = record(x);
       if (base.voucherCode && (i.discountAmount === undefined || i.discountAmount === null)) throw new CommerceError(INVALID, 502);
-      return { skuId: integer(i.skuId, 1), productName: typeof i.productName === "string" ? i.productName : "", color: text(i.color), size: text(i.size), imageUrl: sameOriginProductImage(text(i.imageUrl)), quantity: integer(i.quantity, 1), unitPrice: finite(i.unitPrice), totalPrice: finite(i.totalPrice), discountAmount: finite(i.discountAmount ?? 0), pointsDiscountAmount: i.pointsDiscountAmount === null || i.pointsDiscountAmount === undefined ? null : finite(i.pointsDiscountAmount) };
+      return { skuId: integer(i.skuId, 1), productId: typeof i.productId === "number" && Number.isSafeInteger(i.productId) && i.productId > 0 ? i.productId : null, productName: typeof i.productName === "string" ? i.productName : "", color: text(i.color), size: text(i.size), imageUrl: sameOriginProductImage(text(i.imageUrl)), quantity: integer(i.quantity, 1), unitPrice: finite(i.unitPrice), totalPrice: finite(i.totalPrice), discountAmount: finite(i.discountAmount ?? 0), tierDiscountAmount: finite(i.tierDiscountAmount ?? 0), pointsDiscountAmount: i.pointsDiscountAmount === null || i.pointsDiscountAmount === undefined ? null : finite(i.pointsDiscountAmount) };
     }),
   };
 }
@@ -367,7 +425,7 @@ export function normalizeOrderPage(raw: unknown): CustomerOrderPage {
 
 export function normalizeShipping(raw: unknown): ShippingQuote {
   const v = record(raw);
-  return { shippingFee: finite(v.shippingFee), estimatedDays: typeof v.estimatedDays === "string" ? v.estimatedDays : "", distanceKm: v.distanceKm == null ? null : finite(v.distanceKm), method: typeof v.method === "string" ? v.method : "flat", baseFee: v.baseFee == null ? finite(v.shippingFee) : finite(v.baseFee), shippingDiscount: finite(v.shippingDiscount ?? 0) };
+  return { ...(v.tierName == null ? {} : normalizeTierSnapshot(v)), shippingFee: finite(v.shippingFee), estimatedDays: typeof v.estimatedDays === "string" ? v.estimatedDays : "", distanceKm: v.distanceKm == null ? null : finite(v.distanceKm), method: typeof v.method === "string" ? v.method : "flat", baseFee: v.baseFee == null ? finite(v.shippingFee) : finite(v.baseFee), shippingDiscount: finite(v.shippingDiscount ?? 0) };
 }
 
 /** BE trả path ảnh dạng /api/v1/products/images/<file>; FE chỉ phục vụ qua BFF catalog. */
@@ -430,9 +488,9 @@ export function normalizeProviderCheckout(raw: unknown): ProviderCheckout {
 export function paymentAttemptStatusText(status: string): string {
   const labels: Record<string, string> = {
     CREATED: "Đã tạo, chờ thanh toán", PENDING: "Đang chờ thanh toán",
-    SETTLEMENT_PENDING: "Đã trả tiền, đang đối soát", SETTLED: "Đã thanh toán",
+    SETTLEMENT_PENDING: "Đã thanh toán, đang xác nhận", SETTLED: "Đã thanh toán",
     FAILED: "Thanh toán thất bại", CANCELLED: "Đã hủy thanh toán",
-    EXPIRED: "Phiên thanh toán hết hạn", REVIEW_REQUIRED: "Cần đối soát thủ công",
+    EXPIRED: "Phiên thanh toán hết hạn", REVIEW_REQUIRED: "Đang được hỗ trợ xử lý",
   };
   return labels[status] ?? status;
 }

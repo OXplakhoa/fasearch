@@ -16,3 +16,13 @@
 .sfReturnFiles li { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-block: 8px; }
 .sfReturnFiles li span { min-width: 0; overflow-wrap: anywhere; }
 .sfReturnForm input[hidden] { display: none; }
+.sfReturnConfirm {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--st-line, var(--line, #e3e3ea));
+  border-radius: 4px;
+  background: var(--st-surface, var(--surface, transparent));
+  display: grid;
+  gap: 10px;
+}
+.sfReturnConfirm p { margin: 0; }

@@ -1,0 +1,8 @@
+.olr { display: inline-flex; align-items: center; gap: 10px; margin-top: 10px; min-height: 36px; }
+.olr-pending { min-width: 96px; }
+.olr-cta { padding: 0 16px; border: 1px solid var(--st-brand, #3730d8); border-radius: 999px; color: var(--st-brand-text, #3730d8); font-size: 13px; font-weight: 600; text-decoration: none; transition: background-color .15s, color .15s; }
+.olr-cta:hover { background: var(--st-brand, #3730d8); color: #fff; }
+.olr-cta:focus-visible, .olr-link:focus-visible { outline: 2px solid var(--st-focus, #3730d8); outline-offset: 2px; }
+.olr-badge { font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; color: var(--st-ok-text, #1c6b3a); background: var(--st-ok-bg, #e6f4ea); border: 1px solid var(--st-ok-border, #b9dfc4); }
+.olr-link { font-size: 13px; text-decoration: underline; text-underline-offset: 3px; color: inherit; }
+@media (prefers-reduced-motion: reduce) { .olr-cta { transition: none; } }

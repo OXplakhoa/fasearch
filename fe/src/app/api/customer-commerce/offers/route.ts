@@ -26,6 +26,6 @@ export async function GET() {
       { headers: { "cache-control": "no-store" } },
     );
   } catch {
-    return jsonError("Không kết nối được máy chủ ưu đãi.", 503);
+    return jsonError("Mạng đang chập chờn. Thử lại nhé.", 503);
   }
 }

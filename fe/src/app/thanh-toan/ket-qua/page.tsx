@@ -1,4 +1,7 @@
 "use client";
+import { currentCustomerLoginHref } from "@/lib/customer-auth-return";
+import { sourceT } from "@/i18n/translate";
+import { useT } from "@/i18n/provider";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -11,6 +14,7 @@ import {
   type CustomerOrderDetail, type PaymentAttempt,
 } from "@/lib/customer-commerce";
 import "@/components/customer-commerce/commerce.css";
+import "./ket-qua.css";
 
 const POLL_MS = 2500;
 const MAX_POLLS = 24;
@@ -36,10 +40,12 @@ function initialRef(param: string, field: "attemptId" | "orderId"): string {
 }
 
 export default function PaymentResultPage() {
-  return <Suspense fallback={<StorefrontShell active="/thanh-toan" themed palette="customer" header="customer" footer="none"><div className="commercePage"><p className="commerce-status" role="status">Đang tải kết quả thanh toán…</p></div></StorefrontShell>}><PaymentResultContent /></Suspense>;
+  const t = useT();
+  return <Suspense fallback={<StorefrontShell active="/thanh-toan" themed palette="customer" header="customer" footer="none"><div className="commercePage"><p className="commerce-status" role="status">{t("Đang tải kết quả…")}</p></div></StorefrontShell>}><PaymentResultContent /></Suspense>;
 }
 
 function PaymentResultContent() {
+  const t = useT();
   const router = useRouter();
   const params = useSearchParams();
   const paramOrder = params.get("orderId") ?? "";
@@ -75,10 +81,10 @@ function PaymentResultContent() {
       // Success ONLY for a SETTLED payment attempt. Order status alone (confirmed by staff,
       // COD, unpaid online order) is not evidence of an online payment.
       if (attemptStatus === "SETTLED") return "success" as const;
+      if (attemptStatus === "REVIEW_REQUIRED") return "review" as const;
       if (orderStatus === "CANCELLED" || attemptStatus === "CANCELLED") return "cancelled" as const;
       if (attemptStatus === "FAILED") return "failed" as const;
       if (attemptStatus === "EXPIRED") return "expired" as const;
-      if (attemptStatus === "REVIEW_REQUIRED") return "review" as const;
       // Returned via cancel_url with nothing settled yet: show cancel + retry, keep polling off.
       if (cancelledHint) return "cancelled" as const;
       // No payment attempt to wait for (e.g. COD, or order handled without an online payment):
@@ -87,11 +93,11 @@ function PaymentResultContent() {
       return "pending" as const;
     } catch (failure) {
       if (failure instanceof CommerceError && failure.status === 401) {
-        router.replace(`/dang-nhap?next=${encodeURIComponent(`/thanh-toan/ket-qua${window.location.search}`)}`);
+        router.replace(currentCustomerLoginHref());
         return "done" as const;
       }
       setErrorStatus(failure instanceof CommerceError ? failure.status : 0);
-      setError(failure instanceof Error ? failure.message : "Không tải được kết quả thanh toán.");
+      setError(failure instanceof Error ? sourceT.error(failure) : sourceT("Không tải được kết quả thanh toán."));
       return "error" as const;
     }
   }, [attemptId, orderId, cancelledHint, router]);
@@ -138,58 +144,104 @@ function PaymentResultContent() {
   }, [load]);
 
   const headline: Record<Exclude<Verdict, "loading">, string> = {
-    success: "Thanh toán thành công",
-    pending: "Đang chờ đối soát thanh toán",
-    unpaid: "Chưa ghi nhận thanh toán trực tuyến",
-    failed: "Thanh toán thất bại",
-    expired: "Phiên thanh toán đã hết hạn",
-    cancelled: "Đã hủy thanh toán",
-    review: "Thanh toán cần đối soát thủ công",
-    missing: "Không tìm thấy phiên thanh toán",
-    error: "Không tải được kết quả",
+    success: t("Thanh toán thành công"),
+    pending: t("Đang chờ xác nhận thanh toán"),
+    unpaid: t("Chưa ghi nhận thanh toán trực tuyến"),
+    failed: t("Thanh toán thất bại"),
+    expired: t("Phiên thanh toán đã hết hạn"),
+    cancelled: t("Đã hủy thanh toán"),
+    review: t("Chúng tôi đã nhận thanh toán của bạn"),
+    missing: t("Chưa tìm thấy giao dịch"),
+    error: t("Không tải được kết quả"),
   };
 
   // Online (re)payment is only offered by the order page for PENDING orders; COD/confirmed/
   // completed/cancelled orders must not be sent back to pay.
   const canRepay = !order || order.status === "PENDING";
+  const providerName = attempt
+    ? ({ STRIPE: "Stripe", VNPAY: "VNPay" } as Record<string, string>)[String(attempt.provider).toUpperCase()] ?? attempt.provider
+    : "";
 
   return (
     <StorefrontShell active="/thanh-toan" themed palette="customer" header="customer" footer="none">
       <div className="commercePage">
         <div className="commerce-content">
-          <nav className="commerce-crumbs" aria-label="Đường dẫn"><Link href="/gio-hang">Giỏ hàng</Link><span aria-hidden="true">›</span><Link href="/thanh-toan">Thanh toán</Link><span aria-hidden="true">›</span><span aria-current="page">Kết quả</span></nav>
-          <h1 className="commerce-title">Kết quả thanh toán</h1>
-          <p className="commerce-sub">Hiển thị theo trạng thái đơn hàng và phiên thanh toán trên máy chủ — tham số trên đường dẫn không đánh dấu đã trả tiền.</p>
+          <nav className="commerce-crumbs" aria-label={t("Đường dẫn")}><Link href="/gio-hang">{t("Giỏ hàng")}</Link><span aria-hidden="true">›</span><Link href="/thanh-toan">{t("Thanh toán")}</Link><span aria-hidden="true">›</span><span aria-current="page">{t("Kết quả")}</span></nav>
+          <h1 className="commerce-title">{t("Kết quả thanh toán")}</h1>
 
-          {verdict === "loading" ? <p className="commerce-status" role="status">Đang đối soát với máy chủ…</p> : (
-            <div className="commerce-empty" role={verdict === "success" || verdict === "unpaid" ? "status" : "alert"}>
-              <h2>{headline[verdict]}</h2>
-              {verdict === "success" ? <p>Đơn hàng của bạn đã được ghi nhận thanh toán qua kênh an toàn. Hóa đơn và điểm thưởng (nếu có) được chốt bởi máy chủ.</p> : null}
-              {verdict === "pending" ? <p>Giao dịch đang chờ cổng thanh toán xác nhận. Trang tự kiểm tra lại trong khoảng 1 phút; làm mới không tạo đơn mới và không trừ tiền thêm.</p> : null}
-              {verdict === "unpaid" ? <p>Đơn hàng đã được ghi nhận nhưng chưa có thanh toán trực tuyến nào được xác nhận. Nếu bạn chọn thanh toán khi nhận hàng (COD), bạn trả tiền khi nhận.{canRepay ? " Nếu muốn trả online, hãy thanh toán từ trang đơn hàng." : ""}</p> : null}
-              {verdict === "failed" ? <p>Giao dịch báo thất bại. Đơn hàng vẫn giữ nguyên, bạn có thể thử lại từ trang đơn hàng.</p> : null}
-              {verdict === "expired" ? <p>Phiên thanh toán đã hết hạn. Đơn hàng vẫn giữ nguyên, bạn có thể tạo phiên mới từ trang đơn hàng.</p> : null}
-              {verdict === "cancelled" ? <p>{order?.status === "CANCELLED" ? "Đơn hàng này đã bị hủy nên không còn thanh toán." : "Bạn đã hủy thanh toán tại cổng. Đơn hàng vẫn giữ nguyên, bạn có thể thanh toán lại sau."}</p> : null}
-              {verdict === "review" ? <p>Giao dịch đến sau khi đơn đã khóa; máy chủ giữ lại để đối soát thủ công, không tự hoàn tất. Liên hệ hỗ trợ kèm mã đơn.</p> : null}
-              {verdict === "missing" ? <p>Đường dẫn thiếu mã đơn/mã phiên (ví dụ mở trực tiếp). Mở đơn hàng của bạn để xem trạng thái mới nhất.</p> : null}
-              {verdict === "error" ? <p>{errorStatus === 403 ? "Phiên này thuộc về tài khoản khác." : error}</p> : null}
+          {verdict === "loading" ? <p className="commerce-status" style={{ marginTop: 24 }} role="status">{t("Đang xác nhận thanh toán…")}</p> : (
+            <section className="kq-card" role={verdict === "success" || verdict === "unpaid" ? "status" : "alert"}>
+              <div className="kq-head">
+                <StatusIcon verdict={verdict} />
+                <div className="kq-head-copy">
+                  <h2>{t.text(headline[verdict])}</h2>
+                  {verdict === "success" ? <p className="kq-desc">{t("Cảm ơn bạn! Đơn hàng đã được thanh toán. Điểm thưởng (nếu có) sẽ được cộng vào tài khoản.")}</p> : null}
+                  {verdict === "pending" ? <p className="kq-desc">{t("Đang chờ ngân hàng xác nhận, thường mất khoảng 1 phút. Bạn có thể làm mới trang, sẽ không bị trừ tiền thêm.")}</p> : null}
+                  {verdict === "unpaid" ? <p className="kq-desc">{t("Đơn hàng đã được tạo nhưng chưa nhận được thanh toán online. Nếu bạn chọn thanh toán khi nhận hàng, bạn trả tiền khi nhận.")}{canRepay ? t(" Nếu muốn trả online, hãy thanh toán từ trang đơn hàng.") : ""}</p> : null}
+                  {verdict === "failed" ? <p className="kq-desc">{t("Thanh toán chưa thành công. Đơn hàng vẫn được giữ, bạn có thể thử lại từ trang đơn hàng.")}</p> : null}
+                  {verdict === "expired" ? <p className="kq-desc">{t("Phiên thanh toán đã hết hạn. Đơn hàng vẫn được giữ, bạn có thể thanh toán lại từ trang đơn hàng.")}</p> : null}
+                  {verdict === "cancelled" ? <p className="kq-desc">{order?.status === "CANCELLED" ? t("Đơn hàng này đã bị hủy nên không còn thanh toán.") : t("Bạn đã hủy thanh toán. Đơn hàng vẫn được giữ, bạn có thể thanh toán lại sau.")}</p> : null}
+                  {verdict === "review" ? <p className="kq-desc">{t("Chúng tôi đã nhận được thanh toán nhưng đơn hàng đã đóng trước đó. Bộ phận hỗ trợ sẽ liên hệ bạn, hoặc bạn có thể nhắn cho chúng tôi kèm mã đơn.")}</p> : null}
+                  {verdict === "missing" ? <p className="kq-desc">{t("Chưa tìm thấy đơn hàng. Mở Đơn hàng của bạn để xem trạng thái mới nhất.")}</p> : null}
+                  {verdict === "error" ? <p className="kq-desc">{errorStatus === 403 ? t("Giao dịch này thuộc về tài khoản khác.") : t.text(error)}</p> : null}
+                </div>
+              </div>
 
               {(attempt || order) ? (
-                <dl style={{ display: "grid", gap: 6, margin: "12px 0", fontSize: 14 }}>
-                  {order ? <div style={{ display: "flex", gap: 8, justifyContent: "center" }}><dt>Mã đơn:</dt><dd style={{ margin: 0 }}><strong>{order.orderCode || `#${order.orderId}`}</strong> · {orderStatusText(order.status)} · {formatMoney(order.totalAmount)}</dd></div> : null}
-                  {attempt ? <div style={{ display: "flex", gap: 8, justifyContent: "center" }}><dt>Thanh toán qua {({ STRIPE: "Stripe", VNPAY: "VNPay" } as Record<string, string>)[String(attempt.provider).toUpperCase()] ?? attempt.provider}:</dt><dd style={{ margin: 0 }}>{paymentAttemptStatusText(attempt.status)} · {formatMoney(attempt.amount)}</dd></div> : null}
+                <dl className="kq-dl">
+                  {order ? (
+                    <div className="kq-row">
+                      <dt>{t("Mã đơn:").replace(/:$/, "")}</dt>
+                      <dd><strong>{order.orderCode || `#${order.orderId}`}</strong> · {t.text(orderStatusText(order.status))} · {formatMoney(order.totalAmount)}</dd>
+                    </div>
+                  ) : null}
+                  {order ? (
+                    <div className="kq-row">
+                      <dt>{t("Đã bao gồm VAT 10%")}</dt>
+                      <dd>{formatMoney(order.vatAmount)}</dd>
+                    </div>
+                  ) : null}
+                  {attempt ? (
+                    <div className="kq-row">
+                      <dt>{t("Thanh toán qua")}{" "}{providerName}</dt>
+                      <dd>{t.text(paymentAttemptStatusText(attempt.status))} · {formatMoney(attempt.amount)}</dd>
+                    </div>
+                  ) : null}
                 </dl>
               ) : null}
 
-              <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginTop: 12 }}>
-                {orderId ? <Link className="commerce-primary" href={`/don-hang/${orderId}`}>Về đơn hàng →</Link> : <Link className="commerce-primary" href="/don-hang">Về danh sách đơn hàng →</Link>}
-                {verdict === "pending" || verdict === "error" ? <button className="commerce-ghost" type="button" onClick={() => void refresh()}>Kiểm tra lại{polls > 0 ? ` (${polls})` : ""}</button> : null}
-                {canRepay && (verdict === "failed" || verdict === "expired" || verdict === "cancelled" || verdict === "unpaid") ? (orderId ? <Link className="commerce-ghost" href={`/don-hang/${orderId}`}>Thanh toán lại từ đơn hàng</Link> : null) : null}
+              <div className="kq-actions">
+                {orderId ? <Link className="commerce-primary" href={`/don-hang/${orderId}`}>{t("Về đơn hàng →")}</Link> : <Link className="commerce-primary" href="/don-hang">{t("Về danh sách đơn hàng →")}</Link>}
+                {verdict === "pending" || verdict === "error" ? <button className="kq-secondary" type="button" onClick={() => void refresh()}>{t("Cập nhật trạng thái")}{polls > 0 ? ` (${polls})` : ""}</button> : null}
+                {canRepay && (verdict === "failed" || verdict === "expired" || verdict === "cancelled" || verdict === "unpaid") ? (orderId ? <Link className="kq-secondary" href={`/don-hang/${orderId}`}>{t("Thanh toán lại từ đơn hàng")}</Link> : null) : null}
               </div>
-            </div>
+            </section>
           )}
         </div>
       </div>
     </StorefrontShell>
+  );
+}
+
+function StatusIcon({ verdict }: { verdict: Exclude<Verdict, "loading"> }) {
+  const tone = verdict === "success"
+    ? "is-ok"
+    : verdict === "pending"
+      ? "is-pending"
+      : verdict === "review" || verdict === "expired" || verdict === "unpaid"
+        ? "is-warn"
+        : verdict === "failed" || verdict === "cancelled" || verdict === "error"
+          ? "is-err"
+          : "";
+  return (
+    <span className={`kq-icon${tone ? ` ${tone}` : ""}`} aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+        {verdict === "success" ? <path d="M4.5 10.5 8 14l7.5-8" /> : null}
+        {verdict === "pending" ? <><circle cx="10" cy="10" r="7" /><path d="M10 6.5V10l2.5 1.5" /></> : null}
+        {verdict === "review" || verdict === "expired" || verdict === "unpaid" ? <><circle cx="10" cy="10" r="7" /><path d="M10 6.5v4.2M10 13.5h.01" /></> : null}
+        {verdict === "failed" || verdict === "cancelled" || verdict === "error" ? <><circle cx="10" cy="10" r="7" /><path d="m7.5 7.5 5 5m0-5-5 5" /></> : null}
+        {verdict === "missing" ? <><circle cx="9" cy="9" r="5.5" /><path d="m13.5 13.5 3 3" /></> : null}
+      </svg>
+    </span>
   );
 }

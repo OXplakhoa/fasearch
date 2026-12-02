@@ -1,201 +1,220 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import type { DeliveryLocation } from "./location-picker";
+import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
+import { FieldMessage, RequiredMark, type useFieldErrors } from "@/components/ui/form-field";
+import { useT } from "@/i18n/provider";
+import { normalizeAddressSearch, selectAddressProvince, type AddressDraft, type AddressField } from "@/lib/vietnam-address/address";
+import { loadWards, provinces, type AdministrativeUnit } from "@/lib/vietnam-address/units";
+import "./address-fields.css";
 
-type Suggestion = { placeId: string; label: string };
-type Props = {
+type Validation = Pick<ReturnType<typeof useFieldErrors<AddressField>>, "props" | "errors">;
+type SelectProps = {
   id: string;
-  value: string;
-  invalid?: boolean;
-  required?: boolean;
-  minLength?: number;
-  maxLength?: number;
-  "aria-required"?: boolean | "true" | "false";
-  "aria-invalid"?: boolean | "true" | "false";
-  "aria-describedby"?: string;
-  /** Người dùng gõ tay: cha nên bỏ ghim cũ vì địa chỉ đã đổi. */
-  onText: (text: string) => void;
-  /** Chọn một gợi ý: địa chỉ chuẩn hoá + toạ độ để tính phí giao chính xác. */
-  onPick: (address: string, location: DeliveryLocation) => void;
-  onLocate: (location: DeliveryLocation) => void;
+  label: string;
+  value: AdministrativeUnit | null;
+  options: readonly AdministrativeUnit[];
+  onSelect: (unit: AdministrativeUnit) => void;
+  placeholder: string;
+  disabled?: boolean;
+  loading?: boolean;
+  error?: string;
+  inputProps: ComponentProps<"input">;
 };
 
-const MIN_CHARS = 4;
-const DEBOUNCE_MS = 500;
-
-/**
- * Một ô địa chỉ duy nhất: gõ là tự gợi ý (debounce 500ms, ≥4 ký tự, có cache),
- * chọn gợi ý là tự ghim vị trí. Combobox ARIA, điều khiển được bằng bàn phím.
- */
-export function AddressAutocomplete({ id, value, invalid, required, minLength, maxLength, onText, onPick, onLocate, ...aria }: Props & { [key: string]: unknown }) {
-  const ariaRequired = (aria as Record<string, unknown>)["aria-required"] as boolean | "true" | "false" | undefined;
-  const ariaInvalid = (aria as Record<string, unknown>)["aria-invalid"] as boolean | "true" | "false" | undefined;
-  const ariaDescribedBy = (aria as Record<string, unknown>)["aria-describedby"] as string | undefined;
-  const listId = useId();
-  const [items, setItems] = useState<Suggestion[]>([]);
+function AdministrativeSelect({
+  id, label, value, options, onSelect, placeholder, disabled, loading, error, inputProps,
+}: SelectProps) {
+  const t = useT();
+  const listId = `${id}-list`;
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState<string | null>(null);
   const [active, setActive] = useState(-1);
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
-  const cache = useRef(new Map<string, Suggestion[]>());
-  const timer = useRef<number | null>(null);
-  const ctrl = useRef<AbortController | null>(null);
+  const activeOption = useRef<HTMLLIElement>(null);
+  const search = normalizeAddressSearch(query ?? "");
+  const matches = options.filter(({ name }) => {
+    if (!search) return true;
+    const normalizedName = normalizeAddressSearch(name);
+    const shortName = normalizedName.replace(/^(thanh pho|tinh|phuong|xa|dac khu) /, "");
+    const initials = shortName.split(" ").map((word) => word[0]).join("");
+    return normalizedName.includes(search) || initials === search ||
+      (normalizedName.startsWith("thanh pho ") && (search === `tp ${initials}` || search === `tp${initials}` || search === `tp ${shortName}`));
+  });
 
-  useEffect(() => () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    ctrl.current?.abort();
-  }, []);
+  useEffect(() => {
+    activeOption.current?.scrollIntoView({ block: "nearest" });
+  }, [active]);
 
-  function show(list: Suggestion[]) {
-    setItems(list);
-    setOpen(list.length > 0);
+  function close() {
+    setOpen(false);
+    setQuery(null);
     setActive(-1);
   }
 
-  async function run(query: string) {
-    const c = new AbortController();
-    ctrl.current = c;
-    setBusy(true);
-    try {
-      const r = await fetch(`/api/customer-commerce/maps/autocomplete?input=${encodeURIComponent(query)}`, { cache: "no-store", signal: c.signal });
-      const j = await r.json().catch(() => ({}));
-      if (c.signal.aborted) return;
-      if (!r.ok) {
-        show([]);
-        setStatus("Chưa gợi ý được địa chỉ lúc này. Bạn cứ nhập đầy đủ, phí giao sẽ tính theo tỉnh/quận.");
-        return;
+  function pick(unit: AdministrativeUnit) {
+    onSelect(unit);
+    close();
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
+    const key = event.key;
+    if (key === "ArrowDown" || key === "ArrowUp") {
+      event.preventDefault();
+      setOpen(true);
+      if (matches.length) {
+        setActive((previous) => {
+          if (key === "ArrowDown") return (previous + 1) % matches.length;
+          return previous <= 0 ? matches.length - 1 : previous - 1;
+        });
       }
-      const list: Suggestion[] = Array.isArray(j.result) ? j.result.slice(0, 6) : [];
-      cache.current.set(query.toLowerCase(), list);
-      show(list);
-      setStatus(list.length ? "" : "Không thấy gợi ý phù hợp. Kiểm tra lại địa chỉ hoặc ghim trên bản đồ.");
-    } catch {
-      if (!c.signal.aborted) setStatus("Không tải được gợi ý địa chỉ.");
-    } finally {
-      if (ctrl.current === c) setBusy(false);
-    }
-  }
-
-  function schedule(text: string) {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    ctrl.current?.abort();
-    setBusy(false);
-    const query = text.trim();
-    if (query.length < MIN_CHARS) {
-      show([]);
-      setStatus("");
-      return;
-    }
-    const hit = cache.current.get(query.toLowerCase());
-    if (hit) {
-      show(hit);
-      return;
-    }
-    timer.current = window.setTimeout(() => {
-      timer.current = null;
-      void run(query);
-    }, DEBOUNCE_MS);
-  }
-
-  async function pick(s: Suggestion) {
-    setOpen(false);
-    setBusy(true);
-    try {
-      const r = await fetch(`/api/customer-commerce/maps/geocode?placeId=${encodeURIComponent(s.placeId)}`, { cache: "no-store" });
-      const j = await r.json();
-      if (!r.ok) throw new Error();
-      onPick(j.result.formattedAddress || s.label, { deliveryLatitude: j.result.latitude, deliveryLongitude: j.result.longitude });
-      setStatus("");
-    } catch {
-      setStatus("Không định vị được địa chỉ này. Bạn có thể ghim trên bản đồ.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function locate() {
-    if (!navigator.geolocation) {
-      setStatus("Trình duyệt chưa hỗ trợ định vị. Bạn có thể ghim trên bản đồ.");
-      return;
-    }
-    setStatus("Đang lấy vị trí…");
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        onLocate({ deliveryLatitude: Number(p.coords.latitude.toFixed(6)), deliveryLongitude: Number(p.coords.longitude.toFixed(6)) });
-        setStatus("Đã lấy vị trí hiện tại. Nhớ ghi rõ số nhà trong ô địa chỉ nhé.");
-      },
-      () => setStatus("Không lấy được vị trí. Hãy cho phép định vị hoặc ghim trên bản đồ."),
-      { timeout: 10000 },
-    );
-  }
-
-  function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (!open || items.length === 0) return;
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setActive((i) => (i + 1) % items.length);
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setActive((i) => (i <= 0 ? items.length - 1 : i - 1));
-    } else if (e.key === "Enter" && active >= 0) {
-      e.preventDefault();
-      void pick(items[active]);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      setOpen(false);
+    } else if (key === "Enter" && open) {
+      event.preventDefault();
+      const option = matches[active] ?? (matches.length === 1 ? matches[0] : undefined);
+      if (option) pick(option);
+    } else if (key === "Escape" && open) {
+      event.preventDefault();
+      close();
     }
   }
 
   return (
-    <div className="co-addr">
-      <div className="co-addr-box">
+    <div className="address-field">
+      <label htmlFor={id}>{label}{inputProps["aria-required"] ? <RequiredMark /> : null}</label>
+      <div className="address-select">
         <input
+          {...inputProps}
           id={id}
-          className="checkout-input co-addr-input"
+          className="checkout-input"
           role="combobox"
           aria-expanded={open}
           aria-controls={open ? listId : undefined}
           aria-autocomplete="list"
-          aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
-          aria-invalid={ariaInvalid ?? (invalid || undefined)}
-          aria-required={ariaRequired}
-          aria-describedby={ariaDescribedBy}
-          required={required}
-          minLength={minLength}
-          maxLength={maxLength}
-          autoComplete="street-address"
-          placeholder="Số nhà, tên đường, phường, quận…"
-          value={value}
-          onChange={(e) => { onText(e.target.value); schedule(e.target.value); }}
+          aria-activedescendant={open && matches[active] ? `${listId}-${matches[active].code}` : undefined}
+          disabled={disabled}
+          value={query ?? value?.name ?? ""}
+          placeholder={placeholder}
+          autoComplete="off"
+          spellCheck={false}
+          onFocus={(event) => { inputProps.onFocus?.(event); setOpen(true); event.currentTarget.select(); }}
+          onClick={() => setOpen(true)}
+          onChange={(event) => { setQuery(event.target.value); setOpen(true); setActive(-1); }}
           onKeyDown={onKeyDown}
-          onFocus={() => { if (items.length) setOpen(true); }}
-          onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+          onBlur={(event) => { close(); inputProps.onBlur?.(event); }}
         />
-        {busy ? <span className="co-addr-spin" aria-hidden="true" /> : null}
+        <span className="address-select-chevron" aria-hidden="true" />
+        {open ? (
+          <div className="address-options">
+            <ul id={listId} role="listbox" aria-label={label} aria-busy={loading || undefined}>
+              {matches.map((option, index) => (
+                <li
+                  key={option.code}
+                  id={`${listId}-${option.code}`}
+                  ref={active === index ? activeOption : undefined}
+                  role="option"
+                  aria-selected={active === index || (active < 0 && value?.code === option.code)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => pick(option)}
+                >{option.name}</li>
+              ))}
+            </ul>
+            {matches.length === 0 ? (
+              <p className="address-options-status" role="status">{loading ? t("Đang tải…") : t("Không có kết quả")}</p>
+            ) : null}
+          </div>
+        ) : null}
       </div>
-      {open ? (
-        <ul id={listId} role="listbox" className="co-addr-list" aria-label="Địa chỉ gợi ý">
-          {items.map((s, i) => (
-            <li
-              key={s.placeId}
-              id={`${listId}-${i}`}
-              role="option"
-              aria-selected={i === active}
-              className={i === active ? "is-active" : undefined}
-              onMouseDown={(e) => { e.preventDefault(); void pick(s); }}
-            >
-              {s.label}
-            </li>
-          ))}
-        </ul>
+      <FieldMessage id={`${id}-msg`} error={error} />
+    </div>
+  );
+}
+
+type WardProps = {
+  provinceCode: string;
+  selectProps: Omit<SelectProps, "options" | "loading">;
+};
+
+function WardSelect({ provinceCode, selectProps }: WardProps) {
+  const t = useT();
+  const [wards, setWards] = useState<readonly AdministrativeUnit[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    loadWards(provinceCode).then(
+      (options) => { if (live) setWards(options); },
+      () => { if (live) setFailed(true); },
+    );
+    return () => { live = false; };
+  }, [attempt, provinceCode]);
+
+  return (
+    <div className="address-ward">
+      <AdministrativeSelect {...selectProps} options={wards ?? []} loading={wards === null && !failed}
+        disabled={!provinceCode || failed} />
+      {failed ? (
+        <div className="address-load-error">
+          <p role="alert">{t("Không tải được danh sách phường/xã.")}</p>
+          <button type="button" onClick={() => { setFailed(false); setAttempt((count) => count + 1); }}>{t("Thử lại")}</button>
+        </div>
       ) : null}
-      <div className="co-addr-tools">
-        <button type="button" className="co-linkbtn" onClick={locate}>
-          <span aria-hidden="true">◎</span> Dùng vị trí hiện tại
-        </button>
+    </div>
+  );
+}
+
+export function AddressFields({ id, value, onChange, validation, required = true }: {
+  id: string;
+  value: AddressDraft;
+  onChange: (address: AddressDraft) => void;
+  validation: Validation;
+  required?: boolean;
+}) {
+  const t = useT();
+  const provinceId = `${id}-province`;
+  const wardId = `${id}-ward`;
+  const streetId = `${id}-street`;
+
+  return (
+    <div className="address-fields">
+      <div className="address-administrative">
+        <AdministrativeSelect
+          id={provinceId}
+          label={t("Tỉnh/Thành phố")}
+          placeholder={t("Chọn tỉnh/thành phố")}
+          value={value.province}
+          options={provinces}
+          error={validation.errors.province}
+          inputProps={validation.props("province", { required, messageId: `${provinceId}-msg` })}
+          onSelect={(province) => {
+            const next = selectAddressProvince(value, province);
+            if (next !== value) onChange(next);
+          }}
+        />
+        <WardSelect key={value.province?.code} provinceCode={value.province?.code ?? ""} selectProps={{
+          id: wardId,
+          label: t("Phường/Xã"),
+          placeholder: t("Chọn phường/xã"),
+          value: value.ward,
+          error: validation.errors.ward,
+          inputProps: validation.props("ward", { required, messageId: `${wardId}-msg` }),
+          onSelect: (ward) => { if (value.ward?.code !== ward.code) onChange({ ...value, ward }); },
+        }} />
       </div>
-      {status ? <p className="co-muted" role="status">{status}</p> : null}
+      <div className="address-field">
+        <label htmlFor={streetId}>{t("Số nhà, tên đường")}{required ? <RequiredMark /> : null}</label>
+        <input
+          id={streetId}
+          className="checkout-input"
+          value={value.street}
+          onChange={(event) => onChange({ ...value, street: event.target.value })}
+          autoComplete="address-line1"
+          required={required}
+          minLength={5}
+          maxLength={255}
+          {...validation.props("street", { required, messageId: `${streetId}-msg` })}
+        />
+        <FieldMessage id={`${streetId}-msg`} error={validation.errors.street} />
+      </div>
     </div>
   );
 }

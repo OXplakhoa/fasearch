@@ -1,0 +1,32 @@
+.commercePage .cart-undo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  overflow-wrap: anywhere;
+}
+.commercePage .cart-undo p { margin: 0; font-weight: 600; }
+.commercePage .cart-undo ul { margin: 4px 0 0; padding-inline-start: 20px; }
+.commercePage .cart-undo .commerce-ghost { color: inherit; flex: none; }
+.commercePage .cart-undo .commerce-ghost:disabled { opacity: 0.6; cursor: default; }
+
+.commercePage .cart-line-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.commercePage .cart-line-actions .commerce-remove[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
+}
+.commercePage .cart-line-status {
+  color: var(--st-ink-soft);
+  font-size: 12px;
+}
+.commercePage .cart-line-error {
+  margin: 6px 0 0;
+  color: var(--st-err-text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
   const guard = requireJsonPost(request);
   if (guard) return new Response(guard.body, { status: guard.status, headers: { "cache-control": "no-store" } });
   const parsed = await readBoundedJsonObject(request, 4 * 1024);
-  if (!parsed.ok) return bad(parsed.reason === "TOO_LARGE" ? "Dữ liệu gửi lên vượt quá giới hạn." : "Dữ liệu gửi lên chưa hợp lệ.", parsed.reason === "TOO_LARGE" ? 413 : 400, parsed.reason === "TOO_LARGE" ? "BODY_TOO_LARGE" : "INVALID_REQUEST");
+  if (!parsed.ok) return bad(parsed.reason === "TOO_LARGE" ? "Dữ liệu gửi lên vượt quá giới hạn." : "Chưa thực hiện được. Kiểm tra lại thông tin rồi thử lại.", parsed.reason === "TOO_LARGE" ? 413 : 400, parsed.reason === "TOO_LARGE" ? "BODY_TOO_LARGE" : "INVALID_REQUEST");
   const validated = checkoutBody(parsed.body);
   if (!validated.ok) return bad(validated.message);
   return commerceUpstream(request, "/api/v1/payments/stripe/checkout", { method: "POST", body: validated.body, safeErrors: true });

@@ -16,7 +16,6 @@
 .commercePage .co-block:last-child { margin-bottom: 0; }
 .commercePage .co-h3 { margin: 0; font-size: 14px; font-weight: 500; color: var(--st-ink); }
 .commercePage .co-inline-status { margin: 0; font-size: 13px; }
-.commercePage .co-area { margin-top: 4px; }
 
 .commercePage .checkout-input { transition: border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out); }
 .commercePage .checkout-input:focus-visible { outline: 2px solid var(--st-focus); outline-offset: 1px; border-color: var(--st-focus); }
@@ -91,6 +90,8 @@
 .commercePage .co-lines { margin: 0; padding: 0; list-style: none; }
 .commercePage .co-line { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 14px 0; border-bottom: 1px solid var(--st-line); }
 .commercePage .co-line-img { display: block; width: 56px; height: 72px; object-fit: contain; border-radius: 6px; background: #fff; outline: 1px solid color-mix(in srgb, var(--st-ink) 8%, transparent); outline-offset: -1px; }
+html[data-theme="dark"] .commercePage .co-line-img { background: #fff; filter: brightness(0.91); }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .commercePage .co-line-img { background: #fff; filter: brightness(0.91); } }
 .commercePage .co-line-body { display: grid; gap: 2px; min-width: 0; }
 .commercePage .co-line-name { font-size: 14px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
 .commercePage .co-line-variant, .commercePage .co-line-qty { color: var(--st-ink-soft); font-size: 12.5px; }
@@ -98,8 +99,16 @@
 .commercePage .co-rows { margin: 0; padding: 8px 0 4px; }
 .commercePage .co-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; color: var(--st-ink-soft); font-size: 13.5px; }
 .commercePage .co-row dt { margin: 0; }
-.commercePage .co-row dd { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--st-ink); font-variant-numeric: tabular-nums; }
+.commercePage .co-row dd { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--st-ink); font-variant-numeric: tabular-nums; transition: opacity 150ms var(--ease-out); }
+.commercePage .co-row dd.is-stale { opacity: .45; }
 .commercePage .co-row.is-save dd, .commercePage .co-row.is-save dt { color: var(--st-ok-text); }
+/* Voucher / điểm vừa áp: dòng giảm giá mờ-trượt vào cùng lúc tổng tiền chạy số
+   (AnimatedNumber, 420ms). Chỉ opacity/transform; tắt chuyển động → chỉ mờ. */
+.commercePage .co-row-in { animation: co-row-in 260ms var(--ease-out) both; }
+@keyframes co-row-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .commercePage .co-row-in { animation: co-row-fade 160ms linear both !important; } }
+html[data-motion="off"] .commercePage .co-row-in { animation: co-row-fade 160ms linear both !important; }
+@keyframes co-row-fade { from { opacity: 0; } }
 .commercePage .co-was { color: var(--st-ink-soft); font-size: 12.5px; }
 .commercePage .co-free { color: var(--st-ok-text); font-weight: 500; }
 .commercePage .co-saved { display: flex; justify-content: space-between; margin: 8px 0 0; padding: 9px 12px; border-radius: 8px; background: var(--st-ok-bg); color: var(--st-ok-text); font-size: 13px; }
@@ -108,7 +117,7 @@
 .commercePage .co-total > span { font-size: 15px; font-weight: 500; }
 .commercePage .co-total strong { font-size: 30px; font-variant-numeric: tabular-nums; transition: opacity 150ms var(--ease-out); }
 .commercePage .co-total strong.is-stale { opacity: .45; }
-.commercePage .co-pay-note { margin: 2px 0 0; color: var(--st-ink-soft); font-size: 12.5px; text-align: right; }
+.commercePage .co-pay-note { margin: 0; color: var(--st-ink-soft); font-size: 12.5px; text-align: left; }
 .commercePage .co-submit { margin-top: 18px; min-height: 52px; transition: background-color 150ms var(--ease-out), transform 120ms var(--ease-out), opacity 150ms var(--ease-out); }
 .commercePage .co-submit:disabled { opacity: .55; cursor: not-allowed; }
 .commercePage .co-submit:not(:disabled):active { transform: scale(.985); }
@@ -130,7 +139,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .commercePage .co-offer, .commercePage .co-method, .commercePage .co-switch, .commercePage .co-switch-knob, .commercePage .co-submit,
-  .commercePage .co-offer-mark, .commercePage .co-method-mark, .commercePage .co-ship, .commercePage .co-total strong { transition: none; }
+  .commercePage .co-offer-mark, .commercePage .co-method-mark, .commercePage .co-ship, .commercePage .co-row dd, .commercePage .co-total strong { transition: none; }
   .commercePage .co-offer-mark, .commercePage .co-method-mark { transform: none; }
   .commercePage .co-offer:active, .commercePage .co-submit:active { transform: none; }
 }
@@ -140,7 +149,7 @@ html[data-motion="off"] .commercePage .co-offer-mark, html[data-motion="off"] .c
 html[data-motion="off"] .commercePage .co-offer:active, html[data-motion="off"] .commercePage .co-submit:active { transform: none; }
 html[data-motion="off"] .commercePage .co-switch[aria-checked="true"] .co-switch-knob { transform: translateX(20px); }
 
-/* ===== Checkout polish 2026-11-06: thẻ có đánh số + góc ngoặc, một ô địa chỉ, thẻ "giao tới" thu gọn ===== */
+/* ===== Checkout polish 2026-11-06: thẻ có đánh số + góc ngoặc, địa chỉ giao hàng, thẻ "giao tới" thu gọn ===== */
 .commercePage .co-form { gap: 20px; }
 .commercePage .co-section,
 .commercePage .co-section:first-child { position: relative; padding: 26px 28px 28px; border: 1px solid var(--st-line); border-radius: 4px; background: var(--st-surface); }
@@ -155,28 +164,17 @@ html[data-motion="off"] .commercePage .co-switch[aria-checked="true"] .co-switch
 .commercePage .co-shipto-who b { font-weight: 600; }
 .commercePage .co-shipto-who span { color: var(--st-ink-soft); font-size: 14px; font-variant-numeric: tabular-nums; }
 .commercePage .co-shipto-addr { margin: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
-.commercePage .co-shipto-hint { margin: 6px 0 0; color: var(--st-ink-soft); font-size: 12.5px; line-height: 1.5; }
 .commercePage .co-edit, .commercePage .co-done { flex: none; min-height: 38px; padding: 0 16px; border: 1px solid var(--st-control-border); border-radius: 4px; color: var(--st-brand-text); background: var(--st-surface); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out); }
 .commercePage .co-done { justify-self: start; margin: 2px 0 16px; }
 @media (hover: hover) { .commercePage .co-edit:hover, .commercePage .co-done:hover { border-color: var(--st-brand-text); background: color-mix(in srgb, var(--st-brand) 6%, var(--st-surface)); } }
 .commercePage .co-edit:focus-visible, .commercePage .co-done:focus-visible, .commercePage .co-linkbtn:focus-visible { outline: 2px solid var(--st-focus); outline-offset: 2px; }
 
 .commercePage .co-editform { display: grid; }
+.commercePage .co-editform > .address-fields { margin-bottom: 12px; }
 .commercePage .co-linkbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0; border: 0; color: var(--st-brand-text); background: transparent; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
 @media (hover: hover) { .commercePage .co-linkbtn:hover { text-decoration: underline; text-underline-offset: 3px; } }
 
-.commercePage .co-addr { position: relative; display: grid; gap: 6px; }
-.commercePage .co-addr-box { position: relative; }
-.commercePage .co-addr-input { padding-right: 42px; }
-.commercePage .co-addr-spin { position: absolute; top: 50%; right: 14px; width: 16px; height: 16px; margin-top: -8px; border: 2px solid var(--st-line); border-top-color: var(--st-brand-text); border-radius: 50%; animation: co-spin .7s linear infinite; }
-@keyframes co-spin { to { transform: rotate(360deg); } }
-.commercePage .co-addr-list { position: absolute; z-index: 30; top: 52px; left: 0; right: 0; max-height: 300px; margin: 0; padding: 6px; overflow: auto; list-style: none; border: 1px solid var(--st-line); border-radius: 4px; background: var(--st-surface); box-shadow: 0 18px 40px rgba(0, 0, 0, .14); }
-.commercePage .co-addr-list li { padding: 10px 12px; border-radius: 3px; font-size: 14px; line-height: 1.4; cursor: pointer; }
-.commercePage .co-addr-list li.is-active { background: color-mix(in srgb, var(--st-brand) 10%, var(--st-surface)); }
-@media (hover: hover) { .commercePage .co-addr-list li:hover { background: color-mix(in srgb, var(--st-brand) 10%, var(--st-surface)); } }
-.commercePage .co-addr-tools { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .commercePage .co-pinned { margin: -4px 0 12px; color: var(--st-ok-text); font-size: 13px; }
-.commercePage .co-area { display: grid; gap: 10px; margin: -4px 0 4px; }
 .commercePage .co-map { margin: 0 0 14px; }
 .commercePage .co-map > summary { display: inline-flex; align-items: center; min-height: 32px; color: var(--st-brand-text); font-size: 13px; font-weight: 500; cursor: pointer; }
 .commercePage .co-map .delivery-picker { margin: 8px 0 0; }
@@ -189,5 +187,22 @@ html[data-motion="off"] .commercePage .co-switch[aria-checked="true"] .co-switch
   .commercePage .co-section, .commercePage .co-section:first-child { padding: 22px 18px 24px; }
   .commercePage .co-shipto { padding: 14px; }
 }
-@media (prefers-reduced-motion: reduce) { .commercePage .co-addr-spin { animation-duration: 2s; } .commercePage .co-edit, .commercePage .co-done { transition: none; } }
-html[data-motion="off"] .commercePage .co-addr-spin { animation-duration: 2s; }
+@media (prefers-reduced-motion: reduce) { .commercePage .co-edit, .commercePage .co-done { transition: none; } }
+
+.commercePage .co-vat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 12px;
+  margin: 4px 0 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--st-line);
+  color: var(--st-ink-soft);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  transition: opacity 150ms var(--ease-out);
+}
+.commercePage .co-vat > span:first-child { min-width: 0; }
+.commercePage .co-vat > span:last-child { flex-shrink: 0; white-space: nowrap; }
+.commercePage .co-vat.is-stale { opacity: .45; }

@@ -1,3 +1,4 @@
+import type { TierSnapshot } from "./tier-breakdown.ts";
 // Pure commerce helpers cho orders-pos-full-ai (frozen CONTRACT.md revision 1).
 // Không fetch, không mock — chỉ types, keys, validation, labels, paging.
 // BE giữ nguyên envelope ApiResponse { success, code, message, result, errors }.
@@ -98,9 +99,9 @@ export type PosDraft = {
   items: Array<{ maSku: number; maSp?: number; tenSp?: string; soLuong: number; donGia?: number }>;
 };
 
-export type PosQuote = {
+export type PosQuote = TierSnapshot & {
   orderId: number;
-  items: Array<{ skuId: number; productName: string; quantity: number; unitPrice: number; totalPrice: number; discountAmount: number; pointsDiscountAmount: number }>;
+  items: Array<{ skuId: number; productName: string; quantity: number; unitPrice: number; totalPrice: number; discountAmount: number; pointsDiscountAmount: number; originalUnitPrice?: number | null; saleRemaining?: number | null }>;
   tongTienHang: number;
   giamGia: number;
   phiVanChuyen: number;
@@ -121,7 +122,7 @@ export type PosQuote = {
   quoteId?: string | null;
 };
 
-export type PosReceipt = {
+export type PosReceipt = TierSnapshot & {
   maHoaDon: number | string;
   maDonHang: number;
   tongThanhToan: number;
@@ -263,13 +264,13 @@ export function voucherChosenLabel(maVoucher: number | null | undefined, suffix 
 
 /** Lỗi HTTP → câu VI trung thực, giữ input/filters ở caller. */
 export function commerceErrorMessage(status: number, fallback: string): string {
-  if (status === 400) return fallback || "Yêu cầu chưa hợp lệ. Kiểm tra lại thông tin rồi thử tiếp.";
+  if (status === 400) return fallback || "Chưa thực hiện được. Kiểm tra lại thông tin rồi thử lại.";
   if (status === 401) return "Phiên đăng nhập đã hết. Đăng nhập lại rồi tiếp tục.";
   if (status === 403) return "Tài khoản của bạn không có quyền thực hiện thao tác này.";
   if (status === 404) return "Không tìm thấy (có thể không thuộc về bạn).";
-  if (status === 409) return "Dữ liệu đã đổi trên máy chủ (giá/kho/phiên bản). Tải lại báo giá rồi xem lại trước khi tiếp tục.";
-  if (status === 502) return "Máy chủ trả về không đúng định dạng. Thử lại sau ít phút.";
-  if (status === 503) return "Máy chủ chưa sẵn sàng. Thử lại sau ít phút.";
+  if (status === 409) return "Giá hoặc ưu đãi vừa thay đổi. Kiểm tra lại giỏ hàng trước khi tiếp tục.";
+  if (status === 502) return "Có trục trặc nhỏ. Thử lại sau ít phút nhé.";
+  if (status === 503) return "Cửa hàng đang bận. Thử lại sau ít phút nhé.";
   return fallback;
 }
 

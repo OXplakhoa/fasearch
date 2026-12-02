@@ -1,5 +1,11 @@
 "use client";
+import { currentCustomerLoginHref } from "@/lib/customer-auth-return";
+import { CustomerAuthLink } from "@/components/customer-auth/customer-auth-link";
+import { sourceT } from "@/i18n/translate";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 
+import { BuyAgain } from "@/components/customer-commerce/buy-again";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -24,14 +30,14 @@ const FILTERS: Array<{ value: string; label: string }> = [
   { value: "CANCELLED", label: "Đã hủy" },
 ];
 
-function dateText(value: string): string {
+function dateText(value: string, t: Translator): string {
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "Chưa cập nhật";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (Number.isNaN(d.getTime())) return t("Chưa cập nhật");
+  return d.toLocaleString(t.locale, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 export default function OrdersPage() {
+  const t = useT();
   const router = useRouter();
   const [page, setPage] = useState(0);
   const [status, setStatus] = useState("");
@@ -54,10 +60,10 @@ export default function OrdersPage() {
       const s = failure instanceof CommerceError ? failure.status : 0;
       setErrorStatus(s);
       if (s === 401) {
-        router.replace(`/dang-nhap?next=${encodeURIComponent("/don-hang")}`);
+        router.replace(currentCustomerLoginHref());
         return;
       }
-      setError(failure instanceof Error ? failure.message : "Không tải được danh sách đơn hàng.");
+      setError(failure instanceof Error ? sourceT.error(failure) : sourceT("Không tải được danh sách đơn hàng."));
     } finally {
       setLoading(false);
     }
@@ -71,24 +77,24 @@ export default function OrdersPage() {
     <StorefrontShell active="/tai-khoan" themed palette="customer" header="customer" footer="none">
       <div className="acctPage">
         <div className="acct-content">
-          <nav className="sfCrumbs" aria-label="Đường dẫn">
-            <Link href="/">Trang chủ</Link>
+          <nav className="sfCrumbs" aria-label={t("Đường dẫn")}>
+            <Link href="/">{t("Trang chủ")}</Link>
             <span aria-hidden="true">›</span>
-            <Link href="/tai-khoan">Tài khoản</Link>
+            <Link href="/tai-khoan">{t("Tài khoản")}</Link>
             <span aria-hidden="true">›</span>
-            <span aria-current="page">Đơn hàng</span>
+            <span aria-current="page">{t("Đơn hàng")}</span>
           </nav>
           <div className="acct-head">
-            <h1>Đơn hàng của bạn</h1>
+            <h1>{t("Đơn hàng của bạn")}</h1>
           </div>
           <div className={ac.pageWide}>
             <section className={ac.card} aria-labelledby="orders-list">
               <div className={ac.head}>
-                <p className={ac.eyebrow}>01 · Đơn hàng</p>
-                <h2 id="orders-list" className={ac.title}>Danh sách đơn</h2>
-                <p className={ac.lead}>Theo dõi tiến độ và lịch sử đơn hàng của bạn.</p>
+                <p className={ac.eyebrow}>{t("01 · Đơn hàng")}</p>
+                <h2 id="orders-list" className={ac.title}>{t("Danh sách đơn")}</h2>
+                <p className={ac.lead}>{t("Theo dõi tiến độ và lịch sử đơn hàng của bạn.")}</p>
               </div>
-              <div className={ac.toolbar} role="group" aria-label="Lọc trạng thái đơn">
+              <div className={ac.toolbar} role="group" aria-label={t("Lọc trạng thái đơn")}>
                 {FILTERS.map((f) => (
                   <button
                     key={f.value || "all"}
@@ -100,7 +106,7 @@ export default function OrdersPage() {
                       setPage(0);
                     }}
                   >
-                    {f.label}
+                    {t.text(f.label)}
                   </button>
                 ))}
               </div>
@@ -108,45 +114,44 @@ export default function OrdersPage() {
                 <div className={ac.group} role="status">
                   <div className={ac.skeleton} />
                   <div className={ac.skeleton} />
-                  <p className={ac.meta}>Đang tải đơn hàng…</p>
+                  <p className={ac.meta}>{t("Đang tải đơn hàng…")}</p>
                 </div>
               ) : null}
               {error ? (
                 <div role="alert">
                   <p className={ac.alert}>
                     {errorStatus === 403
-                      ? "Khu vực này dành cho khách hàng mua sắm."
-                      : error}
+                      ? t("Khu vực này dành cho khách hàng mua sắm.")
+                      : t.text(error)}
                   </p>
                   {errorStatus === 403 ? (
-                    <p className={ac.meta}>Tài khoản của bạn hiện có vai trò Quản trị viên/Quản lý. Đơn mua hàng trực tuyến cá nhân chỉ hiển thị cho tài khoản Khách hàng. Bạn có thể mở trang Quản trị đơn hàng để quản lý toàn bộ đơn trong hệ thống.</p>
+                    <p className={ac.meta}>{t("Tài khoản của bạn hiện có vai trò Quản trị viên/Quản lý. Đơn mua hàng trực tuyến cá nhân chỉ hiển thị cho tài khoản Khách hàng. Bạn có thể mở trang Quản trị đơn hàng để quản lý toàn bộ đơn trong hệ thống.")}</p>
                   ) : null}
                   <div className={ac.actions}>
                     {errorStatus === 403 ? (
                       <>
-                        <Link className={ac.primary} href="/quan-tri/don-hang">Đến Quản trị đơn hàng</Link>
-                        <Link className={ac.secondary} href="/dang-nhap?next=%2Fdon-hang">Đăng nhập tài khoản Khách hàng</Link>
+                        <Link className={ac.primary} href="/quan-tri/don-hang">{t("Đến Quản trị đơn hàng")}</Link>
+                        <CustomerAuthLink className={ac.secondary}>{t("Đăng nhập tài khoản Khách hàng")}</CustomerAuthLink>
                       </>
                     ) : (
                       <button className={ac.secondary} type="button" onClick={() => load(page, status)}>
-                        Thử lại
-                      </button>
+                        {t("Thử lại")}</button>
                     )}
                   </div>
                 </div>
               ) : null}
               {!loading && !error && rows.length === 0 ? (
                 <div className={`${ac.card} ${ac.empty}`} style={{ padding: "20px 22px" }}>
-                  <p className={ac.meta}>Bạn chưa có đơn hàng nào.</p>
+                  <p className={ac.meta}>{t("Bạn chưa có đơn hàng nào.")}</p>
                   <div className={ac.actions}>
-                    <Link className={ac.primary} href="/nam">Mua sắm ngay</Link>
+                    <Link className={ac.primary} href="/san-pham">{t("Mua sắm ngay")}</Link>
                   </div>
                 </div>
               ) : null}
               {!error && rows.length > 0 ? (
                 <ul className={ac.list}>
                   {rows.map((order) => {
-                    const code = order.orderCode || `Đơn hàng #${order.orderId}`;
+                    const code = order.orderCode || t("Đơn hàng #{0}", [order.orderId]);
                     return (
                       <li key={order.orderId}>
                         <span style={{ minWidth: 0 }}>
@@ -154,17 +159,17 @@ export default function OrdersPage() {
                             {code}
                           </Link>
                           <span className={ac.meta} style={{ display: "block", marginTop: 4 }}>
-                            {dateText(order.createdAt)}
+                            {dateText(order.createdAt, t)}
                             {order.customerName ? ` · ${order.customerName}` : ""}
                           </span>
-                          <span className={ac.meta} style={{ display: "block", marginTop: 2 }}>{order.deliveryAddress || "Chưa cập nhật"}</span>
+                          <span className={ac.meta} style={{ display: "block", marginTop: 2 }}>{order.deliveryAddress || t("Chưa cập nhật")}</span>
                         </span>
                         <span style={{ display: "grid", justifyItems: "end", gap: 8, flex: "none" }}>
-                          <span className={ac.chip}>{orderStatusText(order.status)}</span>
+                          <span className={ac.chip}>{t.text(orderStatusText(order.status))}</span>
                           <PriceTag value={order.totalAmount} />
                           <Link className={ac.link} href={`/don-hang/${order.orderId}`}>
-                            Chi tiết →
-                          </Link>
+                            {t("Chi tiết →")}</Link>
+                          <BuyAgain orderId={order.orderId} />
                         </span>
                       </li>
                     );
@@ -179,18 +184,16 @@ export default function OrdersPage() {
                     disabled={page === 0}
                     onClick={() => setPage((p) => Math.max(0, p - 1))}
                   >
-                    ← Trước
-                  </button>
+                    {t("← Trước")}</button>
                   <p className={ac.meta} style={{ flex: 1, margin: 0, textAlign: "center" }}>
-                    Trang {page + 1} / {Math.ceil(total / 10)} · {total} đơn
-                  </p>
+                    {t("Trang")} {page + 1} / {Math.ceil(total / 10)} · {total} {t.count("đơn", total)}</p>
                   <button
                     className={ac.secondary}
                     type="button"
                     disabled={page + 1 >= Math.ceil(total / 10)}
                     onClick={() => setPage((p) => p + 1)}
                   >
-                    Sau →
+                    {t("Sau →")}
                   </button>
                 </div>
               ) : null}
