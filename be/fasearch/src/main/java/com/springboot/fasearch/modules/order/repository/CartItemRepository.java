@@ -18,6 +18,19 @@ public interface CartItemRepository extends JpaRepository<CartItem, CartItemId> 
     Optional<CartItem> findById_CartIdAndId_SkuId(Long cartId, Long skuId);
 
     @Modifying
+    @Query(value = """
+            insert into mat_hang_gio (ma_gio_hang, ma_sku, so_luong)
+            select :cartId, v.ma_sku, :quantity from bien_the_sp v where v.ma_sku = :skuId
+            on conflict (ma_gio_hang, ma_sku) do nothing
+            """, nativeQuery = true)
+    void retainUnavailableLine(@Param("cartId") Long cartId, @Param("skuId") Long skuId,
+            @Param("quantity") Integer quantity);
+
+    @Modifying
+    @Query("delete from CartItem ci where ci.id = :id")
+    int deleteLine(@Param("id") CartItemId id);
+
+    @Modifying
     @Query("DELETE FROM CartItem ci WHERE ci.id.cartId = :cartId")
     void deleteAllByCartId(@Param("cartId") Long cartId);
 

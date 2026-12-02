@@ -8,6 +8,8 @@ import com.springboot.fasearch.common.enums.OrderStatus;
 import com.springboot.fasearch.common.enums.PaymentMethodType;
 import com.springboot.fasearch.common.enums.PaymentStatus;
 
+import com.springboot.fasearch.modules.order.entity.FulfillmentStop;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -27,7 +29,12 @@ public class OrderDetailRes {
     private OrderCustomerRes customer;
     private String deliveryAddress;
     private String note;
+    private List<OrderStatusEventRes> statusHistory;
     private List<OrderItemRes> items;
+    private String tierName;
+    private BigDecimal tierDiscountPercent;
+    private BigDecimal tierDiscount;
+    private BigDecimal tierShippingDiscount;
     private BigDecimal subTotal;
     private BigDecimal discountAmount;
     private Integer redeemedPoints;
@@ -42,10 +49,18 @@ public class OrderDetailRes {
     private Long voucherCampaignVersion;
     private BigDecimal shippingFee;
     private BigDecimal totalAmount;
+    /** VAT 10% already contained in totalAmount (shipping included). */
+    private BigDecimal vatAmount;
     private BigDecimal paidAmount;
     private BigDecimal refundedAmount;
     private PaymentStatus paymentStatus;
     private PaymentMethodType paymentMethod;
+    private AdminActions adminActions;
+    private FulfillmentStop fulfillmentStop;
+    private Long fulfillmentRefundId;
+
+    public record AdminActions(boolean collectCash, boolean complete, boolean dispatch,
+            boolean reconcileCash, boolean cancel, FulfillmentStop stop) {}
     private LocalDateTime createdAt;
     private Double deliveryLatitude;
     private Double deliveryLongitude;

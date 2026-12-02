@@ -21,4 +21,7 @@ public class CartItemReq {
     @NotNull(message = "Số lượng không được để trống")
     @Min(value = 1, message = "Số lượng phải lớn hơn 0")
     private Integer quantity;
+
+    /** Preserve an unavailable SKU when importing a saved guest cart. */
+    private Boolean retainUnavailable;
 }

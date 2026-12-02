@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 
 import com.springboot.fasearch.modules.order.dto.response.OrderItemRes;
 import com.springboot.fasearch.modules.order.entity.OrderDetail;
+import com.springboot.fasearch.modules.product.repository.ProductVariantRepository;
 import com.springboot.fasearch.shared.history.HistoryNameLookup;
 
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,7 @@ import lombok.RequiredArgsConstructor;
 public class OrderItemHistoryBuilder {
 
     private final HistoryNameLookup historyNameLookup;
+    private final ProductVariantRepository productVariantRepository;
 
     public List<OrderItemRes> build(List<OrderDetail> details) {
         if (details == null || details.isEmpty()) {
@@ -35,6 +37,14 @@ public class OrderItemHistoryBuilder {
                 .filter(Objects::nonNull)
                 .toList();
         Map<Long, HistoryNameLookup.HistoryName> snapshots = historyNameLookup.bySkuIds(skuIds);
+        Map<Long, Long> productIds = new java.util.HashMap<>();
+        if (!skuIds.isEmpty()) {
+            for (Object[] row : productVariantRepository.findProductIdsBySkuIds(skuIds)) {
+                if (row[0] instanceof Number sku && row[1] instanceof Number product) {
+                    productIds.put(sku.longValue(), product.longValue());
+                }
+            }
+        }
 
         List<OrderItemRes> items = new ArrayList<>();
         for (OrderDetail detail : details) {
@@ -44,6 +54,7 @@ public class OrderItemHistoryBuilder {
             BigDecimal unitPrice = detail.getUnitPrice() == null ? BigDecimal.ZERO : detail.getUnitPrice();
             items.add(OrderItemRes.builder()
                     .skuId(skuId)
+                    .productId(skuId == null ? null : productIds.get(skuId))
                     .productName(name.productName())
                     .color(name.color())
                     .size(name.size())
@@ -51,6 +62,7 @@ public class OrderItemHistoryBuilder {
                     .quantity(detail.getQuantity())
                     .unitPrice(detail.getUnitPrice())
                     .totalPrice(unitPrice.multiply(BigDecimal.valueOf(quantity)))
+                    .tierDiscountAmount(detail.getTierDiscountAmount())
                     .discountAmount(detail.getDiscountAmount())
                     .pointsDiscountAmount(detail.getPointsDiscountAmount())
                     .build());
@@ -58,7 +70,8 @@ public class OrderItemHistoryBuilder {
         return items;
     }
 
+
     private static Long skuIdOf(OrderDetail detail) {
-        return detail.getVariant() == null ? null : detail.getVariant().getId();
+        return detail.getId() == null ? null : detail.getId().getSkuId();
     }
 }

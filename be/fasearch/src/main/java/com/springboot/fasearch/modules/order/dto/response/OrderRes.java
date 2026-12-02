@@ -32,6 +32,10 @@ public class OrderRes {
 
     private String deliveryAddress;
 
+    private String tierName;
+    private BigDecimal tierDiscountPercent;
+    private BigDecimal tierDiscount;
+    private BigDecimal tierShippingDiscount;
     private BigDecimal subTotal;
 
     private BigDecimal discountAmount;
@@ -55,6 +59,8 @@ public class OrderRes {
     private BigDecimal shippingFee;
 
     private BigDecimal totalAmount;
+    /** VAT 10% already contained in totalAmount (shipping included). */
+    private BigDecimal vatAmount;
 
     private PaymentStatus paymentStatus;
     private PaymentMethodType paymentMethod;

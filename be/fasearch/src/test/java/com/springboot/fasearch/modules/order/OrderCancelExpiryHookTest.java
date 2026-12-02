@@ -17,6 +17,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import com.springboot.fasearch.common.enums.OrderStatus;
+import com.springboot.fasearch.modules.auth.service.impl.InMemoryRateLimiter;
 import com.springboot.fasearch.modules.inventory.repository.InventoryRepository;
 import com.springboot.fasearch.modules.khuyenmai.service.interfaces.CheckoutBenefitService;
 import com.springboot.fasearch.modules.loyalty.service.interfaces.LoyaltyService;
@@ -49,7 +50,11 @@ class OrderCancelExpiryHookTest {
                 benefits, mock(ShippingService.class), loyalty,
                 mock(CheckoutIdempotencyRepository.class), expiry,
                 mock(com.springboot.fasearch.modules.order.service.impl.OrderItemHistoryBuilder.class),
-                mock(org.springframework.context.ApplicationEventPublisher.class));
+                mock(org.springframework.context.ApplicationEventPublisher.class),
+                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class),
+                mock(com.springboot.fasearch.modules.payment.repository.PaymentAttemptRepository.class),
+                mock(com.springboot.fasearch.modules.returns.ReturnService.class),
+                mock(com.springboot.fasearch.modules.order.service.impl.OrderStatusHistory.class), new InMemoryRateLimiter());
     }
 
     private Order pendingOrder(Long id) {

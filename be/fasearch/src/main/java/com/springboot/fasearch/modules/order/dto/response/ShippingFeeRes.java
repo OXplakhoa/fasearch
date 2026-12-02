@@ -22,6 +22,9 @@ public class ShippingFeeRes {
     public Double getDistanceKmAlias() { return distanceKm; }
     private String method;
     private BigDecimal baseFee;
+    private String tierName;
+    private BigDecimal tierDiscountPercent;
+    private BigDecimal tierShippingDiscount;
     private BigDecimal shippingDiscount;
     public BigDecimal getFee() { return shippingFee; }
 }

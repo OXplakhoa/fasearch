@@ -2,7 +2,6 @@ package com.springboot.fasearch.modules.order.service.interfaces;
 
 import java.time.LocalDate;
 
-import java.util.List;
 
 import org.springframework.data.domain.Pageable;
 
@@ -16,6 +15,7 @@ import com.springboot.fasearch.modules.order.dto.request.PosDraftOrderReq;
 import com.springboot.fasearch.modules.order.dto.request.ShippingFeeCalcReq;
 import com.springboot.fasearch.modules.order.dto.response.OrderDetailRes;
 import com.springboot.fasearch.modules.order.dto.response.OrderRes;
+import com.springboot.fasearch.modules.order.dto.response.PosCustomerRes;
 import com.springboot.fasearch.modules.order.dto.response.ShippingFeeRes;
 import com.springboot.fasearch.shared.PageResponse;
 
@@ -30,7 +30,19 @@ public interface OrderService {
             String customerPhone,
             LocalDate startDate,
             LocalDate endDate,
-            String keyword);
+            String keyword,
+            Long customerId);
+
+    default PageResponse<OrderRes> getOrders(
+            Pageable pageable,
+            OrderStatus status,
+            String orderCode,
+            String customerPhone,
+            LocalDate startDate,
+            LocalDate endDate,
+            String keyword) {
+        return getOrders(pageable, status, orderCode, customerPhone, startDate, endDate, keyword, null);
+    }
 
     OrderDetailRes getOrderById(Long id);
 
@@ -42,7 +54,15 @@ public interface OrderService {
 
     CartQuoteResponse quotePosOrder(Long orderId, CartQuoteRequest req);
 
-    List<OrderDetailRes> getPosDraftOrders();
+    PageResponse<OrderDetailRes> getPosDraftOrders(int page);
+
+    OrderDetailRes getPosDraft(Long id);
+
+    OrderDetailRes getPosReceipt(Long id);
+
+    OrderDetailRes cancelPosDraft(Long id, OrderCancelReq req);
+
+    PosCustomerRes findPosCustomer(String phone);
 
     ShippingFeeRes calculateShippingFee(ShippingFeeCalcReq req);
 }

@@ -12,6 +12,9 @@ public interface CartService {
 
     CartQuoteResponse quote(CartQuoteRequest request);
 
+    /** Units that a quote or order for this selection would ship (demo lines, selected cart lines, or the whole cart). */
+    long selectedUnitCount(java.util.List<Long> selectedSkuIds, java.util.List<CartQuoteRequest.DemoItem> demoItems);
+
     CartRes addItemToCart(CartItemReq req);
 
     CartRes updateItemQuantity(Long skuId, CartItemUpdateReq req);

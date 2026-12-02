@@ -1,6 +1,7 @@
 package com.springboot.fasearch.modules.order.dto.request;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Size;
@@ -17,7 +18,14 @@ import lombok.Setter;
 @Builder
 public class CheckoutReq {
 
+    @Size(max = 255)
     private String deliveryAddress;
+
+    @Size(max = 100)
+    private String province;
+
+    @Size(max = 100)
+    private String ward;
 
     private String receiverName;
 
@@ -50,5 +58,8 @@ public class CheckoutReq {
     @jakarta.validation.constraints.DecimalMin("-180")
     @jakarta.validation.constraints.DecimalMax("180")
     private Double deliveryLongitude;
+
+    @Size(max = 200)
+    private List<Long> selectedSkuIds;
 
 }

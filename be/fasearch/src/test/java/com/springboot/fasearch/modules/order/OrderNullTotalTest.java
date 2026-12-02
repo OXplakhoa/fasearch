@@ -20,6 +20,7 @@ import com.springboot.fasearch.common.enums.PaymentMethodType;
 import com.springboot.fasearch.common.enums.PaymentStatus;
 import com.springboot.fasearch.exception.AppException;
 import com.springboot.fasearch.exception.ErrorCode;
+import com.springboot.fasearch.modules.auth.service.impl.InMemoryRateLimiter;
 import com.springboot.fasearch.modules.inventory.repository.InventoryRepository;
 import com.springboot.fasearch.modules.khuyenmai.service.interfaces.CheckoutBenefitService;
 import com.springboot.fasearch.modules.loyalty.service.interfaces.LoyaltyService;
@@ -57,7 +58,11 @@ class OrderNullTotalTest {
                 mock(CheckoutBenefitService.class), mock(ShippingService.class), mock(LoyaltyService.class),
                 mock(CheckoutIdempotencyRepository.class), mock(com.springboot.fasearch.modules.payment.service.impl.CancelledOrderStripeExpiry.class),
                 mock(com.springboot.fasearch.modules.order.service.impl.OrderItemHistoryBuilder.class),
-                mock(org.springframework.context.ApplicationEventPublisher.class));
+                mock(org.springframework.context.ApplicationEventPublisher.class),
+                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class),
+                mock(com.springboot.fasearch.modules.payment.repository.PaymentAttemptRepository.class),
+                mock(com.springboot.fasearch.modules.returns.ReturnService.class),
+                mock(com.springboot.fasearch.modules.order.service.impl.OrderStatusHistory.class), new InMemoryRateLimiter());
     }
     private OrderServiceImpl serviceWith(OrderRepository orderRepository, InvoiceRepository invoices, UserRepository users) {
         return new OrderServiceImpl(orderRepository, invoices, mock(CartRepository.class),
@@ -66,7 +71,11 @@ class OrderNullTotalTest {
                 mock(CheckoutBenefitService.class), mock(ShippingService.class), mock(LoyaltyService.class),
                 mock(CheckoutIdempotencyRepository.class), mock(com.springboot.fasearch.modules.payment.service.impl.CancelledOrderStripeExpiry.class),
                 mock(com.springboot.fasearch.modules.order.service.impl.OrderItemHistoryBuilder.class),
-                mock(org.springframework.context.ApplicationEventPublisher.class));
+                mock(org.springframework.context.ApplicationEventPublisher.class),
+                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class),
+                mock(com.springboot.fasearch.modules.payment.repository.PaymentAttemptRepository.class),
+                mock(com.springboot.fasearch.modules.returns.ReturnService.class),
+                mock(com.springboot.fasearch.modules.order.service.impl.OrderStatusHistory.class), new InMemoryRateLimiter());
     }
     private void asAdmin() {
         Authentication auth = new UsernamePasswordAuthenticationToken("admin", "x",
@@ -180,8 +189,11 @@ class OrderNullTotalTest {
     private PaymentServiceImpl paymentService(OrderRepository orderRepo, InvoiceRepository invoiceRepo,
             PaymentMethodRepository methodRepo, PaymentRepository paymentRepo) {
         return new PaymentServiceImpl(orderRepo, mock(UserRepository.class), mock(EmployeeRepository.class),
-                methodRepo, invoiceRepo, paymentRepo, mock(InventoryRepository.class),
-                mock(CheckoutBenefitService.class), mock(LoyaltyService.class));
+                methodRepo, invoiceRepo, paymentRepo,
+                mock(com.springboot.fasearch.modules.inventory.service.impl.StockMutationService.class),
+                mock(com.springboot.fasearch.modules.payment.repository.PaymentAttemptRepository.class),
+                mock(CheckoutBenefitService.class), mock(LoyaltyService.class),
+                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class), mock(com.springboot.fasearch.modules.order.service.impl.OrderStatusHistory.class));
     }
     private PaymentMethod cashMethod() {
         return PaymentMethod.builder().id(1L).name("Cash").type(PaymentMethodType.CASH).status("ACTIVE").build();
@@ -191,7 +203,7 @@ class OrderNullTotalTest {
         InvoiceRepository invoiceRepo = mock(InvoiceRepository.class);
         PaymentMethodRepository methodRepo = mock(PaymentMethodRepository.class);
         PaymentRepository paymentRepo = mock(PaymentRepository.class);
-        Order o = Order.builder().id(77L).orderCode("DH-0077").status(OrderStatus.PENDING)
+        Order o = Order.builder().id(77L).orderCode("DH-0077").status(OrderStatus.SHIPPING)
                 .shippingFee(new BigDecimal("25000")).discountAmount(BigDecimal.ZERO)
                 .pointsDiscount(BigDecimal.ZERO).redeemedPoints(0).totalAmount(null).build();
         when(orderRepo.findByIdForUpdate(77L)).thenReturn(Optional.of(o));
@@ -251,7 +263,7 @@ class OrderNullTotalTest {
         InvoiceRepository invoiceRepo = mock(InvoiceRepository.class);
         PaymentMethodRepository methodRepo = mock(PaymentMethodRepository.class);
         PaymentRepository paymentRepo = mock(PaymentRepository.class);
-        Order o = Order.builder().id(78L).orderCode("DH-0078").status(OrderStatus.PENDING)
+        Order o = Order.builder().id(78L).orderCode("DH-0078").status(OrderStatus.SHIPPING)
                 .shippingFee(BigDecimal.ZERO).discountAmount(BigDecimal.ZERO)
                 .pointsDiscount(BigDecimal.ZERO).redeemedPoints(0).totalAmount(BigDecimal.ZERO).build();
         when(orderRepo.findByIdForUpdate(78L)).thenReturn(Optional.of(o));

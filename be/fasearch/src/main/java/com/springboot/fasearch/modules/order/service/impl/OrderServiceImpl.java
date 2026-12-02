@@ -11,14 +11,18 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import com.springboot.fasearch.common.enums.OrderStatus;
 import com.springboot.fasearch.common.enums.PaymentStatus;
@@ -26,6 +30,7 @@ import com.springboot.fasearch.common.enums.RoleType;
 import com.springboot.fasearch.common.search.SearchTextNormalizer;
 import com.springboot.fasearch.exception.AppException;
 import com.springboot.fasearch.exception.ErrorCode;
+import com.springboot.fasearch.modules.auth.service.impl.InMemoryRateLimiter;
 import com.springboot.fasearch.modules.inventory.entity.Inventory;
 import com.springboot.fasearch.modules.inventory.repository.InventoryRepository;
 import com.springboot.fasearch.modules.khuyenmai.dto.request.CartQuoteRequest;
@@ -43,12 +48,15 @@ import com.springboot.fasearch.modules.order.dto.response.OrderCustomerRes;
 import com.springboot.fasearch.modules.order.dto.response.OrderDetailRes;
 import com.springboot.fasearch.modules.order.dto.response.OrderItemRes;
 import com.springboot.fasearch.modules.order.dto.response.OrderRes;
+import com.springboot.fasearch.modules.order.dto.response.PosCustomerRes;
 import com.springboot.fasearch.modules.order.dto.response.ShippingFeeRes;
 import com.springboot.fasearch.modules.order.entity.Cart;
 import com.springboot.fasearch.modules.order.entity.CartItem;
 import com.springboot.fasearch.modules.order.entity.CheckoutIdempotency;
 import com.springboot.fasearch.modules.order.entity.CheckoutIdempotencyId;
 import com.springboot.fasearch.modules.order.entity.Order;
+import com.springboot.fasearch.modules.order.entity.FulfillmentStop;
+import com.springboot.fasearch.modules.order.entity.CheckoutPaymentMode;
 import com.springboot.fasearch.modules.order.entity.OrderDetail;
 import com.springboot.fasearch.modules.order.entity.OrderDetailId;
 import com.springboot.fasearch.modules.order.repository.CartItemRepository;
@@ -59,16 +67,25 @@ import com.springboot.fasearch.modules.order.repository.OrderSpecifications;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import com.springboot.fasearch.modules.payment.repository.InvoiceRepository;
+import com.springboot.fasearch.modules.payment.repository.PaymentAttemptRepository;
 import com.springboot.fasearch.modules.payment.service.impl.CancelledOrderStripeExpiry;
 import com.springboot.fasearch.modules.payment.entity.Invoice;
+import com.springboot.fasearch.modules.payment.service.OrderPaymentRules;
+import com.springboot.fasearch.modules.order.dto.response.OrderStatusEventRes;
 import com.springboot.fasearch.modules.order.service.interfaces.OrderService;
+import com.springboot.fasearch.modules.order.service.interfaces.ShippingService;
 import com.springboot.fasearch.modules.product.entity.ProductVariant;
 import com.springboot.fasearch.modules.product.repository.ProductVariantRepository;
 import com.springboot.fasearch.modules.user.entity.Customer;
 import com.springboot.fasearch.modules.user.entity.Employee;
 import com.springboot.fasearch.modules.user.repository.EmployeeRepository;
 import com.springboot.fasearch.modules.user.repository.UserRepository;
+import com.springboot.fasearch.modules.returns.ReturnService;
+import com.springboot.fasearch.security.DemoPiiMasker;
+import com.springboot.fasearch.security.Permission;
+import com.springboot.fasearch.security.SecurityUtils;
 import com.springboot.fasearch.shared.PageResponse;
+import com.springboot.fasearch.shared.PageableSortSanitizer;
 
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
@@ -80,6 +97,18 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 @RequiredArgsConstructor
 public class OrderServiceImpl implements OrderService {
+
+    // The catalog has no SKU weights. Keep this estimate aligned with customer-commerce.ts.
+    static final int DEFAULT_WEIGHT_PER_ITEM_GRAM = 300;
+    private static final Set<String> ALLOWED_ORDER_SORTS = Set.of("id", "orderDate", "orderCode", "status");
+    private static final Set<String> DEMO_ORDER_SORTS = Set.of("id", "orderDate");
+    private static final Sort DEFAULT_ORDER_SORT = Sort.by(Sort.Direction.DESC, "orderDate");
+
+    /** Server-side parcel weight: the single source for quotes and orders. */
+    public static long weightGram(long itemCount) {
+        return Math.max(1, itemCount) * DEFAULT_WEIGHT_PER_ITEM_GRAM;
+    }
+    private static final int POS_CUSTOMER_LOOKUPS_PER_HOUR = 120;
 
     private final OrderRepository orderRepository;
     private final InvoiceRepository invoiceRepository;
@@ -96,6 +125,11 @@ public class OrderServiceImpl implements OrderService {
     private final CancelledOrderStripeExpiry cancelledOrderStripeExpiry;
     private final OrderItemHistoryBuilder orderItemHistoryBuilder;
     private final org.springframework.context.ApplicationEventPublisher notificationEvents;
+    private final com.springboot.fasearch.modules.sale.service.SalePricingService salePricing;
+    private final PaymentAttemptRepository paymentAttemptRepository;
+    private final ReturnService returnService;
+    private final OrderStatusHistory statusHistory;
+    private final InMemoryRateLimiter rateLimiter;
 
     private Customer getCurrentCustomer() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -175,11 +209,16 @@ public class OrderServiceImpl implements OrderService {
                 .deliveryAddress(order.getDeliveryAddress())
                 .deliveryLatitude(order.getDeliveryLatitude()).deliveryLongitude(order.getDeliveryLongitude())
                 .distanceKm(order.getDistanceKm()).shippingMethod(order.getShippingMethod())
-                .note(order.getNote())
+                .note(SecurityUtils.hasPermission(Permission.ORDER_VIEW) ? order.getNote() : customerNote(order))
+                .statusHistory(statusEvents(order))
                 .items(items)
                 .subTotal(calculatedSubTotal)
                 .discountAmount(order.getDiscountAmount())
                 .redeemedPoints(order.getRedeemedPoints())
+                .tierName(order.getTierName())
+                .tierDiscountPercent(order.getTierDiscountPercent())
+                .tierDiscount(order.getTierDiscount())
+                .tierShippingDiscount(order.getTierShippingDiscount())
                 .pointsDiscount(order.getPointsDiscount())
                 .loyaltyPolicyId(order.getLoyaltyPolicyId())
                 .loyaltyPolicyVersion(order.getLoyaltyPolicyVersion())
@@ -191,28 +230,97 @@ public class OrderServiceImpl implements OrderService {
                 .voucherCampaignVersion(order.getVoucherCampaignVersion())
                 .shippingFee(order.getShippingFee())
                 .totalAmount(orderTotalAmount(order))
+                .vatAmount(com.springboot.fasearch.common.util.VatMath.includedIn(orderTotalAmount(order)))
                 .createdAt(order.getOrderDate())
                 .build();
+    }
+
+    /** Customers get the process notes in the legacy "[STATUS]: text" shape; staff read the structured history instead. */
+    private String customerNote(Order order) {
+        if (order.getId() == null) return order.getNote();
+        StringBuilder note = new StringBuilder(order.getNote() == null ? "" : order.getNote());
+        for (OrderStatusEventRes event : statusHistory.list(order.getId())) {
+            if (event.note() == null) continue;
+            String text = event.note().replaceAll("[|\\]\\[]", " ").trim();
+            if (text.isEmpty()) continue;
+            if (note.length() > 0) note.append(" | ");
+            note.append(event.status() == OrderStatus.CANCELLED ? "[HỦY ĐƠN - KHÁCH HÀNG]: " : "[" + event.status() + "]: ").append(text);
+        }
+        return note.length() == 0 ? null : note.toString();
+    }
+
+    private List<OrderStatusEventRes> statusEvents(Order order) {
+        if (order.getId() == null || !SecurityUtils.hasPermission(Permission.ORDER_VIEW)) return List.of();
+        boolean demo = SecurityUtils.isDemoAccount();
+        return statusHistory.list(order.getId()).stream()
+                .map(e -> demo ? new OrderStatusEventRes(e.id(), e.status(), e.at(), null, null) : e).toList();
     }
 
     private void fillPaidPayment(Order order, OrderDetailRes res) {
         if (order == null || res == null) {
             return;
         }
-        invoiceRepository.findByOrderId(order.getId()).ifPresent(invoice -> {
-            if (invoice.getStatus() == PaymentStatus.PAID || invoice.getStatus() == PaymentStatus.REFUNDED) {
-                res.setPaymentStatus(invoice.getStatus());
-                res.setPaymentMethod(invoice.getPaymentMethodCode());
-                res.setPaidAmount(invoice.getTotalActualPaid());
-                var refunds=invoiceRepository.refundedByOrderIds(java.util.List.of(order.getId()));
-                res.setRefundedAmount(refunds.isEmpty()?BigDecimal.ZERO:(BigDecimal)refunds.getFirst()[1]);
+        Invoice invoice = invoiceRepository.findByOrderId(order.getId()).orElse(null);
+        if (invoice != null && (invoice.getStatus() == PaymentStatus.PAID || invoice.getStatus() == PaymentStatus.REFUNDED)) {
+            res.setPaymentStatus(invoice.getStatus());
+            res.setPaymentMethod(invoice.getPaymentMethodCode());
+            res.setPaidAmount(invoice.getTotalActualPaid());
+            var refunds = invoiceRepository.refundedByOrderIds(List.of(order.getId()));
+            res.setRefundedAmount(refunds.isEmpty() ? BigDecimal.ZERO : (BigDecimal) refunds.getFirst()[1]);
+        }
+        if (SecurityUtils.hasPermission(Permission.ORDER_VIEW)) {
+            res.setFulfillmentStop(order.getFulfillmentStop());
+            if (order.getFulfillmentStop() != null && SecurityUtils.hasPermission(Permission.RETURN_VIEW)) {
+                res.setFulfillmentRefundId(returnService.findFulfillmentRefundId(order.getId()));
             }
-        });
+            boolean validSettlement = OrderPaymentRules.hasValidSettlement(order, invoice);
+            boolean requiresPrepayment = requiresPrepayment(order);
+            boolean hasAttempts = invoice == null && !order.isPos() && paymentAttemptRepository.existsByOrder_Id(order.getId());
+            var status = order.getStatus();
+            boolean shipping = status == OrderStatus.SHIPPING;
+            boolean hasPaidInvoice = invoice != null && invoice.getStatus() == PaymentStatus.PAID;
+            boolean beforeShipping = isBeforeShipping(status);
+            boolean writable = !SecurityUtils.isDemoAccount();
+            FulfillmentStop stop = null;
+            if (writable && !order.isPos() && SecurityUtils.hasPermission(Permission.ORDER_CANCEL)) {
+                if (shipping) stop = FulfillmentStop.FAILED_DELIVERY;
+                else if (beforeShipping && hasPaidInvoice) stop = FulfillmentStop.PAID_CANCELLATION;
+            }
+            res.setAdminActions(new OrderDetailRes.AdminActions(
+                    writable && shipping && invoice == null && order.getTotalAmount() != null
+                            && order.getTotalAmount().signum() >= 0 && OrderPaymentRules.acceptsCod(order, hasAttempts)
+                            && SecurityUtils.hasPermission(Permission.ORDER_COLLECT_CASH),
+                    writable && shipping && validSettlement && SecurityUtils.hasPermission(Permission.ORDER_UPDATE_STATUS),
+                    writable && (!requiresPrepayment || validSettlement) && SecurityUtils.hasPermission(Permission.ORDER_UPDATE_STATUS),
+                    writable && OrderPaymentRules.canReconcile(order, invoice, hasAttempts)
+                            && SecurityUtils.hasPermission(Permission.ORDER_COLLECT_CASH),
+                    writable && !order.isPos() && beforeShipping && !hasPaidInvoice && SecurityUtils.hasPermission(Permission.ORDER_CANCEL),
+                    stop));
+        }
+    }
+
+    private static boolean isBeforeShipping(OrderStatus status) {
+        return status == OrderStatus.PENDING || status == OrderStatus.CONFIRMED || status == OrderStatus.PACKING;
+    }
+
+    private static boolean requiresPrepayment(Order order) {
+        return order.getCheckoutPaymentMode() != null && order.getCheckoutPaymentMode() != CheckoutPaymentMode.COD;
+    }
+
+    private static CheckoutPaymentMode checkoutPaymentMode(String method) {
+        if (method == null || method.isBlank()) return CheckoutPaymentMode.COD;
+        try {
+            return CheckoutPaymentMode.valueOf(method.strip().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Phương thức thanh toán không được hỗ trợ.");
+        }
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public OrderRes checkout(CheckoutReq req) {
+        CheckoutPaymentMode paymentMode = checkoutPaymentMode(req.getPaymentMethod());
+        CartSelection.validateRaw(req.getSelectedSkuIds());
         Customer customer = getCurrentCustomer();
 
         Cart cart = cartRepository.findByCustomerIdForUpdate(customer.getId())
@@ -237,20 +345,20 @@ public class OrderServiceImpl implements OrderService {
             }
         }
 
-        List<CartItem> cartItems = cartItemRepository.findById_CartId(cart.getId());
-        cartItems.sort(java.util.Comparator.comparing(item -> item.getVariant().getId()));
+        List<CartItem> cartItems = CartSelection.selectPurchasable(productVariantRepository,
+                cartItemRepository.findById_CartId(cart.getId()), req.getSelectedSkuIds());
         if (cartItems.isEmpty()) {
             throw new AppException(ErrorCode.CART_EMPTY);
         }
 
-        // 1. Xác định địa chỉ giao hàng
-        String deliveryAddress = (req.getDeliveryAddress() != null && !req.getDeliveryAddress().isBlank())
-                ? req.getDeliveryAddress().trim()
+        var province = VietnamShippingAreas.requireProvince(req.getProvince());
+        String canonicalWard = province.requireWard(req.getWard());
+        String deliveryAddress = StringUtils.hasText(req.getDeliveryAddress())
+                ? req.getDeliveryAddress().strip()
                 : customer.getAddress();
-
-        if (deliveryAddress == null || deliveryAddress.isBlank()) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Địa chỉ nhận hàng không được để trống");
-        }
+        province.requireMatchingAddress(deliveryAddress, canonicalWard);
+        long weight = weightGram(cartItems.stream().mapToLong(CartItem::getQuantity).sum());
+        ShippingFeeRes deliveryQuote = quoteDelivery(province, canonicalWard, weight, req.getDeliveryLatitude(), req.getDeliveryLongitude());
 
         // 2. Định dạng ghi chú (bổ sung tên/SĐT người nhận nếu có)
         StringBuilder noteBuilder = new StringBuilder();
@@ -275,14 +383,17 @@ public class OrderServiceImpl implements OrderService {
         BigDecimal subTotal = BigDecimal.ZERO;
         List<OrderDetail> orderDetails = new ArrayList<>();
 
+        var sales = salePricing.resolveCart(cartItems);
         for (CartItem item : cartItems) {
             ProductVariant variant = item.getVariant();
             BigDecimal additionalPrice = variant.getAdditionalPrice() == null
                     ? BigDecimal.ZERO : variant.getAdditionalPrice();
-            BigDecimal unitPrice = variant.getProduct().getPrice().add(additionalPrice);
+            var sale = sales.get(variant.getProduct().getId());
+            BigDecimal unitPrice = (sale == null ? variant.getProduct().getPrice() : sale.salePrice()).add(additionalPrice);
             subTotal = subTotal.add(unitPrice.multiply(BigDecimal.valueOf(item.getQuantity())));
             orderDetails.add(OrderDetail.builder().id(new OrderDetailId(null, variant.getId()))
-                    .variant(variant).quantity(item.getQuantity()).unitPrice(unitPrice).build());
+                    .variant(variant).quantity(item.getQuantity()).unitPrice(unitPrice)
+                    .saleItemId(sale == null ? null : sale.itemId()).build());
         }
 
         // 4. Revalidate quote and hold voucher quota in this order transaction.
@@ -294,6 +405,12 @@ public class OrderServiceImpl implements OrderService {
             detail.setPointsDiscountAmount(benefit.loyaltyQuote().pointsDiscountBySku().getOrDefault(
                     detail.getVariant().getId(), BigDecimal.ZERO.setScale(2)));
         }
+        boolean voucherFreeShipping = benefit.campaign() != null && "FREE_SHIP".equals(benefit.campaign().getDiscountType());
+        BigDecimal tierShippingDiscount = benefit.tierBenefit().freeShipping() ? deliveryQuote.getShippingFee() : BigDecimal.ZERO;
+        BigDecimal shippingFee = voucherFreeShipping ? BigDecimal.ZERO : deliveryQuote.getShippingFee().subtract(tierShippingDiscount);
+        if (req.getShippingFee() != null && req.getShippingFee().compareTo(shippingFee) != 0) {
+            throw new AppException(ErrorCode.QUOTE_CHANGED, "Phí vận chuyển đã thay đổi. Hãy yêu cầu báo giá mới.");
+        }
         // Lock voucher/customer before sorted SKU rows to keep checkout and release lock order consistent.
         for (CartItem item : cartItems) {
             Inventory inventory = inventoryRepository.findByVariantIdForUpdate(item.getVariant().getId())
@@ -303,17 +420,16 @@ public class OrderServiceImpl implements OrderService {
             inventory.setReservedStock(inventory.getReservedStock() + item.getQuantity());
             inventoryRepository.save(inventory);
         }
-        com.springboot.fasearch.modules.order.service.impl.ShippingServiceImpl.validateCoordinates(req.getDeliveryLatitude(), req.getDeliveryLongitude());
-        ShippingFeeRes deliveryQuote = req.getDeliveryLatitude() == null ? null
-                : shippingService.quote(req.getDeliveryLatitude(), req.getDeliveryLongitude());
-        BigDecimal shippingFee = deliveryQuote == null
-                ? (req.getShippingFee() != null ? req.getShippingFee() : BigDecimal.ZERO) : deliveryQuote.getShippingFee();
-        if (benefit.campaign() != null && "FREE_SHIP".equals(benefit.campaign().getDiscountType())) shippingFee = BigDecimal.ZERO;
-        if (deliveryQuote != null && req.getShippingFee() != null && req.getShippingFee().compareTo(shippingFee) != 0)
-            throw new AppException(ErrorCode.QUOTE_CHANGED, "Phí vận chuyển đã thay đổi; hãy yêu cầu báo giá mới.");
+        // Limited sale units are taken last (after voucher and SKU locks, like cancellation restores them);
+        // a lost race aborts the whole order so the buyer re-quotes at the current price.
+        salePricing.claimPricedLines(orderDetails);
         BigDecimal discountAmount = benefit.discount();
-        BigDecimal totalAmount = subTotal.subtract(discountAmount).subtract(benefit.loyaltyQuote().pointsDiscount())
+        BigDecimal totalAmount = subTotal.subtract(benefit.tierBenefit().discount()).subtract(discountAmount).subtract(benefit.loyaltyQuote().pointsDiscount())
                 .add(shippingFee).setScale(2, java.math.RoundingMode.HALF_UP);
+
+        if (totalAmount.signum() == 0 && paymentMode != CheckoutPaymentMode.COD) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Chọn COD để ghi nhận đơn không phải thu.");
+        }
 
         // 5. Khởi tạo và lưu Order
         String orderCode = generateOrderCode();
@@ -321,6 +437,7 @@ public class OrderServiceImpl implements OrderService {
                 .orderCode(orderCode)
                 .customer(customer)
                 .employee(null) // Đơn online do khách tự đặt
+                .checkoutPaymentMode(paymentMode)
                 .status(OrderStatus.PENDING)
                 .deliveryAddress(deliveryAddress)
                 .shippingFee(shippingFee)
@@ -330,16 +447,18 @@ public class OrderServiceImpl implements OrderService {
                 .build();
         order.setDeliveryLatitude(req.getDeliveryLatitude());
         order.setDeliveryLongitude(req.getDeliveryLongitude());
-        order.setDistanceKm(deliveryQuote == null ? null : deliveryQuote.getDistanceKm());
-        order.setShippingMethod(deliveryQuote == null ? "flat" : deliveryQuote.getMethod());
+        order.setDistanceKm(deliveryQuote.getDistanceKm());
+        order.setShippingMethod(deliveryQuote.getMethod());
         checkoutBenefitService.applySnapshot(order, benefit);
 
         for (OrderDetail detail : orderDetails) {
             detail.setOrder(order);
         }
         order.setDetails(orderDetails);
+        CheckoutBenefitService.applyTierSnapshot(order, benefit.tierBenefit(), tierShippingDiscount);
 
         Order savedOrder = orderRepository.save(order);
+        statusHistory.record(savedOrder.getId(), OrderStatus.PENDING, SecurityUtils.getCurrentUsername().orElse(null), null);
         notificationEvents.publishEvent(new com.springboot.fasearch.modules.notification.NotificationEvents.OrderChanged(savedOrder.getId(), savedOrder.getStatus().name()));
         checkoutBenefitService.recordHold(savedOrder.getId(), benefit);
         if (checkoutKey != null) checkoutIdempotencyRepository.save(CheckoutIdempotency.builder()
@@ -355,32 +474,7 @@ public class OrderServiceImpl implements OrderService {
         cart.setTotalItems(remainingItems);
         cartRepository.save(cart);
 
-        return OrderRes.builder()
-                .orderId(savedOrder.getId())
-                .orderCode(savedOrder.getOrderCode())
-                .status(savedOrder.getStatus())
-                .customerName(getCustomerFullName(customer))
-                .customerPhone(customer.getPhoneNumber())
-                .deliveryAddress(savedOrder.getDeliveryAddress())
-                .deliveryLatitude(savedOrder.getDeliveryLatitude()).deliveryLongitude(savedOrder.getDeliveryLongitude())
-                .distanceKm(savedOrder.getDistanceKm()).shippingMethod(savedOrder.getShippingMethod())
-                .subTotal(subTotal)
-                .discountAmount(savedOrder.getDiscountAmount())
-                .redeemedPoints(savedOrder.getRedeemedPoints())
-                .pointsDiscount(savedOrder.getPointsDiscount())
-                .loyaltyPolicyId(savedOrder.getLoyaltyPolicyId())
-                .loyaltyPolicyVersion(savedOrder.getLoyaltyPolicyVersion())
-                .redeemCurrencyPerPointSnapshot(savedOrder.getRedeemCurrencyPerPointSnapshot())
-                .earnedPoints(savedOrder.getEarnedPoints())
-                .voucherId(savedOrder.getVoucherId())
-                .voucherCode(savedOrder.getVoucherCode())
-                .voucherCampaignName(savedOrder.getVoucherCampaignName())
-                .voucherCampaignVersion(savedOrder.getVoucherCampaignVersion())
-                .shippingFee(savedOrder.getShippingFee())
-                .totalAmount(savedOrder.getTotalAmount())
-                .createdAt(savedOrder.getOrderDate())
-                .replayed(false)
-                .build();
+        return toOrderRes(savedOrder, false);
     }
 
     private BigDecimal orderTotalAmount(Order order) {
@@ -398,7 +492,8 @@ public class OrderServiceImpl implements OrderService {
         BigDecimal shipping = order.getShippingFee() == null ? BigDecimal.ZERO : order.getShippingFee();
         BigDecimal discount = order.getDiscountAmount() == null ? BigDecimal.ZERO : order.getDiscountAmount();
         BigDecimal points = order.getPointsDiscount() == null ? BigDecimal.ZERO : order.getPointsDiscount();
-        return order.getTotalAmount().subtract(shipping).add(discount).add(points);
+        BigDecimal tier = order.getTierDiscount() == null ? BigDecimal.ZERO : order.getTierDiscount();
+        return order.getTotalAmount().subtract(shipping).add(discount).add(points).add(tier);
     }
 
     private OrderRes toOrderRes(Order order, boolean replayed) {
@@ -412,13 +507,18 @@ public class OrderServiceImpl implements OrderService {
                 .distanceKm(order.getDistanceKm()).shippingMethod(order.getShippingMethod())
                 .subTotal(orderSubTotal(order))
                 .discountAmount(discount).redeemedPoints(order.getRedeemedPoints())
+                .tierName(order.getTierName())
+                .tierDiscountPercent(order.getTierDiscountPercent())
+                .tierDiscount(order.getTierDiscount())
+                .tierShippingDiscount(order.getTierShippingDiscount())
                 .pointsDiscount(order.getPointsDiscount()).loyaltyPolicyId(order.getLoyaltyPolicyId())
                 .loyaltyPolicyVersion(order.getLoyaltyPolicyVersion())
                 .redeemCurrencyPerPointSnapshot(order.getRedeemCurrencyPerPointSnapshot())
                 .earnedPoints(order.getEarnedPoints()).voucherId(order.getVoucherId()).voucherCode(order.getVoucherCode())
                 .voucherCampaignName(order.getVoucherCampaignName())
                 .voucherCampaignVersion(order.getVoucherCampaignVersion()).shippingFee(shipping)
-                .totalAmount(orderTotalAmount(order)).createdAt(order.getOrderDate()).replayed(replayed).build();
+                .totalAmount(orderTotalAmount(order))
+                .vatAmount(com.springboot.fasearch.common.util.VatMath.includedIn(orderTotalAmount(order))).createdAt(order.getOrderDate()).replayed(replayed).build();
     }
 
     private String checkoutPayloadHash(CheckoutReq request) {
@@ -428,9 +528,14 @@ public class OrderServiceImpl implements OrderService {
                 clean(request.getQuoteFingerprint()), moneyText(request.getExpectedMerchandiseAmountDue()),
                 moneyText(request.getRedeemedPoints()), clean(request.getPaymentMethod()),
                 moneyText(request.getShippingFee()), clean(request.getNote()),
-                String.valueOf(request.getDeliveryLatitude()), String.valueOf(request.getDeliveryLongitude())
+                String.valueOf(request.getDeliveryLatitude()), String.valueOf(request.getDeliveryLongitude()),
+                CartSelection.canonical(request.getSelectedSkuIds()), clean(request.getProvince()), clean(request.getWard())
         };
-        StringBuilder canonical = new StringBuilder("checkout-v1|");
+        return payloadHash("checkout-v2", fields);
+    }
+
+    private static String payloadHash(String purpose, String... fields) {
+        StringBuilder canonical = new StringBuilder(purpose).append('|');
         for (String field : fields) canonical.append(field.length()).append(':').append(field);
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
@@ -445,6 +550,11 @@ public class OrderServiceImpl implements OrderService {
         return value == null ? "" : value.stripTrailingZeros().toPlainString();
     }
 
+    /** A customer only ever sees their own orders; the customer filter is honoured for staff only. */
+    public static Long scopedCustomerId(boolean customerRole, Long currentCustomerId, Long requestedCustomerId) {
+        return customerRole ? currentCustomerId : requestedCustomerId;
+    }
+
     @Override
     @Transactional(readOnly = true)
     public PageResponse<OrderRes> getOrders(
@@ -454,7 +564,8 @@ public class OrderServiceImpl implements OrderService {
             String customerPhone,
             LocalDate startDate,
             LocalDate endDate,
-            String keyword) {
+            String keyword,
+            Long requestedCustomerId) {
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || !auth.isAuthenticated()) {
@@ -467,11 +578,14 @@ public class OrderServiceImpl implements OrderService {
                         .orElseThrow(() -> new AppException(ErrorCode.CUSTOMER_NOT_FOUND))
                 : null;
 
-        Long customerId = isCust && currentCustomer != null ? currentCustomer.getId() : null;
+        Long customerId = scopedCustomerId(isCust, currentCustomer == null ? null : currentCustomer.getId(),
+                requestedCustomerId);
         Specification<Order> spec = OrderSpecifications.list(customerId, status, orderCode, customerPhone,
                 startDate, endDate, keyword);
 
-        Page<Order> page = orderRepository.findAll(spec, pageable);
+        Pageable safePageable = PageableSortSanitizer.sanitize(
+                pageable, ALLOWED_ORDER_SORTS, DEMO_ORDER_SORTS, DEFAULT_ORDER_SORT);
+        Page<Order> page = orderRepository.findAll(spec, safePageable);
 
         // ONE batched invoice lookup for the page (no N+1). Additive only: payment fields stay null when no PAID invoice.
         java.util.Map<Long, Invoice> paidByOrder = new java.util.HashMap<>();
@@ -488,7 +602,7 @@ public class OrderServiceImpl implements OrderService {
             BigDecimal subTotal = orderSubTotal(order);
             Invoice paid = paidByOrder.get(order.getId());
 
-            return OrderRes.builder()
+            OrderRes res = OrderRes.builder()
                     .orderId(order.getId())
                     .orderCode(order.getOrderCode())
                     .status(order.getStatus())
@@ -500,6 +614,10 @@ public class OrderServiceImpl implements OrderService {
                     .subTotal(subTotal)
                     .discountAmount(order.getDiscountAmount())
                     .redeemedPoints(order.getRedeemedPoints())
+                    .tierName(order.getTierName())
+                    .tierDiscountPercent(order.getTierDiscountPercent())
+                    .tierDiscount(order.getTierDiscount())
+                    .tierShippingDiscount(order.getTierShippingDiscount())
                     .pointsDiscount(order.getPointsDiscount())
                     .loyaltyPolicyId(order.getLoyaltyPolicyId())
                     .loyaltyPolicyVersion(order.getLoyaltyPolicyVersion())
@@ -511,10 +629,13 @@ public class OrderServiceImpl implements OrderService {
                     .voucherCampaignVersion(order.getVoucherCampaignVersion())
                     .shippingFee(order.getShippingFee())
                     .totalAmount(orderTotalAmount(order))
+                .vatAmount(com.springboot.fasearch.common.util.VatMath.includedIn(orderTotalAmount(order)))
                     .paymentStatus(paid == null ? null : paid.getStatus())
                     .paymentMethod(paid == null ? null : paid.getPaymentMethodCode())
                     .createdAt(order.getOrderDate())
                     .build();
+            DemoPiiMasker.maskOrder(res, orderOwnerUsername(order));
+            return res;
         }).toList();
 
         return PageResponse.<OrderRes>builder()
@@ -549,6 +670,7 @@ public class OrderServiceImpl implements OrderService {
 
         OrderDetailRes res = mapToOrderDetailRes(order);
         fillPaidPayment(order, res);
+        DemoPiiMasker.maskOrderDetail(res, orderOwnerUsername(order));
         return res;
     }
 
@@ -567,7 +689,7 @@ public class OrderServiceImpl implements OrderService {
         OrderStatus targetStatus = req.getStatus();
 
         // 1. Kiểm tra trạng thái đóng & trạng thái tạm lưu POS
-        if (currentStatus == OrderStatus.DRAFT) {
+        if (order.isPos() || currentStatus == OrderStatus.DRAFT) {
             throw new AppException(ErrorCode.INVALID_REQUEST,
                     "Đơn hàng đang ở trạng thái tạm lưu (DRAFT). Vui lòng thực hiện thanh toán tại quầy POS để hoàn tất.");
         }
@@ -600,42 +722,22 @@ public class OrderServiceImpl implements OrderService {
         String username = auth.getName();
         employeeRepository.findByAccount_Username(username).ifPresent(order::setEmployee);
 
-        // 4. Cập nhật ghi chú tiến trình nếu có
-        if (req.getNote() != null && !req.getNote().isBlank()) {
-            String currentNote = order.getNote();
-            String noteLog = String.format("[%s]: %s", targetStatus, req.getNote().trim());
-            String updatedNote = (currentNote != null && !currentNote.isBlank())
-                    ? currentNote + " | " + noteLog
-                    : noteLog;
-            order.setNote(updatedNote);
-        }
-
-        // 5. COD benefit holds must settle on an actual invoice before completion.
-        if (targetStatus == OrderStatus.COMPLETED) {
-            if (order.getLoyaltyQuoteFingerprint() != null
-                    && !invoiceRepository.existsByOrderIdAndStatus(order.getId(), PaymentStatus.PAID)) {
-                throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn S2 phải được thu qua hóa đơn trước khi hoàn tất.");
+        if (targetStatus == OrderStatus.COMPLETED || (targetStatus == OrderStatus.SHIPPING && requiresPrepayment(order))) {
+            Invoice invoice = invoiceRepository.findByOrderId(id).orElse(null);
+            if (!OrderPaymentRules.hasValidSettlement(order, invoice)) {
+                throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn cần có hóa đơn thanh toán hợp lệ.");
             }
-            checkoutBenefitService.requireConsumed(order.getId());
+            checkoutBenefitService.requireConsumed(id);
             loyaltyService.requireConsumed(order);
         }
 
-        // 6. Cập nhật tồn kho khi hoàn tất đơn hàng (COMPLETED)
         if (targetStatus == OrderStatus.COMPLETED) {
-            for (OrderDetail detail : order.getDetails()) {
-                ProductVariant variant = detail.getVariant();
-                Inventory inventory = inventoryRepository.findByVariantIdForUpdate(variant.getId())
-                        .orElseThrow(() -> new AppException(ErrorCode.INVENTORY_NOT_FOUND));
-
-                // Trừ tồn kho vật lý và giải phóng tồn tạm giữ
-                inventory.setPhysicalStock(inventory.getPhysicalStock() - detail.getQuantity());
-                inventory.setReservedStock(inventory.getReservedStock() - detail.getQuantity());
-                inventoryRepository.save(inventory);
-            }
+            releaseReservation(order, true);
         }
 
         order.setStatus(targetStatus);
         Order savedOrder = orderRepository.save(order);
+        statusHistory.record(savedOrder.getId(), targetStatus, username, req.getNote());
         notificationEvents.publishEvent(new com.springboot.fasearch.modules.notification.NotificationEvents.OrderChanged(savedOrder.getId(), targetStatus.name()));
 
         OrderDetailRes detailRes = mapToOrderDetailRes(savedOrder);
@@ -654,6 +756,11 @@ public class OrderServiceImpl implements OrderService {
         Order order = orderRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
 
+        return cancelLockedOrder(order, req, auth);
+    }
+
+    private OrderDetailRes cancelLockedOrder(Order order, OrderCancelReq req, Authentication auth) {
+        Long id = order.getId();
         OrderStatus currentStatus = order.getStatus();
 
         // 1. Kiểm tra trạng thái đóng
@@ -666,24 +773,19 @@ public class OrderServiceImpl implements OrderService {
         if (currentStatus == OrderStatus.RETURNED) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn hàng đã hoàn trả, không thể hủy");
         }
-        if (invoiceRepository.existsByOrderIdAndStatus(id, PaymentStatus.PAID)) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn đã thu tiền không thể hủy hoặc đưa về trạng thái chưa thu.");
-        }
-        if (currentStatus == OrderStatus.SHIPPING
-                && (order.getVoucherCode() != null || (order.getRedeemedPoints() != null && order.getRedeemedPoints() > 0))) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Các khoản giữ tài chính S2 vẫn được cam kết sau khi bàn giao.");
-        }
-
-        // 2. Chỉ giải phóng giữ hàng/ưu đãi trước khi bàn giao vận chuyển.
-        if (order.getVoucherCode() != null && currentStatus != OrderStatus.DRAFT
-                && currentStatus != OrderStatus.PENDING && currentStatus != OrderStatus.CONFIRMED
-                && currentStatus != OrderStatus.PACKING) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn có Voucher không thể hủy sau khi bàn giao.");
+        Invoice invoice = invoiceRepository.findByOrderId(id).orElse(null);
+        boolean paid = invoice != null && invoice.getStatus() == PaymentStatus.PAID;
+        FulfillmentStop expected = currentStatus == OrderStatus.SHIPPING ? FulfillmentStop.FAILED_DELIVERY
+                : paid ? FulfillmentStop.PAID_CANCELLATION : null;
+        if (req.getOutcome() != expected || (expected != null && (order.isPos() || isCustomer(auth)
+                || currentStatus == OrderStatus.DRAFT
+                || (expected == FulfillmentStop.FAILED_DELIVERY && !req.isStockRecovered())))) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Trạng thái đơn đã thay đổi hoặc chưa xác nhận thu hồi hàng.");
         }
 
         // 3. Phân quyền và điều kiện hủy theo vai trò
         boolean isCust = isCustomer(auth);
-        String cancelActorLog;
+        String cancelActor;
 
         if (isCust) {
             Customer currentCustomer = userRepository.findByAccount_Username(auth.getName())
@@ -699,53 +801,46 @@ public class OrderServiceImpl implements OrderService {
                         "Đơn hàng đang trong quá trình chuẩn bị hoặc giao hàng, khách hàng không thể tự hủy. Vui lòng liên hệ nhân viên để được hỗ trợ.");
             }
 
-            cancelActorLog = "[HỦY ĐƠN - KHÁCH HÀNG]";
+            cancelActor = auth.getName();
         } else {
             // ADMIN hoặc STAFF hủy đơn
             String username = auth.getName();
             employeeRepository.findByAccount_Username(username).ifPresent(order::setEmployee);
-            cancelActorLog = String.format("[HỦY ĐƠN - NHÂN VIÊN %s]", username);
+            cancelActor = username;
         }
 
         // Release financial holds before locking sorted SKU rows; all transitions use benefit/customer/SKU order.
         checkoutBenefitService.release(order.getId());
         loyaltyService.releaseOrderHold(order.getId());
 
-        // 3. Hoàn trả tồn kho tạm giữ sang khả dụng (FR-40) nếu đơn không phải DRAFT
         if (currentStatus != OrderStatus.DRAFT) {
-            for (OrderDetail detail : order.getDetails().stream()
-                    .sorted(java.util.Comparator.comparing(row -> row.getVariant().getId())).toList()) {
-                ProductVariant variant = detail.getVariant();
-                Inventory inventory = inventoryRepository.findByVariantIdForUpdate(variant.getId())
-                        .orElseThrow(() -> new AppException(ErrorCode.INVENTORY_NOT_FOUND));
-
-                // Hoàn trả tồn khả dụng và giải phóng tồn tạm giữ
-                inventory.setAvailableStock(inventory.getAvailableStock() + detail.getQuantity());
-                inventory.setReservedStock(inventory.getReservedStock() - detail.getQuantity());
-                inventoryRepository.save(inventory);
-            }
+            releaseReservation(order, false);
         }
+        // A POS draft never claimed its sale units (they are taken at payment), so there is nothing to give back.
+        java.util.Map<Long, Integer> soldUnits = new java.util.HashMap<>();
+        for (OrderDetail detail : order.getDetails()) {
+            if (currentStatus != OrderStatus.DRAFT && detail.getSaleItemId() != null) soldUnits.merge(detail.getSaleItemId(), detail.getQuantity(), Integer::sum);
+        }
+        salePricing.restore(soldUnits);
 
-        // 4. Cập nhật ghi chú lý do hủy
         String reason = req.getReason() != null ? req.getReason().trim() : "Khách hàng yêu cầu hủy đơn";
-        String noteLog = String.format("%s: %s", cancelActorLog, reason);
-        String currentNote = order.getNote();
-        String updatedNote = (currentNote != null && !currentNote.isBlank())
-                ? currentNote + " | " + noteLog
-                : noteLog;
-        order.setNote(updatedNote);
         order.setCancellationReason(reason);
 
         // 5. Cập nhật trạng thái CANCELLED
         order.setStatus(OrderStatus.CANCELLED);
+        order.setFulfillmentStop(expected);
+        if (paid) {
+            returnService.queueFulfillmentRefund(order, invoice, expected, reason);
+        }
         Order savedOrder = orderRepository.save(order);
+        statusHistory.record(savedOrder.getId(), OrderStatus.CANCELLED, cancelActor, reason);
         notificationEvents.publishEvent(new com.springboot.fasearch.modules.notification.NotificationEvents.OrderChanged(savedOrder.getId(), "CANCELLED"));
 
         // Expire open Stripe sessions AFTER the order transaction commits, so a Stripe failure
         // cannot roll back the cancellation and no HTTP call holds a DB transaction open.
         // VNPay has no equivalent and is left untouched. Already-settled attempts are left for REVIEW.
         final Long cancelledOrderId = savedOrder.getId();
-        if (cancelledOrderStripeExpiry != null) {
+        if (!order.isPos() && cancelledOrderStripeExpiry != null) {
             if (TransactionSynchronizationManager.isSynchronizationActive()) {
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                     @Override
@@ -763,6 +858,26 @@ public class OrderServiceImpl implements OrderService {
         return cancelledRes;
     }
 
+    private void releaseReservation(Order order, boolean delivered) {
+        var quantities = new java.util.TreeMap<Long, Integer>();
+        for (OrderDetail detail : order.getDetails()) {
+            quantities.merge(detail.getVariant().getId(), detail.getQuantity(), Math::addExact);
+        }
+        quantities.forEach((sku, quantity) -> {
+            Inventory stock = inventoryRepository.findByVariantIdForUpdate(sku)
+                    .orElseThrow(() -> new AppException(ErrorCode.INVENTORY_NOT_FOUND));
+            int physical = stock.getPhysicalStock();
+            int reserved = stock.getReservedStock();
+            if (quantity <= 0 || reserved < quantity || physical < reserved
+                    || stock.getAvailableStock() != physical - reserved) {
+                throw new AppException(ErrorCode.DATA_CONFLICT);
+            }
+            stock.setReservedStock(reserved - quantity);
+            stock.setPhysicalStock(delivered ? physical - quantity : physical);
+            stock.setAvailableStock(stock.getPhysicalStock() - stock.getReservedStock());
+        });
+    }
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     public OrderDetailRes createPosDraftOrder(PosDraftOrderReq req) {
@@ -771,57 +886,67 @@ public class OrderServiceImpl implements OrderService {
             throw new AppException(ErrorCode.UNAUTHENTICATED);
         }
 
-        // 1. Lấy thông tin nhân viên thu ngân tạo đơn tạm
+        if (req.getReplacesDraftId() != null && req.getRequestKey() == null) {
+            throw new AppException(ErrorCode.INVALID_REQUEST);
+        }
         String username = auth.getName();
-        Employee employee = employeeRepository.findByAccount_Username(username).orElse(null);
-
-        // 2. Tìm khách hàng theo số điện thoại (nếu có cung cấp)
-        Customer customer = null;
-        String note = req.getNote() != null ? req.getNote().trim() : "";
-        if (req.getCustomerPhone() != null && !req.getCustomerPhone().isBlank()) {
-            String phone = req.getCustomerPhone().trim();
-            customer = userRepository.findByPhoneNumber(phone).orElse(null);
-            if (customer == null) {
-                note = (note.isBlank() ? "" : note + " | ") + "[SĐT khách: " + phone + "]";
-            }
-        }
-
-        // 3. Xử lý các mặt hàng trong đơn tạm
-        List<OrderDetail> orderDetails = new ArrayList<>();
-        BigDecimal subTotal = BigDecimal.ZERO;
-
+        String phone = clean(req.getCustomerPhone());
+        String note = clean(req.getNote());
+        var quantities = new java.util.TreeMap<Long, Integer>();
         for (PosDraftItemReq item : req.getItems()) {
-            ProductVariant variant = productVariantRepository.findById(item.getSkuId())
-                    .orElseThrow(() -> new AppException(ErrorCode.VARIANT_NOT_FOUND,
-                            "Không tìm thấy biến thể SKU với ID: " + item.getSkuId()));
-
-            Inventory inventory = inventoryRepository.findByVariantId(variant.getId())
-                    .orElseThrow(() -> new AppException(ErrorCode.INVENTORY_NOT_FOUND));
-
-            if (inventory.getAvailableStock() < item.getQuantity()) {
-                throw new AppException(ErrorCode.INSUFFICIENT_STOCK,
-                        String.format("Sản phẩm SKU %s không đủ số lượng tồn khả dụng (còn: %d, yêu cầu: %d)",
-                                variant.getId(), inventory.getAvailableStock(), item.getQuantity()));
+            if (quantities.putIfAbsent(item.getSkuId(), item.getQuantity()) != null) {
+                throw new AppException(ErrorCode.INVALID_REQUEST, "SKU bị trùng trong nháp POS.");
             }
-
-            // Tính đơn giá: basePrice + additionalPrice
-            BigDecimal basePrice = variant.getProduct().getPrice();
-            BigDecimal additionalPrice = variant.getAdditionalPrice() != null
-                    ? variant.getAdditionalPrice()
-                    : BigDecimal.ZERO;
-            BigDecimal unitPrice = basePrice.add(additionalPrice);
-            BigDecimal lineTotal = unitPrice.multiply(BigDecimal.valueOf(item.getQuantity()));
-
-            subTotal = subTotal.add(lineTotal);
-
-            OrderDetail detail = OrderDetail.builder()
-                    .id(new OrderDetailId(null, variant.getId()))
-                    .variant(variant)
-                    .quantity(item.getQuantity())
-                    .unitPrice(unitPrice)
-                    .build();
-            orderDetails.add(detail);
         }
+        String key = req.getRequestKey();
+        String hash = key == null ? null : payloadHash("pos-draft-v1", username, phone, note,
+                String.valueOf(req.getReplacesDraftId()), quantities.toString());
+
+        orderRepository.lockPosDraftCreation();
+        if (key != null) {
+            Order prior = orderRepository.findByPosDraftRequestKey(key).orElse(null);
+            if (prior != null) {
+                if (!hash.equals(prior.getPosDraftRequestHash())) {
+                    throw new AppException(ErrorCode.IDEMPOTENCY_CONFLICT);
+                }
+                return posDetail(prior);
+            }
+        }
+        Order replaced = req.getReplacesDraftId() == null ? null : lockOpenPosDraft(req.getReplacesDraftId());
+        Employee employee = employeeRepository.findByAccount_Username(username).orElse(null);
+        Customer customer = phone.isEmpty() ? null : userRepository.findByPhoneNumber(phone).orElse(null);
+        if (!phone.isEmpty() && customer == null) {
+            if (key != null) throw new AppException(ErrorCode.CUSTOMER_NOT_FOUND);
+            note = (note.isBlank() ? "" : note + " | ") + "[SĐT khách: " + phone + "]";
+        }
+
+        List<OrderDetail> orderDetails = new ArrayList<>();
+        quantities.forEach((skuId, quantity) -> {
+            ProductVariant variant = productVariantRepository.findById(skuId)
+                    .orElseThrow(() -> new AppException(ErrorCode.VARIANT_NOT_FOUND));
+            Inventory inventory = inventoryRepository.findByVariantId(skuId)
+                    .orElseThrow(() -> new AppException(ErrorCode.INVENTORY_NOT_FOUND));
+            if (inventory.getAvailableStock() < quantity) {
+                throw new AppException(ErrorCode.INSUFFICIENT_STOCK,
+                        String.format("SKU %s còn %d, yêu cầu %d", skuId, inventory.getAvailableStock(), quantity));
+            }
+            BigDecimal additionalPrice = variant.getAdditionalPrice() != null
+                    ? variant.getAdditionalPrice() : BigDecimal.ZERO;
+            orderDetails.add(OrderDetail.builder()
+                    .id(new OrderDetailId(null, skuId))
+                    .variant(variant)
+                    .quantity(quantity)
+                    .unitPrice(variant.getProduct().getPrice().add(additionalPrice))
+                    .build());
+        });
+
+        // Giá khuyến mãi đang chạy áp dụng cho nháp; suất chỉ được trừ khi thu tiền (nháp không giữ hàng).
+        salePricing.repriceLines(orderDetails);
+        BigDecimal subTotal = orderDetails.stream().map(d -> d.getUnitPrice().multiply(BigDecimal.valueOf(d.getQuantity())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        Long customerId = customer == null ? null : customer.getId();
+        var tierBenefit = checkoutBenefitService.pricePosDraft(orderDetails, customerId);
 
         // 4. Sinh mã đơn tạm POS-YYYYMMDD-XXX
         String orderCode = generatePosOrderCode();
@@ -829,13 +954,15 @@ public class OrderServiceImpl implements OrderService {
         // 5. Khởi tạo đơn hàng trạng thái DRAFT
         Order order = Order.builder()
                 .orderCode(orderCode)
+                .posDraftRequestKey(key)
+                .posDraftRequestHash(hash)
                 .customer(customer)
                 .employee(employee)
                 .status(OrderStatus.DRAFT)
                 .deliveryAddress("Bán tại quầy (POS)")
                 .shippingFee(BigDecimal.ZERO)
                 .discountAmount(BigDecimal.ZERO)
-                .totalAmount(subTotal)
+                .totalAmount(subTotal.subtract(tierBenefit.discount()))
                 .note(note)
                 .build();
 
@@ -843,9 +970,15 @@ public class OrderServiceImpl implements OrderService {
             detail.setOrder(order);
         }
         order.setDetails(orderDetails);
+        CheckoutBenefitService.applyTierSnapshot(order, tierBenefit, BigDecimal.ZERO);
 
         Order savedOrder = orderRepository.save(order);
-        return mapToOrderDetailRes(savedOrder);
+        statusHistory.record(savedOrder.getId(), OrderStatus.DRAFT, SecurityUtils.getCurrentUsername().orElse(null), null);
+        if (replaced != null) {
+            cancelLockedOrder(replaced, OrderCancelReq.builder()
+                    .reason("Thay bằng nháp " + savedOrder.getOrderCode()).build(), auth);
+        }
+        return posDetail(savedOrder);
     }
 
     @Override
@@ -858,61 +991,163 @@ public class OrderServiceImpl implements OrderService {
             throw new AppException(ErrorCode.FORBIDDEN);
         }
         Order order = orderRepository.findById(orderId).orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
-        if (order.getStatus() != OrderStatus.DRAFT) throw new AppException(ErrorCode.QUOTE_CHANGED);
+        if (!order.isPos()) throw new AppException(ErrorCode.ORDER_NOT_FOUND);
+        if (!order.isOpenPosDraft()) throw new AppException(ErrorCode.QUOTE_CHANGED);
+        if (order.getCustomer() != null && SecurityUtils.isDemoAccount()) {
+            throw new AppException(ErrorCode.DEMO_READ_ONLY);
+        }
         int redeemedPoints = LoyaltyService.parsePoints(req.getRedeemedPoints());
-        Long customerId = order.getCustomer() == null ? null : order.getCustomer().getId();
-        return checkoutBenefitService.quoteOrder(order.getDetails(), order.getId(), customerId,
-                req.getVoucherCode(), redeemedPoints);
+        return checkoutBenefitService.quotePosDraft(order, req.getVoucherCode(), redeemedPoints);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<OrderDetailRes> getPosDraftOrders() {
-        List<Order> drafts = orderRepository.findByStatusOrderByOrderDateDesc(OrderStatus.DRAFT);
-        return drafts.stream()
-                .map(this::mapToOrderDetailRes)
-                .toList();
+    public PageResponse<OrderDetailRes> getPosDraftOrders(int page) {
+        if (page < 0 || page > 100_000) throw new AppException(ErrorCode.INVALID_REQUEST);
+        return PageResponse.from(orderRepository.findOpenPosDrafts(OrderStatus.DRAFT, Order.posDraftCutoff(),
+                PageRequest.of(page, 10)).map(this::posDetail));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public OrderDetailRes getPosDraft(Long id) {
+        Order order = orderRepository.findById(id).filter(Order::isOpenPosDraft)
+                .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
+        return posDetail(order);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public OrderDetailRes getPosReceipt(Long id) {
+        Order order = orderRepository.findById(id).filter(o -> o.isPos() && o.getStatus() == OrderStatus.COMPLETED)
+                .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
+        Invoice invoice = invoiceRepository.findByOrderId(id).filter(i -> i.getStatus() == PaymentStatus.PAID)
+                .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
+        OrderDetailRes result = mapToOrderDetailRes(order);
+        result.setCustomer(null);
+        result.setNote(null);
+        result.setStatusHistory(List.of());
+        result.setDeliveryAddress(null);
+        result.setPaymentStatus(invoice.getStatus());
+        return result;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public OrderDetailRes cancelPosDraft(Long id, OrderCancelReq req) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated()) throw new AppException(ErrorCode.UNAUTHENTICATED);
+        if (!StringUtils.hasText(req.getReason())) throw new AppException(ErrorCode.INVALID_REQUEST);
+        return cancelLockedOrder(lockOpenPosDraft(id), req, auth);
+    }
+
+    private Order lockOpenPosDraft(Long id) {
+        Order order = orderRepository.findByIdForUpdate(id).filter(Order::isPos)
+                .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
+        if (!order.isOpenPosDraft()) {
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Nháp POS đã đóng hoặc hết hạn.");
+        }
+        return order;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PosCustomerRes findPosCustomer(String phone) {
+        if (SecurityUtils.isDemoAccount()) throw new AppException(ErrorCode.DEMO_READ_ONLY);
+        if (phone == null || !phone.matches("(?:[0-9]{9,11}|\\+84[0-9]{9})")) throw new AppException(ErrorCode.INVALID_REQUEST);
+        String username = SecurityUtils.getCurrentUsername()
+                .orElseThrow(() -> new AppException(ErrorCode.UNAUTHENTICATED));
+        rateLimiter.check("pos-customer:" + username, POS_CUSTOMER_LOOKUPS_PER_HOUR);
+        return userRepository.findByPhoneNumber(phone).map(customer -> {
+            var balance = loyaltyService.customerBalance(customer.getId());
+            return new PosCustomerRes(customer.getId(), getCustomerFullName(customer),
+                    balance.getAvailablePoints(), balance.getSalesTierName());
+        }).orElseThrow(() -> new AppException(ErrorCode.CUSTOMER_NOT_FOUND));
+    }
+
+    private OrderDetailRes posDetail(Order order) {
+        OrderDetailRes result = mapToOrderDetailRes(order);
+        DemoPiiMasker.maskOrderDetail(result, orderOwnerUsername(order));
+        return result;
+    }
+
+    private static String orderOwnerUsername(Order order) {
+        if (order == null || order.getCustomer() == null || order.getCustomer().getAccount() == null) {
+            return null;
+        }
+        return order.getCustomer().getAccount().getUsername();
     }
 
     @Override
     public ShippingFeeRes calculateShippingFee(ShippingFeeCalcReq req) {
-        com.springboot.fasearch.modules.order.service.impl.ShippingServiceImpl.validateCoordinates(req.getDeliveryLatitude(), req.getDeliveryLongitude());
-        if (req.getDeliveryLatitude() != null) return shippingService.quote(req.getDeliveryLatitude(), req.getDeliveryLongitude());
-        String province = req.getProvince() != null ? req.getProvince().trim().toLowerCase() : "";
-        int weight = req.getTotalWeightGram() != null ? req.getTotalWeightGram() : 0;
+        var province = VietnamShippingAreas.requireProvince(req.getProvince());
+        String canonicalWard = StringUtils.hasText(req.getWard()) || !StringUtils.hasText(req.getDistrict())
+                ? province.requireWard(req.getWard())
+                : null;
+        return quoteDelivery(province, canonicalWard, req.getTotalWeightGram(), req.getDeliveryLatitude(), req.getDeliveryLongitude());
+    }
 
+    private ShippingFeeRes quoteDelivery(VietnamShippingAreas.Province province, String ward, long weight,
+            Double latitude, Double longitude) {
+        ShippingServiceImpl.validateCoordinates(latitude, longitude);
+        if (latitude == null) return flatQuote(province.code(), weight);
+
+        boolean hoChiMinh = VietnamShippingAreas.HO_CHI_MINH_CODE.equals(province.code());
+        if (hoChiMinh && !HoChiMinhShippingBoundary.contains(latitude, longitude)) {
+            throw VietnamShippingAreas.invalid("deliveryLatitude", "Ghim giao hàng phải nằm trong TP.HCM.");
+        }
+        // Legacy district-only quotes have no ward to verify; placeOrder always requires a ward.
+        ShippingService.PinAreaMatch areaMatch = StringUtils.hasText(ward)
+                ? shippingService.matchPinToArea(province.name(), ward, latitude, longitude)
+                : ShippingService.PinAreaMatch.MATCHED;
+        // A pin far from the chosen ward is ignored: the no-pin rate for that ward applies.
+        if (areaMatch == ShippingService.PinAreaMatch.MISMATCHED) {
+            return flatQuote(province.code(), weight);
+        }
+
+        ShippingFeeRes distance = withWeightSurcharge(shippingService.quote(latitude, longitude), weight);
+        if (hoChiMinh && areaMatch == ShippingService.PinAreaMatch.MATCHED) return distance;
+        // Outside HCM, or when the ward centre cannot be located, never charge less than the no-pin rate.
+        ShippingFeeRes flat = flatQuote(province.code(), weight);
+        return flat.getShippingFee().compareTo(distance.getShippingFee()) >= 0 ? flat : distance;
+    }
+
+    private static long weightSurcharge(long weight) {
+        long extraGrams = Math.max(0, weight - 2000);
+        return (extraGrams + 499) / 500 * 5_000;
+    }
+
+    private static ShippingFeeRes withWeightSurcharge(ShippingFeeRes distance, long weight) {
+        long surcharge = weightSurcharge(weight);
+        if (surcharge == 0) return distance;
+        BigDecimal fee = distance.getShippingFee().add(BigDecimal.valueOf(surcharge)).setScale(2);
+        distance.setShippingFee(fee);
+        distance.setBaseFee(fee);
+        return distance;
+    }
+
+    private static ShippingFeeRes flatQuote(String provinceCode, long weight) {
         int baseFee;
         String estimatedDays;
-
-        // 1. Phân loại vùng giao hàng (Nội tỉnh TP.HCM vs Liên tỉnh)
-        if (province.contains("hồ chí minh") || province.contains("ho chi minh") || province.contains("hcm")) {
-            baseFee = 25000;
-            estimatedDays = "1 - 2 ngày";
-        } else if (province.contains("hà nội") || province.contains("ha noi")
-                || province.contains("đà nẵng") || province.contains("da nang")
-                || province.contains("bình dương") || province.contains("binh duong")
-                || province.contains("đồng nai") || province.contains("dong nai")) {
-            baseFee = 30000;
-            estimatedDays = "2 - 3 ngày";
-        } else {
-            baseFee = 35000;
-            estimatedDays = "3 - 5 ngày";
+        switch (provinceCode) {
+            case VietnamShippingAreas.HO_CHI_MINH_CODE -> {
+                baseFee = 25_000;
+                estimatedDays = "1 - 2 ngày";
+            }
+            case "01", "48", "75" -> {
+                baseFee = 30_000;
+                estimatedDays = "2 - 3 ngày";
+            }
+            default -> {
+                baseFee = 35_000;
+                estimatedDays = "3 - 5 ngày";
+            }
         }
 
-        // 2. Phụ phí vượt cân nặng (Base cước áp dụng tối đa 2000g, mỗi 500g vượt +5.000 VNĐ)
-        int extraFee = 0;
-        if (weight > 2000) {
-            int extraGrams = weight - 2000;
-            int extraSteps = (int) Math.ceil((double) extraGrams / 500.0);
-            extraFee = extraSteps * 5000;
-        }
-
-        BigDecimal totalShippingFee = BigDecimal.valueOf(baseFee + extraFee).setScale(2);
-
+        BigDecimal fee = BigDecimal.valueOf(baseFee + weightSurcharge(weight)).setScale(2);
         return ShippingFeeRes.builder()
-                .method("flat").baseFee(totalShippingFee).shippingDiscount(BigDecimal.ZERO)
-                .shippingFee(totalShippingFee)
-                .estimatedDays(estimatedDays)
+                .method("flat").baseFee(fee).shippingDiscount(BigDecimal.ZERO)
+                .shippingFee(fee).estimatedDays(estimatedDays)
                 .build();
     }
 }

@@ -14,12 +14,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import com.springboot.fasearch.common.enums.ProductStatus;
 import com.springboot.fasearch.modules.order.dto.response.OrderItemRes;
 import com.springboot.fasearch.modules.order.entity.OrderDetail;
+import com.springboot.fasearch.modules.order.entity.OrderDetailId;
 import com.springboot.fasearch.modules.order.service.impl.OrderItemHistoryBuilder;
-import com.springboot.fasearch.modules.product.entity.Product;
-import com.springboot.fasearch.modules.product.entity.ProductVariant;
 import com.springboot.fasearch.modules.product.repository.ProductVariantRepository;
 import com.springboot.fasearch.shared.history.HistoryNameLookup;
 
@@ -33,16 +31,12 @@ class OrderHistoryItemTest {
     @Mock private ProductVariantRepository productVariantRepository;
 
     private OrderItemHistoryBuilder builder() {
-        return new OrderItemHistoryBuilder(new HistoryNameLookup(productVariantRepository));
+        return new OrderItemHistoryBuilder(new HistoryNameLookup(productVariantRepository), productVariantRepository);
     }
 
     private static OrderDetail detail(Long skuId, int quantity, String price) {
-        Product product = Product.builder().id(7L).productName("Áo đã xóa").status(ProductStatus.DISCONTINUED)
-                .isDeleted(true).build();
-        ProductVariant variant = ProductVariant.builder().id(skuId).product(product).color("Đen").size("L")
-                .barcode("SP-7").isDeleted(true).build();
         return OrderDetail.builder()
-                .variant(variant)
+                .id(new OrderDetailId(1L, skuId))
                 .quantity(quantity)
                 .unitPrice(new BigDecimal(price))
                 .discountAmount(BigDecimal.ZERO)

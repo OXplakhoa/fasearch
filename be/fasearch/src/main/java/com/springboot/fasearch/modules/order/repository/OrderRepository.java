@@ -1,5 +1,6 @@
 package com.springboot.fasearch.modules.order.repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,9 +33,22 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
     @Query("select o from Order o left join fetch o.customer where o.id in :ids")
     List<Order> findExportRowsByIdIn(@Param("ids") java.util.Collection<Long> ids);
 
-    List<Order> findByStatusOrderByOrderDateDesc(OrderStatus status);
+    Optional<Order> findByPosDraftRequestKey(String key);
+
+    @Query("select o from Order o where o.status = :status and o.orderCode like 'POS-%' and o.orderDate > :cutoff"
+            + " order by o.orderDate desc, o.id desc")
+    Page<Order> findOpenPosDrafts(@Param("status") OrderStatus status,
+            @Param("cutoff") LocalDateTime cutoff, Pageable pageable);
+
+    // POS codes use a daily counter. Hold this lock through insertion and idempotency lookup.
+    @Query(value = "SELECT 1 FROM pg_advisory_xact_lock(903247, 1)", nativeQuery = true)
+    Integer lockPosDraftCreation();
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from Order o where o.id = :id")
     Optional<Order> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from Order o where o.id = :id and o.customer.id = :customerId")
+    Optional<Order> findOwnedByIdForUpdate(@Param("id") Long id, @Param("customerId") Long customerId);
 }

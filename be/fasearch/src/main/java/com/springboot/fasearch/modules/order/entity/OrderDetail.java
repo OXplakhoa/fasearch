@@ -51,6 +51,14 @@ public class OrderDetail {
     @Builder.Default
     private BigDecimal discountAmount = BigDecimal.ZERO;
 
+    @Column(name = "tier_discount_amount", precision = 15, scale = 2, nullable = false)
+    @Builder.Default
+    private BigDecimal tierDiscountAmount = BigDecimal.ZERO;
+
+    /** Sale item used to price this line. A POS draft records the price without claiming quota. */
+    @Column(name = "sale_item_id")
+    private Long saleItemId;
+
     @Column(name = "points_discount_amount", precision = 15, scale = 2, nullable = false)
     @Builder.Default
     private BigDecimal pointsDiscountAmount = BigDecimal.ZERO;

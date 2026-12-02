@@ -16,6 +16,8 @@ import lombok.Setter;
 public class OrderItemRes {
 
     private Long skuId;
+    /** Cho phép liên kết dòng hàng tới trang sản phẩm và form đánh giá. */
+    private Long productId;
     private String productName;
     private String color;
     private String size;
@@ -23,6 +25,7 @@ public class OrderItemRes {
     private Integer quantity;
     private BigDecimal unitPrice;
     private BigDecimal totalPrice;
+    private BigDecimal tierDiscountAmount;
     private BigDecimal discountAmount;
     private BigDecimal pointsDiscountAmount;
 }

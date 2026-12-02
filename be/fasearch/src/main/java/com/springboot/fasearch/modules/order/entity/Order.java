@@ -70,6 +70,32 @@ public class Order {
     @Builder.Default
     private OrderStatus status = OrderStatus.PENDING;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "checkout_payment_mode", length = 10)
+    private CheckoutPaymentMode checkoutPaymentMode;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "fulfillment_stop", length = 20)
+    private FulfillmentStop fulfillmentStop;
+
+    @Column(name = "pos_draft_request_key", length = 36)
+    private String posDraftRequestKey;
+
+    @Column(name = "pos_draft_request_hash", length = 64)
+    private String posDraftRequestHash;
+
+    public static LocalDateTime posDraftCutoff() {
+        return LocalDateTime.now().minusDays(7);
+    }
+
+    public boolean isOpenPosDraft() {
+        return isPos() && status == OrderStatus.DRAFT && orderDate != null && orderDate.isAfter(posDraftCutoff());
+    }
+
+    public boolean isPos() {
+        return orderCode != null && orderCode.startsWith("POS-");
+    }
+
     @Column(name = "dia_chi_giao", columnDefinition = "TEXT")
     private String deliveryAddress;
 
@@ -98,6 +124,20 @@ public class Order {
     @Column(name = "tien_giam", precision = 15, scale = 2)
     @Builder.Default
     private BigDecimal discountAmount = BigDecimal.ZERO;
+
+    @Column(name = "tier_name", length = 100)
+    private String tierName;
+
+    @Column(name = "tier_discount_percent", precision = 5, scale = 2)
+    private BigDecimal tierDiscountPercent;
+
+    @Column(name = "tier_discount", precision = 15, scale = 2, nullable = false)
+    @Builder.Default
+    private BigDecimal tierDiscount = BigDecimal.ZERO;
+
+    @Column(name = "tier_shipping_discount", precision = 15, scale = 2, nullable = false)
+    @Builder.Default
+    private BigDecimal tierShippingDiscount = BigDecimal.ZERO;
 
     @Column(name = "redeemed_points", nullable = false)
     @Builder.Default

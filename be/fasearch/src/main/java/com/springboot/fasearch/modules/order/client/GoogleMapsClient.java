@@ -48,7 +48,7 @@ public class GoogleMapsClient {
         if (users.size()>=10000 && window==null) throw new AppException(ErrorCode.MAPS_RATE_LIMITED);
         users.put(user,new Window(window==null ? now : window.start(),window==null ? 1 : window.count()+1));
     }
-    private JsonNode call(String cacheKey, String url, Object body, String mask) {
+    protected JsonNode call(String cacheKey, String url, Object body, String mask) {
         if (!enabled()) throw new AppException(ErrorCode.MAPS_NOT_CONFIGURED);
         Cached prior=cache.get(cacheKey);
         if (prior != null && prior.expires()>System.currentTimeMillis()) return prior.value();
@@ -101,6 +101,34 @@ public class GoogleMapsClient {
         JsonNode first=result.path("results").path(0), loc=first.path("geometry").path("location");
         if (!loc.path("lat").isNumber() || !loc.path("lng").isNumber()) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
         return new Location(loc.path("lat").asDouble(),loc.path("lng").asDouble(),first.path("formatted_address").asText(),first.path("place_id").asText());
+    }
+    public Optional<Location> geocodeWard(String address) {
+        if (!enabled()) return Optional.empty();
+        String query="address="+encode(address);
+        JsonNode result=call("geo:"+query,"https://maps.googleapis.com/maps/api/geocode/json?"+query+"&language=vi&key="+encode(key),null,null);
+        return extractWardLocation(result);
+    }
+    public static Optional<Location> extractWardLocation(JsonNode result) {
+        if (result==null) return Optional.empty();
+        for (JsonNode entry : result.path("results")) {
+            if (entry.path("partial_match").asBoolean(false)) continue;
+            if (!hasWardLevelType(entry.path("types"))) continue;
+            JsonNode loc=entry.path("geometry").path("location");
+            if (!loc.path("lat").isNumber() || !loc.path("lng").isNumber()) continue;
+            double lat=loc.path("lat").asDouble(), lng=loc.path("lng").asDouble();
+            if (!Double.isFinite(lat) || !Double.isFinite(lng)) continue;
+            return Optional.of(new Location(lat,lng,entry.path("formatted_address").asText(),entry.path("place_id").asText()));
+        }
+        return Optional.empty();
+    }
+    private static boolean hasWardLevelType(JsonNode types) {
+        if (types==null || !types.isArray()) return false;
+        for (JsonNode typeNode : types) {
+            String type=typeNode.asText("");
+            if ("ward".equals(type) || "sublocality".equals(type) || type.startsWith("sublocality_level_")
+                || "administrative_area_level_3".equals(type) || "administrative_area_level_4".equals(type)) return true;
+        }
+        return false;
     }
     private String encode(String s) { return URLEncoder.encode(s,StandardCharsets.UTF_8); }
 }

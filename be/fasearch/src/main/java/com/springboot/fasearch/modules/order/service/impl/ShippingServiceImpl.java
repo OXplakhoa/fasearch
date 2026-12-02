@@ -11,6 +11,18 @@ import com.springboot.fasearch.modules.order.service.interfaces.ShippingService;
 
 @Service
 public class ShippingServiceImpl implements ShippingService {
+    /** A delivery pin farther than this from the chosen ward is ignored and the no-pin rate applies. */
+    public static final double MAX_PIN_DISTANCE_FROM_WARD_KM = 5.0;
+    public static final int MAX_WARD_CACHE_ENTRIES = 4096;
+    private static final long WARD_MISS_RETRY_MS = 60_000;
+    private record WardCentre(Double latitude, Double longitude, long retryAt) {}
+    private final java.util.Map<String, WardCentre> wardCentres =
+            new java.util.LinkedHashMap<>(256, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, WardCentre> eldest) {
+                    return size() > MAX_WARD_CACHE_ENTRIES;
+                }
+            };
     private final GoogleMapsClient maps;
     private double latitude, longitude;
     private final double roadFactor;
@@ -51,6 +63,48 @@ public class ShippingServiceImpl implements ShippingService {
         double a = Math.pow(Math.sin(Math.toRadians(lat2-lat1)/2),2)
             + Math.cos(Math.toRadians(lat1))*Math.cos(Math.toRadians(lat2))*Math.pow(Math.sin(Math.toRadians(lng2-lng1)/2),2);
         return 6371.0088 * 2 * Math.asin(Math.sqrt(Math.min(1,a)));
+    }
+    private static String normalizeAreaSegment(String value) {
+        if (value == null) return "";
+        return java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFC)
+                .replaceAll("\\p{javaWhitespace}+", " ")
+                .strip();
+    }
+
+    public static String wardCacheKey(String provinceName, String ward) {
+        return normalizeAreaSegment(provinceName).toLowerCase(java.util.Locale.ROOT)
+                + "|"
+                + normalizeAreaSegment(ward).toLowerCase(java.util.Locale.ROOT);
+    }
+
+    @Override public PinAreaMatch matchPinToArea(String provinceName, String ward, double lat, double lng) {
+        String cleanProvince = normalizeAreaSegment(provinceName);
+        String cleanWard = normalizeAreaSegment(ward);
+        if (cleanWard.isEmpty() || cleanProvince.isEmpty() || !maps.enabled()) return PinAreaMatch.UNKNOWN;
+        String key = wardCacheKey(cleanProvince, cleanWard);
+        long now = System.currentTimeMillis();
+        WardCentre centre;
+        synchronized (wardCentres) {
+            centre = wardCentres.get(key);
+        }
+        if (centre == null || (centre.latitude() == null && centre.retryAt() <= now)) {
+            WardCentre resolved;
+            try {
+                resolved = maps.geocodeWard(cleanWard + ", " + cleanProvince + ", Việt Nam")
+                        .map(found -> new WardCentre(found.latitude(), found.longitude(), 0))
+                        .orElseGet(() -> new WardCentre(null, null, now + WARD_MISS_RETRY_MS));
+            } catch (AppException unavailable) {
+                resolved = new WardCentre(null, null, now + WARD_MISS_RETRY_MS);
+            }
+            synchronized (wardCentres) {
+                wardCentres.put(key, resolved);
+            }
+            centre = resolved;
+        }
+        if (centre.latitude() == null) return PinAreaMatch.UNKNOWN;
+        return haversine(centre.latitude(), centre.longitude(), lat, lng) <= MAX_PIN_DISTANCE_FROM_WARD_KM
+                ? PinAreaMatch.MATCHED
+                : PinAreaMatch.MISMATCHED;
     }
     @Override public ShippingFeeRes quote(Double lat, Double lng) {
         validateCoordinates(lat,lng);

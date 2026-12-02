@@ -1,7 +1,6 @@
 package com.springboot.fasearch.modules.order.controller;
 
 import java.time.LocalDate;
-import java.util.List;
 
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
@@ -30,8 +29,10 @@ import com.springboot.fasearch.modules.order.dto.request.OrderCancelReq;
 import com.springboot.fasearch.modules.order.dto.request.OrderStatusUpdateReq;
 import com.springboot.fasearch.modules.order.dto.request.PosDraftOrderReq;
 import com.springboot.fasearch.modules.order.dto.request.ShippingFeeCalcReq;
+import com.springboot.fasearch.modules.order.service.impl.OrderServiceImpl;
 import com.springboot.fasearch.modules.order.dto.response.OrderDetailRes;
 import com.springboot.fasearch.modules.order.dto.response.OrderRes;
+import com.springboot.fasearch.modules.order.dto.response.PosCustomerRes;
 import com.springboot.fasearch.modules.order.dto.response.ShippingFeeRes;
 import com.springboot.fasearch.modules.order.service.interfaces.OrderService;
 import com.springboot.fasearch.shared.ApiResponse;
@@ -68,9 +69,10 @@ public class OrderController {
             @RequestParam(required = false) String customerPhone,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
-            @RequestParam(required = false) String keyword) {
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Long customerId) {
         PageResponse<OrderRes> result = orderService.getOrders(pageable, status, orderCode, customerPhone,
-                startDate, endDate, keyword);
+                startDate, endDate, keyword, customerId);
         return ApiResponse.success(200, "Lấy danh sách đơn hàng thành công", result);
     }
 
@@ -93,22 +95,67 @@ public class OrderController {
     @GetMapping("/pos/drafts")
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("hasAuthority('PERM_POS_USE')")
-    public ApiResponse<List<OrderDetailRes>> getPosDraftOrders() {
-        List<OrderDetailRes> result = orderService.getPosDraftOrders();
-        return ApiResponse.success(200, "Lấy danh sách đơn tạm tại quầy POS thành công", result);
+    public ResponseEntity<ApiResponse<PageResponse<OrderDetailRes>>> getPosDraftOrders(
+            @RequestParam(defaultValue = "0") int page) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
+                ApiResponse.success(200, "Lấy danh sách nháp POS thành công", orderService.getPosDraftOrders(page)));
+    }
+
+    @GetMapping("/pos/drafts/{id}")
+    @PreAuthorize("hasAuthority('PERM_POS_USE')")
+    public ResponseEntity<ApiResponse<OrderDetailRes>> getPosDraft(@PathVariable Long id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
+                ApiResponse.success(200, "Lấy nháp POS thành công", orderService.getPosDraft(id)));
+    }
+
+    @PostMapping("/pos/drafts/{id}/cancel")
+    @PreAuthorize("hasAuthority('PERM_POS_USE')")
+    public ApiResponse<OrderDetailRes> cancelPosDraft(@PathVariable Long id, @Valid @RequestBody OrderCancelReq req) {
+        return ApiResponse.success(200, "Đã hủy nháp POS", orderService.cancelPosDraft(id, req));
+    }
+
+    @GetMapping("/pos/receipts/{id}")
+    @PreAuthorize("hasAuthority('PERM_POS_USE')")
+    public ResponseEntity<ApiResponse<OrderDetailRes>> getPosReceipt(@PathVariable Long id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
+                ApiResponse.success(200, "Lấy hóa đơn POS thành công", orderService.getPosReceipt(id)));
+    }
+
+    @GetMapping("/pos/customers")
+    @PreAuthorize("hasAuthority('PERM_POS_USE')")
+    public ResponseEntity<ApiResponse<PosCustomerRes>> findPosCustomer(@RequestParam String phone) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
+                ApiResponse.success(200, "Tìm khách POS thành công", orderService.findPosCustomer(phone)));
     }
 
     @PostMapping("/calculate-shipping-fee")
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("hasRole('CUSTOMER')")
     public ApiResponse<ShippingFeeRes> calculateShippingFee(@Valid @RequestBody ShippingFeeCalcReq req) {
+        boolean fromItems = req.getSelectedSkuIds() != null || req.getDemoItems() != null;
+        boolean estimateOnly = Boolean.TRUE.equals(req.getEstimateOnly()) && !fromItems;
+        long units = estimateOnly
+                ? (req.getQuantity() != null ? req.getQuantity() : 1L)
+                : cartService.selectedUnitCount(req.getSelectedSkuIds(), req.getDemoItems());
+        // The client weight is never trusted: it is derived from the items, like placeOrder does.
+        req.setTotalWeightGram((int) Math.min(Integer.MAX_VALUE, OrderServiceImpl.weightGram(units)));
         ShippingFeeRes result = orderService.calculateShippingFee(req);
-        if (req.getVoucherCode() != null && !req.getVoucherCode().isBlank()) {
+        if (!estimateOnly) {
             CartQuoteRequest voucher = new CartQuoteRequest();
             voucher.setVoucherCode(req.getVoucherCode());
-            if (Boolean.TRUE.equals(cartService.quote(voucher).getFreeShipping())) {
-                result.setShippingDiscount(result.getShippingFee());
-                result.setShippingFee(java.math.BigDecimal.ZERO);
+            voucher.setSelectedSkuIds(req.getSelectedSkuIds());
+            voucher.setDemoItems(req.getDemoItems());
+            CartQuoteResponse quote = cartService.quote(voucher);
+            if (quote != null) {
+                if (quote.isTierFreeShipping()) {
+                    result.setTierName(quote.getTierName());
+                    result.setTierDiscountPercent(quote.getTierDiscountPercent());
+                    result.setTierShippingDiscount(result.getShippingFee());
+                }
+                if (quote.isTierFreeShipping() || Boolean.TRUE.equals(quote.getFreeShipping())) {
+                    result.setShippingDiscount(result.getShippingFee());
+                    result.setShippingFee(java.math.BigDecimal.ZERO);
+                }
             }
         }
         return ApiResponse.success(200, "Tính phí vận chuyển thành công", result);

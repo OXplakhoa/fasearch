@@ -8,6 +8,8 @@ import org.springframework.data.jpa.domain.Specification;
 
 import com.springboot.fasearch.common.enums.OrderStatus;
 import com.springboot.fasearch.common.search.SearchTextNormalizer;
+import com.springboot.fasearch.security.DemoSearchScope;
+import com.springboot.fasearch.security.SecurityUtils;
 import com.springboot.fasearch.modules.order.entity.Order;
 import com.springboot.fasearch.modules.user.entity.Customer;
 
@@ -39,6 +41,12 @@ public final class OrderSpecifications {
             // 1. Data scope: a CUSTOMER only sees their own orders.
             if (customerId != null) {
                 predicates.add(cb.equal(root.get("customer").get("id"), customerId));
+            } else if (customerPhone != null && !customerPhone.isBlank() && SecurityUtils.isDemoAccount()) {
+                // Demo: exact phone only (no substring oracle over masked phones).
+                DemoSearchScope.Query demo = DemoSearchScope.of(customerPhone);
+                predicates.add(demo.kind() == DemoSearchScope.Kind.PHONE
+                        ? cb.equal(root.join("customer").get("phoneNumber"), demo.phone())
+                        : cb.disjunction());
             } else if (customerPhone != null && !customerPhone.isBlank()) {
                 predicates.add(cb.like(root.join("customer").get("phoneNumber"),
                         "%" + SearchTextNormalizer.escapeLike(customerPhone.trim()) + "%",
@@ -54,7 +62,19 @@ public final class OrderSpecifications {
 
             // 3. General keyword: order code, customer name or phone.
             String keywordPattern = SearchTextNormalizer.containsPattern(keyword);
-            if (keywordPattern != null) {
+            if (keywordPattern != null && SecurityUtils.isDemoAccount()) {
+                // Demo: order code substring is fine (not PII); customer name/phone only by whole word / exact phone.
+                Join<Order, Customer> customerJoin = root.join("customer", JoinType.LEFT);
+                DemoSearchScope.Query demo = DemoSearchScope.of(keyword);
+                Predicate customerMatch = switch (demo.kind()) {
+                    case PHONE -> cb.equal(customerJoin.get("phoneNumber"), demo.phone());
+                    case WORDS -> DemoSearchScope.wholeWords(cb, customerJoin.get("searchText"), demo.words());
+                    default -> cb.disjunction();
+                };
+                predicates.add(cb.or(
+                        cb.like(root.get("searchText"), keywordPattern, SearchTextNormalizer.LIKE_ESCAPE),
+                        customerMatch));
+            } else if (keywordPattern != null) {
                 Join<Order, Customer> customerJoin = root.join("customer", JoinType.LEFT);
                 predicates.add(cb.or(
                         cb.like(root.get("searchText"), keywordPattern, SearchTextNormalizer.LIKE_ESCAPE),

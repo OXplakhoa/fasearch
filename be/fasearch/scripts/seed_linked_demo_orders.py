@@ -167,7 +167,8 @@ def run_order(api: Api, env: dict, admin_tok: str, cust_tok: str, p: dict,
     if st != 200:
         raise ApiError(st, json.dumps(q, ensure_ascii=False))
     quote = q["result"] or {}
-    body = {"deliveryAddress": "So 1 Dai lo ABR, Quan 1, TP.HCM", "receiverName": "ABR Demo",
+    body = {"deliveryAddress": "So 1 Dai lo ABR, Phường Bến Thành, Thành phố Hồ Chí Minh",
+            "province": "Thành phố Hồ Chí Minh", "ward": "Phường Bến Thành", "receiverName": "ABR Demo",
             "receiverPhone": "0900000001", "checkoutKey": f"{run_key}-{p['index']:03d}",
             "note": f"ABR-DEMO run {run_key} order {p['index']}"}
     if voucher:
