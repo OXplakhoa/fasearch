@@ -60,9 +60,16 @@ public class NotificationWorker {
                 case "NEW_ORDER" -> bell(key,"ORDER_VIEW","Đơn hàng mới "+payload.path("orderCode").asText(),"/quan-tri/don-hang/"+object);
                 case "ORDER_STATUS" -> orderMail(key,payload,false);
                 case "RETURN_STATUS" -> {
-                    if(payload.path("status").asText().equals("PENDING")) bell(key,"RETURN_VIEW","Yêu cầu đổi/trả đơn "+payload.path("orderCode").asText(),"/quan-tri/doi-tra?returnId="+object);
-                    else orderMail(key,payload,true);
+                    String returnStatus = payload.path("status").asText();
+                    String orderCode = payload.path("orderCode").asText();
+                    String returnHref = "/quan-tri/doi-tra?returnId=" + object;
+                    switch (returnStatus) {
+                        case "PENDING" -> bell(key, "RETURN_VIEW", "Yêu cầu đổi/trả đơn " + orderCode, returnHref);
+                        case "CANCELLED" -> bell(key, "RETURN_VIEW", "Khách hàng hủy yêu cầu đổi/trả đơn " + orderCode, returnHref);
+                        default -> orderMail(key, payload, true);
+                    }
                 }
+                case "REVIEW_REPLY" -> reviewReplyMail(key,object,payload);
                 case "LOW_STOCK" -> bell(key,"INVENTORY_VIEW","SKU #"+object+" sắp hết hàng · còn "+payload.path("available").asInt(),"/quan-tri/ton-kho/"+object);
                 case "STOCK_AVAILABLE", "PRICE_DROP" -> favoriteMails(key,kind,object,payload,row.get("created_at"));
                 default -> throw new IllegalArgumentException("Unknown notification kind");
@@ -99,6 +106,13 @@ public class NotificationWorker {
         String reason=status.equals("REJECTED")?p.path("rejectionReason").asText(""):status.equals("CANCELLED")?p.path("cancellationReason").asText(""):null;
         var content=OrderMailTemplate.render(p.path("orderCode").asText(),message,reason,items,
                 new BigDecimal(p.path("total").asText("0")),baseUrl+"/don-hang/"+p.path("orderId").asLong());
+        enqueue(key,account,null,"ORDER",content);
+    }
+    private void reviewReplyMail(String key,long review,JsonNode p) {
+        long account=p.path("accountId").asLong(),product=p.path("productId").asLong();
+        if(!orderOptIn(account)) return;
+        if(!Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from product_review where review_id=? and not da_xoa and not hidden and reply_body is not null)",Boolean.class,review))) return;
+        var content=OrderMailTemplate.review(p.path("productName").asText(),baseUrl+"/san-pham/"+product);
         enqueue(key,account,null,"ORDER",content);
     }
     private boolean orderOptIn(long account) {

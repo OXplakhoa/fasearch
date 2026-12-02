@@ -15,7 +15,7 @@ public final class ReturnRequests {
                          @Size(max=1000,message="Dữ liệu vượt quá giới hạn.") String note, @NotEmpty(message="Danh sách không được để trống.") @Size(max=100,message="Dữ liệu vượt quá giới hạn.") List<@NotNull(message="Không được để trống.") @Valid Line> lines,
                          @Size(max=3,message="Dữ liệu vượt quá giới hạn.") List<@NotNull(message="Không được để trống.") @Valid Photo> photos) {}
     public record Decision(@NotBlank(message="Không được để trống.") @Pattern(regexp="APPROVE|REJECT|CANCEL",message="Giá trị không hợp lệ.") String action, @Size(max=1000,message="Dữ liệu vượt quá giới hạn.") String note) {}
-    public record ReceivedLine(@NotNull(message="Không được để trống.") @Positive(message="Phải là số dương.") Long skuId, @Min(value=0,message="Số lượng không được âm.") int restockQuantity) {}
+    public record ReceivedLine(@NotNull(message="Không được để trống.") @Positive(message="Phải là số dương.") Long skuId, @Min(value=0,message="Số lượng không được âm.") @NotNull(message="Chọn số lượng nhập lại.") Integer restockQuantity) {}
     public record Receive(@NotEmpty(message="Danh sách không được để trống.") @Size(max=100,message="Dữ liệu vượt quá giới hạn.") List<@NotNull(message="Không được để trống.") @Valid ReceivedLine> lines) {}
     public record Refund(@Size(max=1000,message="Dữ liệu vượt quá giới hạn.") String note) {}
 }

@@ -72,6 +72,7 @@
 - **Endpoint:** `GET /api/v1/notifications/favorites`
 - **Quyền hạn:** CUSTOMER; chỉ danh sách yêu thích của mình
 - **Mô tả:** Trả tùy chọn và tổng tồn khả dụng các SKU chưa xóa. Mặc định cả hai cảnh báo tắt.
+- **Phản hồi demo:** `items: []`.
 
 ### Request Body
 ```json
@@ -111,6 +112,7 @@
 - **Endpoint:** `PUT /api/v1/notifications/favorites/{productId}`
 - **Quyền hạn:** CUSTOMER; sản phẩm phải thuộc danh sách yêu thích chưa xóa của mình
 - **Mô tả:** Lưu hai tùy chọn. UI chỉ mời bật báo có hàng khi hết hàng; tùy chọn đã bật vẫn có thể tắt khi có hàng. Khóa dòng yêu thích để đồng bộ với thao tác xóa.
+- **Chế độ demo:** Trả HTTP 403 `DEMO_READ_ONLY` (4601).
 
 ### Request Body
 ```json
@@ -230,7 +232,7 @@
 - Mỗi mail có bản ghi trạng thái PENDING / SENT / DRY_RUN / SKIPPED / FAILED. Retry tối đa 3 lượt worker, chờ 30/60 giây khi lỗi; BrevoMailClient hiện có tự retry trong mỗi lượt. Lỗi không lan vào transaction đơn. Bản ghi đã hoàn tất không gửi lại khi replay sự kiện. Khóa UUID ổn định được truyền trong `headers.idempotencyKey` của Brevo cho mọi lượt retry; `duplicate_parameter` chỉ được xem thành công nếu lỗi nói rõ idempotency key đã xử lý. `first_attempt_at` được commit trước HTTP. Sau 10 phút kể từ lần thử đầu, không tự gửi lại mà đánh FAILED/DELIVERY_WINDOW_EXPIRED để tránh vượt cửa sổ chống trùng của nhà cung cấp sau crash/downtime. Xem [Brevo idempotency](https://developers.brevo.com/docs/heterogenous-versions-batch-emails). Cần đối soát thủ công những bản ghi này; không có cơ chế tự xóa bản ghi rồi gửi lại.
 - Cảnh báo yêu thích: SKU từ khả dụng <=0 sang >0 sau nhập hàng, trả hàng hoặc thay đổi kho; giá giảm khi Publish tăng publication_version và trạng thái PUBLISHED. Bỏ qua sản phẩm chưa Publish, đã xóa hoặc ngừng bán. Chỉ các tùy chọn đã bật trước sự kiện mới nhận, không gửi hồi tố khi vừa bật. Kiểm tra yêu thích/tùy chọn/tài khoản còn hiệu lực trước gửi.
 - `favorite_alert_rate` khóa allowance chung cho cả hai loại, tối đa một email được xếp hàng cho mỗi sản phẩm/khách trong 24 giờ (không phải một email cho mỗi loại). Dùng upsert điều kiện để nhiều worker không vượt hạn mức.
-- Chuông: đơn PENDING mới -> ORDER_VIEW; yêu cầu trả PENDING -> RETURN_VIEW; SKU từ trên ngưỡng xuống <= ngưỡng -> INVENTORY_VIEW. Mỗi lần vượt ngưỡng tạo sự kiện riêng, không tạo lặp khi tiếp tục giảm dưới ngưỡng. Read marker riêng account, không thay tiền/kho nên dùng quyền VIEW hiện có, không thêm permission code.
+- Chuông: đơn PENDING mới -> ORDER_VIEW; yêu cầu trả PENDING hoặc khách hủy yêu cầu trả (`CANCELLED` với `cancelled_by=CUSTOMER`, href `/quan-tri/doi-tra?returnId={id}`) -> RETURN_VIEW; SKU từ trên ngưỡng xuống <= ngưỡng -> INVENTORY_VIEW. Mỗi lần vượt ngưỡng tạo sự kiện riêng, không tạo lặp khi tiếp tục giảm dưới ngưỡng. Read marker riêng account, không thay tiền/kho nên dùng quyền VIEW hiện có, không thêm permission code. Không gửi email khách cho trạng thái `CANCELLED` của yêu cầu đổi/trả.
 - **Dev dùng dry-run mặc định** `${notifications.dry-run:true}`: chỉ lưu nội dung và ghi mail id/event key, hoàn toàn không gọi Brevo, dù đã cấu hình BREVO_API_KEY. Muốn gửi thật ở môi trường được phép phải chủ động đặt `notifications.dry-run=false`. Lane N1 không bật gửi thật, không sửa khóa Brevo, không gửi tới khách hàng thật.
 - BFF: GET/PUT `/api/customer-account/notifications/{preferences|favorites[/productId]}`; GET `/api/admin/notifications`; POST `/api/admin/notifications/{id}/read`. JWT giữ trong cookie HttpOnly; ghi dữ liệu bắt buộc origin tin cậy, JSON và body <=1KB. ID/path được allowlist, không proxy tùy ý.
 

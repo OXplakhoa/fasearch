@@ -54,7 +54,7 @@ class NotificationIntegrationTest {
  void status(Fixture f,String status){db.update("update don_hang set trang_thai=? where ma_don_hang=?",status,f.order);}
  void subscribe(Fixture f){customer(f);service.alert(f.product,new NotificationService.Alert(true,true));}
  long mailCount(){return id("select count(*) from notification_mail");}
- void available(Fixture f){db.update("update ton_kho set so_luong_kha_dung=0 where ma_sku=?",f.sku);db.update("update ton_kho set so_luong_kha_dung=20 where ma_sku=?",f.sku);}
+ void available(Fixture f){db.update("update ton_kho set so_luong_vat_ly=0,so_luong_kha_dung=0 where ma_sku=?",f.sku);db.update("update ton_kho set so_luong_vat_ly=20,so_luong_kha_dung=20 where ma_sku=?",f.sku);}
  @Test void committedTransitionHasOneMailAndReplayNeverResends(){
   Fixture f=fixture();status(f,"CONFIRMED");worker.runBatch();
   assertThat(mailCount()).isEqualTo(1);verify(mail,times(1)).send(anyString(),anyString(),contains("N1-"),contains("&lt;N1&gt;"),anyString(),anyString());
@@ -97,9 +97,9 @@ class NotificationIntegrationTest {
  }
  @Test void stockRollbackAndLowStockCrossing(){
   Fixture f=fixture();worker.runBatch();
-  new TransactionTemplate(manager).executeWithoutResult(s->{db.update("update ton_kho set so_luong_kha_dung=5 where ma_sku=?",f.sku);s.setRollbackOnly();});worker.runBatch();
+  new TransactionTemplate(manager).executeWithoutResult(s->{db.update("update ton_kho set so_luong_vat_ly=5,so_luong_kha_dung=5 where ma_sku=?",f.sku);s.setRollbackOnly();});worker.runBatch();
   assertThat(id("select count(*) from admin_notification where permission_code='INVENTORY_VIEW'")).isZero();
-  db.update("update ton_kho set so_luong_kha_dung=10 where ma_sku=?",f.sku);worker.runBatch();db.update("update ton_kho set so_luong_kha_dung=9 where ma_sku=?",f.sku);worker.runBatch();
+  db.update("update ton_kho set so_luong_vat_ly=10,so_luong_kha_dung=10 where ma_sku=?",f.sku);worker.runBatch();db.update("update ton_kho set so_luong_vat_ly=9,so_luong_kha_dung=9 where ma_sku=?",f.sku);worker.runBatch();
   assertThat(id("select count(*) from admin_notification where permission_code='INVENTORY_VIEW'")).isEqualTo(1);
  }
  @Test void bellFiltersCountsAndReadPermissionsPerOperator(){
@@ -132,6 +132,28 @@ class NotificationIntegrationTest {
   db.update("update order_return set status='REJECTED',rejection_reason='Không đúng điều kiện' where id=?",r);worker.runBatch();
   db.update("update order_return set status='REFUNDED' where id=?",r);worker.runBatch();assertThat(mailCount()).isEqualTo(3);
   assertThat(db.queryForObject("select text_body from notification_mail where event_key=?",String.class,"return:"+r+":REJECTED")).contains("Không đúng điều kiện");
+ }
+
+ @Test void customerWithdrawalCreatesStaffBellWithoutEmailAndStaffCancelCreatesNeither(){
+  Fixture f=fixture();worker.runBatch();
+  long rCustomer=id("insert into order_return(order_id,request_key,fingerprint,status,reason,merchandise_amount,shipping_amount,refund_amount) values (?,?,'test','PENDING','WRONG_SIZE',100000,0,100000) returning id",f.order,UUID.randomUUID());
+  worker.runBatch();
+  db.update("update order_return set status='CANCELLED',cancelled_by='CUSTOMER' where id=?",rCustomer);
+  worker.runBatch();
+  assertThat(id("select count(*) from admin_notification where event_key=? and permission_code='RETURN_VIEW'","return:"+rCustomer+":CANCELLED")).isEqualTo(1);
+  assertThat(db.queryForObject("select href from admin_notification where event_key=?",String.class,"return:"+rCustomer+":CANCELLED"))
+    .isEqualTo("/quan-tri/doi-tra?returnId="+rCustomer);
+  assertThat(db.queryForObject("select title from admin_notification where event_key=?",String.class,"return:"+rCustomer+":CANCELLED"))
+    .contains("N1-");
+  long rStaff=id("insert into order_return(order_id,request_key,fingerprint,status,reason,merchandise_amount,shipping_amount,refund_amount) values (?,?,'test','APPROVED','WRONG_SIZE',100000,0,100000) returning id",f.order,UUID.randomUUID());
+  worker.runBatch();
+  long mailsBeforeStaffCancel=mailCount();
+  db.update("update order_return set status='CANCELLED',cancelled_by='STAFF',cancel_reason='Khách giữ lại' where id=?",rStaff);
+  worker.runBatch();
+  assertThat(id("select count(*) from admin_notification where event_key=?","return:"+rStaff+":CANCELLED")).isZero();
+  assertThat(mailCount()).isEqualTo(mailsBeforeStaffCancel);
+  assertThat(id("select count(*) from notification_mail where event_key=?","return:"+rCustomer+":CANCELLED")).isZero();
+  assertThat(id("select count(*) from notification_mail where event_key=?","return:"+rStaff+":CANCELLED")).isZero();
  }
  @Test void expiredAmbiguousDeliveryNeverResendsAfterProviderDedupeWindow(){
   Fixture f=fixture();status(f,"CONFIRMED");

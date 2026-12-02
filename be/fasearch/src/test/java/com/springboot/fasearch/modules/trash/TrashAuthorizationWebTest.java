@@ -22,6 +22,7 @@ import com.springboot.fasearch.modules.auth.repository.AccountRepository;
 import com.springboot.fasearch.modules.trash.controller.TrashController;
 import com.springboot.fasearch.modules.trash.service.interfaces.TrashService;
 import com.springboot.fasearch.security.CustomAccessDeniedHandler;
+import com.springboot.fasearch.security.DemoReadOnlyFilter;
 import com.springboot.fasearch.security.JwtAuthenticationEntryPoint;
 import com.springboot.fasearch.security.JwtAuthenticationFilter;
 import com.springboot.fasearch.security.JwtProvider;
@@ -33,8 +34,8 @@ import com.springboot.fasearch.security.TestAuthorities;
  * CUSTOMER bị 403, khách chưa đăng nhập bị 401 — không lộ dữ liệu nào.
  */
 @WebMvcTest(controllers = TrashController.class)
-@Import({ SecurityConfig.class, JwtAuthenticationFilter.class, JwtAuthenticationEntryPoint.class,
-        CustomAccessDeniedHandler.class, GlobalExceptionHandler.class })
+@Import({ SecurityConfig.class, JwtAuthenticationFilter.class, DemoReadOnlyFilter.class,
+        JwtAuthenticationEntryPoint.class, CustomAccessDeniedHandler.class, GlobalExceptionHandler.class })
 class TrashAuthorizationWebTest {
 
     @Autowired private MockMvc mockMvc;

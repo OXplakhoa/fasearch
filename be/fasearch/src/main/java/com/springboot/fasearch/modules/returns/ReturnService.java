@@ -11,16 +11,20 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.context.ApplicationEventPublisher;
 import com.springboot.fasearch.common.enums.*;
 import com.springboot.fasearch.exception.*;
 import com.springboot.fasearch.modules.order.entity.Order;
+import com.springboot.fasearch.modules.order.entity.FulfillmentStop;
 import com.springboot.fasearch.modules.order.repository.OrderRepository;
 import com.springboot.fasearch.modules.payment.entity.Invoice;
 import com.springboot.fasearch.modules.payment.repository.InvoiceRepository;
 import com.springboot.fasearch.modules.payment.client.StripeCheckoutService;
 import com.springboot.fasearch.modules.inventory.service.impl.InventoryServiceImpl;
 import com.springboot.fasearch.modules.loyalty.service.impl.LoyaltyServiceImpl;
+import com.springboot.fasearch.security.DemoPiiMasker;
+import com.springboot.fasearch.security.DemoSearchScope;
 import com.springboot.fasearch.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import static com.springboot.fasearch.modules.returns.ReturnRequests.*;
@@ -36,6 +40,7 @@ public class ReturnService {
     private final LoyaltyServiceImpl loyalty;
     private final StripeCheckoutService stripe;
     private final ApplicationEventPublisher events;
+    private final RefundIntentStore refundIntents;
     @Value("${returns.window-days:7}") private int windowDays;
     public record ReturnChanged(Long returnId, Long orderId, String status) {}
     private static AppException invalid(String message) { return new AppException(ErrorCode.INVALID_REQUEST, message); }
@@ -60,7 +65,7 @@ public class ReturnService {
     }
     private boolean inWindow(Order o) {
         return o.getStatus()==OrderStatus.COMPLETED && Boolean.TRUE.equals(db.queryForObject(
-                "select completed_at is not null and completed_at <= localtimestamp and completed_at >= localtimestamp - make_interval(days => ?) from don_hang where ma_don_hang=?",
+                "select completed_at is not null and completed_at <= localtimestamp + interval '5 minutes' and completed_at >= localtimestamp - make_interval(days => ?) from don_hang where ma_don_hang=?",
                 Boolean.class,windowDays,o.getId()));
     }
     public Map<String,Object> customerOrder(Long id) {
@@ -113,7 +118,8 @@ public class ReturnService {
             BigDecimal gross=d.getUnitPrice().multiply(BigDecimal.valueOf(d.getQuantity()));
             BigDecimal voucher=Objects.requireNonNullElse(d.getDiscountAmount(),BigDecimal.ZERO);
             BigDecimal points=Objects.requireNonNullElse(d.getPointsDiscountAmount(),BigDecimal.ZERO);
-            BigDecimal net=gross.subtract(voucher).subtract(points);
+            BigDecimal tier=Objects.requireNonNullElse(d.getTierDiscountAmount(),BigDecimal.ZERO);
+            BigDecimal net=gross.subtract(tier).subtract(voucher).subtract(points);
             if(net.signum()<0) throw invalid("Ảnh chụp giá đơn hàng không hợp lệ.");
             // Stripe VND has no fractional unit. Distribute any sub-VND residual in SKU order
             // cumulatively, so line budgets still add to the exact paid merchandise total.
@@ -128,9 +134,10 @@ public class ReturnService {
             BigDecimal p=ReturnMath.share(points,before,line.quantity(),d.getQuantity());
             BigDecimal v=ReturnMath.share(voucher,before,line.quantity(),d.getQuantity());
             // Allocate net and each discount separately; gross absorbs integer-VND rounding.
-            BigDecimal g=amount.add(v).add(p);
+            BigDecimal t=ReturnMath.share(tier,before,line.quantity(),d.getQuantity());
+            BigDecimal g=amount.add(v).add(p).add(t);
             var names=db.queryForMap("select s.ten_sp,v.mau_sac,v.kich_co from bien_the_sp v left join san_pham s on s.ma_sp=v.ma_sp where v.ma_sku=?",sku);
-            calculated.add(Map.of("sku",sku,"quantity",line.quantity(),"gross",g,"voucher",v,"points",p,"amount",amount,
+            calculated.add(Map.of("sku",sku,"quantity",line.quantity(),"gross",g,"voucher",v,"points",p,"tier",t,"amount",amount,
                     "name",Objects.toString(names.get("ten_sp"),"Sản phẩm đã xóa"),"variant",Objects.toString(names.get("mau_sac"),"")+" / "+Objects.toString(names.get("kich_co"),"")));
             merchandise=merchandise.add(amount);
         }
@@ -144,11 +151,44 @@ public class ReturnService {
         if(previous.add(total).compareTo(paid(o).getTotalActualPaid())>0) throw invalid("Tiền hoàn vượt số tiền thực trả.");
         Long id=db.queryForObject("insert into order_return(order_id,request_key,fingerprint,status,reason,note,merchandise_amount,shipping_amount,refund_amount) values (?,?,?,'PENDING',?,?,?,?,?) returning id",Long.class,
                 o.getId(),req.requestId(),fingerprint,req.reason().name(),req.note(),merchandise,shipping,total);
-        for(var l:calculated) db.update("insert into order_return_line(return_id,sku_id,product_name,variant_name,quantity,gross_amount,voucher_discount,points_discount,refund_amount) values (?,?,?,?,?,?,?,?,?)",
-                id,l.get("sku"),l.get("name"),l.get("variant"),l.get("quantity"),l.get("gross"),l.get("voucher"),l.get("points"),l.get("amount"));
+        for(var l:calculated) db.update("insert into order_return_line(return_id,sku_id,product_name,variant_name,quantity,gross_amount,voucher_discount,points_discount,tier_discount,refund_amount) values (?,?,?,?,?,?,?,?,?,?)",
+                id,l.get("sku"),l.get("name"),l.get("variant"),l.get("quantity"),l.get("gross"),l.get("voucher"),l.get("points"),l.get("tier"),l.get("amount"));
         for(int pos=0;pos<photos.size();pos++) db.update("insert into order_return_photo values (?,?,?,?)",id,pos,req.photos().get(pos).contentType(),photos.get(pos));
         history(id,o.getId(),"PENDING",req.note()); return detail(id,true);
     }
+    /** Uses the existing refund ledger so a stopped delivery can be refunded after the order is closed. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void queueFulfillmentRefund(Order order, Invoice invoice, FulfillmentStop outcome, String reason) {
+        BigDecimal total = invoice.getTotalActualPaid();
+        BigDecimal shipping = Objects.requireNonNullElse(order.getShippingFee(), BigDecimal.ZERO);
+        if (total == null || total.signum() < 0 || shipping.signum() < 0 || shipping.compareTo(total) > 0) {
+            throw invalid("Hóa đơn cần đối soát trước khi hoàn tiền.");
+        }
+        Long id = db.queryForObject("""
+                insert into order_return(order_id,request_key,fingerprint,status,reason,note,
+                    merchandise_amount,shipping_amount,refund_amount,fulfillment_stop)
+                values (?,?,'FULFILLMENT_STOP','RECEIVED','OTHER',?,?,?,?,?) returning id
+                """, Long.class, order.getId(), UUID.randomUUID(), reason, total.subtract(shipping),
+                shipping, total, outcome.name());
+        db.update("""
+                insert into order_return_line(return_id,sku_id,product_name,variant_name,quantity,
+                    gross_amount,voucher_discount,points_discount,tier_discount,refund_amount,restock_quantity)
+                select ?,l.ma_sku,coalesce(p.ten_sp,'Sản phẩm đã xóa'),
+                    concat(v.mau_sac,' / ',v.kich_co),l.so_luong,l.so_luong*l.don_gia,coalesce(l.tien_giam,0),
+                    coalesce(l.points_discount_amount,0),l.tier_discount_amount,
+                    greatest(0,l.so_luong*l.don_gia-coalesce(l.tien_giam,0)-coalesce(l.points_discount_amount,0)-l.tier_discount_amount),
+                    l.so_luong
+                from ct_don_hang l join bien_the_sp v on v.ma_sku=l.ma_sku
+                left join san_pham p on p.ma_sp=v.ma_sp where l.ma_don_hang=?
+                """, id, order.getId());
+        history(id, order.getId(), "RECEIVED", reason);
+    }
+
+    public Long findFulfillmentRefundId(Long orderId) {
+        return db.queryForList("select id from order_return where order_id=? and fulfillment_stop is not null",
+                Long.class, orderId).stream().findFirst().orElse(null);
+    }
+
     private static String fingerprint(Create req) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(req.toString().getBytes(StandardCharsets.UTF_8))); }
         catch(Exception ex) { throw new IllegalStateException(ex); }
@@ -178,26 +218,37 @@ public class ReturnService {
     }
     public Map<String,Object> detail(Long id, boolean customer) {
         var r=row(id); Order o=order(number(r,"order_id"),false,customer);
+        boolean demo = SecurityUtils.isDemoAccount();
         var out=new LinkedHashMap<String,Object>();
         out.put("id",id);out.put("orderId",o.getId());out.put("orderCode",o.getOrderCode());
         out.put("customerName",o.getCustomer()==null?"Khách lẻ":Objects.toString(o.getCustomer().getFirstName(),"")+" "+o.getCustomer().getLastName());
         out.put("customerPhone",o.getCustomer()==null?null:o.getCustomer().getPhoneNumber());
-        for(String k:List.of("status","reason","note")) out.put(k,r.get(k));
-        out.put("rejectionReason",r.get("rejection_reason"));out.put("cancelReason",r.get("cancel_reason"));out.put("createdAt",r.get("created_at").toString());
+        for(String k:List.of("status","reason")) out.put(k,r.get(k));
+        out.put("note",demo?null:r.get("note"));
+        out.put("rejectionReason",demo?null:r.get("rejection_reason"));
+        out.put("cancelReason",demo?null:r.get("cancel_reason"));
+        if (!customer) out.put("cancelledBy", r.get("cancelled_by"));
+        out.put("createdAt",r.get("created_at").toString());
         out.put("merchandiseAmount",r.get("merchandise_amount"));out.put("shippingAmount",r.get("shipping_amount"));out.put("refundAmount",r.get("refund_amount"));
-        out.put("refundId",r.get("refund_id"));
-        if (!customer) {
+        out.put("refundId",demo?null:r.get("refund_id"));
+        out.put("fulfillmentStop",r.get("fulfillment_stop"));
+        if (!customer && !demo) {
             out.put("refundActor",r.get("refund_actor"));out.put("refundNote",r.get("refund_note"));
             out.put("refundAttempts",db.queryForList("select attempt_number as \"number\",refund_id as \"refundId\",status,idempotency_key as \"idempotencyKey\",updated_at as \"updatedAt\" from order_return_refund_attempt where return_id=? order by attempt_number",id));
         }
-        out.put("earnedReverse",r.get("earned_reverse"));out.put("redeemedReturn",r.get("redeemed_return"));out.put("pointsShortfall",r.get("points_shortfall"));
+        out.put("earnedReverse",r.get("earned_reverse"));out.put("redeemedReturn",r.get("redeemed_return"));
+        out.put("pointsShortfall", demo && !customer ? null : r.get("points_shortfall"));
         Invoice invoice=paid(o);
         out.put("paidAmount",invoice.getTotalActualPaid());out.put("orderRefundedAmount",refunded(o.getId()));
-        var attempts=db.queryForList("select provider,provider_session_id from payment_attempt where ma_don_hang=? and status='SETTLED' order by ma_payment_attempt desc",o.getId());
-        out.put("refundMethod",attempts.isEmpty()?Objects.toString(invoice.getPaymentMethodCode(),"CASH"):attempts.getFirst().get("provider"));
-        out.put("lines",db.queryForList("select sku_id as \"skuId\",product_name as \"productName\",variant_name as \"variantName\",quantity,gross_amount as \"grossAmount\",voucher_discount as \"voucherDiscount\",points_discount as \"pointsDiscount\",refund_amount as \"refundAmount\",restock_quantity as \"restockQuantity\" from order_return_line where return_id=? order by sku_id",id));
-        out.put("photos",db.queryForList("select position from order_return_photo where return_id=? order by position",id).stream().map(p->number(p,"position")).toList());
-        out.put("history",db.queryForList("select status,"+(customer?"case when status in ('REJECTED','CANCELLED') then note else null end as note,":"actor,note,")+"to_char(occurred_at,'YYYY-MM-DD\"T\"HH24:MI:SS') as \"occurredAt\" from order_return_history where return_id=? order by id",id));
+        out.put("refundMethod",Objects.toString(invoice.getPaymentMethodCode(),"CASH"));
+        out.put("lines",db.queryForList("select sku_id as \"skuId\",product_name as \"productName\",variant_name as \"variantName\",quantity,gross_amount as \"grossAmount\",voucher_discount as \"voucherDiscount\",points_discount as \"pointsDiscount\",tier_discount as \"tierDiscount\",refund_amount as \"refundAmount\",restock_quantity as \"restockQuantity\" from order_return_line where return_id=? order by sku_id",id));
+        out.put("photos",demo?List.of():db.queryForList("select position from order_return_photo where return_id=? order by position",id).stream().map(p->number(p,"position")).toList());
+        String historyFields = demo ? "null as note,"
+                : customer ? "case when status in ('REJECTED','CANCELLED') then note else null end as note,"
+                : "actor,note,";
+        out.put("history",db.queryForList("select status,"+historyFields+"to_char(occurred_at,'YYYY-MM-DD\"T\"HH24:MI:SS') as \"occurredAt\" from order_return_history where return_id=? order by id",id));
+        String ownerUsername = o.getCustomer() != null && o.getCustomer().getAccount() != null ? o.getCustomer().getAccount().getUsername() : null;
+        DemoPiiMasker.maskReturnMap(out, ownerUsername);
         return out;
     }
     public Map<String,Object> list(String status,String q,String from,String to,int page,int size) {
@@ -205,7 +256,15 @@ public class ReturnService {
         String where=" from order_return r join don_hang o on o.ma_don_hang=r.order_id left join khach_hang k on k.ma_kh=o.ma_kh where o.da_xoa=false";
         var args=new ArrayList<Object>();
         String pattern=com.springboot.fasearch.common.search.SearchTextNormalizer.containsPattern(q);
-        if(pattern!=null) { where+=" and (lower(o.ma_don) like ? or k.search_text like ?)"; args.add(pattern);args.add(pattern); }
+        if(pattern!=null && SecurityUtils.isDemoAccount()) {
+            // Demo: order code substring only; customer by whole-word name or exact phone (no oracle over masked PII).
+            var demo=DemoSearchScope.of(q);
+            where+=" and (lower(o.ma_don) like ?"; args.add(pattern);
+            if(demo.kind()==DemoSearchScope.Kind.PHONE) { where+=" or k.sdt = ?"; args.add(demo.phone()); }
+            else if(demo.kind()==DemoSearchScope.Kind.WORDS) { where+=" or "+DemoSearchScope.wholeWordsSql("k.search_text",demo.words(),args); }
+            where+=")";
+        }
+        else if(pattern!=null) { where+=" and (lower(o.ma_don) like ? or k.search_text like ?)"; args.add(pattern);args.add(pattern); }
         try {
             if(from!=null&&!from.isBlank()){where+=" and r.created_at>=?";args.add(java.time.LocalDate.parse(from).atStartOfDay());}
             if(to!=null&&!to.isBlank()){where+=" and r.created_at<?";args.add(java.time.LocalDate.parse(to).plusDays(1).atStartOfDay());}
@@ -217,24 +276,56 @@ public class ReturnService {
         var content=db.queryForList("""
                 select r.id,r.order_id as "orderId",o.ma_don as "orderCode",
                  btrim(coalesce(k.ho_kh,'')||' '||coalesce(k.ten_kh,'')) as "customerName",k.sdt as "customerPhone",
-                 r.status,r.reason,r.refund_amount as "refundAmount",r.created_at as "createdAt",
+                 r.status,r.reason,r.cancelled_by as "cancelledBy",r.fulfillment_stop as "fulfillmentStop",
+                 r.refund_amount as "refundAmount",r.created_at as "createdAt",
                  (select i.tong_tien_thuc_tra from hoa_don i where i.ma_don_hang=r.order_id and i.da_xoa=false) as "paidAmount",
                  (select coalesce(sum(rr.refund_amount),0) from order_return rr where rr.order_id=r.order_id and rr.status='REFUNDED') as "orderRefundedAmount"
                 """+where+" order by r.created_at desc,r.id desc limit ? offset ?",args.toArray());
+        if (SecurityUtils.isDemoAccount()) {
+            content.forEach(item -> DemoPiiMasker.maskReturnMap(item, null));
+        }
         return Map.of("content",content,"counts",counts,"pageNumber",page,"pageSize",size,"totalElements",count,"totalPages",(count+size-1)/size,"isLast",(long)(page+1)*size>=count);
     }
+    @Transactional
+    public Map<String,Object> withdraw(Long id) {
+        var request = row(id);
+        Order order = order(number(request, "order_id"), true, true);
+        request = row(id);
+        if ("CANCELLED".equals(request.get("status")) && RoleType.CUSTOMER.name().equals(request.get("cancelled_by"))) {
+            return detail(id, true);
+        }
+        if (!"PENDING".equals(request.get("status"))) {
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Chỉ hủy được yêu cầu đang chờ duyệt.");
+        }
+        cancel(id, order.getId(), RoleType.CUSTOMER, null);
+        return detail(id, true);
+    }
+
+    private void cancel(Long id, Long orderId, RoleType cancelledBy, String reason) {
+        db.update("update order_return set status='CANCELLED',cancel_reason=?,cancelled_by=? where id=?",
+                reason, cancelledBy.name(), id);
+        history(id, orderId, "CANCELLED", reason);
+    }
+
     @Transactional
     public Map<String,Object> decide(Long id,Decision req) {
         var r=row(id);Order o=order(number(r,"order_id"),true,false);r=row(id);
         String target=switch(req.action()) {case "APPROVE" -> "APPROVED";case "REJECT" -> "REJECTED";case "CANCEL" -> "CANCELLED";default -> throw invalid("Thao tác không hợp lệ.");};
-        if(target.equals(r.get("status"))) return detail(id,false);
+        if (target.equals(r.get("status"))) {
+            if ("CANCELLED".equals(target) && RoleType.CUSTOMER.name().equals(r.get("cancelled_by"))) {
+                throw new AppException(ErrorCode.DATA_CONFLICT, "Yêu cầu này đã được khách hàng hủy.");
+            }
+            return detail(id, false);
+        }
         if (target.equals("CANCELLED")) {
             if (!"APPROVED".equals(r.get("status"))) throw invalid("Chỉ hủy yêu cầu đã duyệt và chưa nhận hàng.");
             if (req.note()==null || req.note().isBlank()) throw invalid("Vui lòng nhập lý do hủy yêu cầu.");
-            db.update("update order_return set status='CANCELLED',cancel_reason=? where id=?",req.note(),id);
-            history(id,o.getId(),target,req.note());return detail(id,false);
+            cancel(id, o.getId(), RoleType.STAFF, req.note());
+            return detail(id,false);
         }
-        if(!"PENDING".equals(r.get("status"))) throw invalid("Chỉ xử lý được yêu cầu đang chờ duyệt.");
+        if (!"PENDING".equals(r.get("status"))) {
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Chỉ xử lý được yêu cầu đang chờ duyệt.");
+        }
         if(target.equals("REJECTED")&&(req.note()==null||req.note().isBlank())) throw invalid("Vui lòng nhập lý do từ chối.");
         db.update("update order_return set status=?,rejection_reason=? where id=?",target,target.equals("REJECTED")?req.note():null,id);
         history(id,o.getId(),target,req.note());return detail(id,false);
@@ -243,15 +334,31 @@ public class ReturnService {
     public Map<String,Object> receive(Long id,Receive req) {
         var r=row(id);Order o=order(number(r,"order_id"),true,false);r=row(id);
         var lines=db.queryForList("select * from order_return_line where return_id=? order by sku_id",id);
-        Map<Long,Integer> selected=new TreeMap<>();for(var l:req.lines()) if(selected.put(l.skuId(),l.restockQuantity())!=null) throw invalid("SKU bị trùng.");
-        if(selected.size()!=lines.size()) throw invalid("Phải kiểm nhận đủ các dòng hàng.");
-        boolean replay=List.of("RECEIVED","REFUNDED").contains(r.get("status"));
-        if(!replay&&!"APPROVED".equals(r.get("status"))) throw invalid("Yêu cầu chưa được duyệt.");
-        for(var line:lines) {
-            long sku=number(line,"sku_id");Integer restock=selected.get(sku);int qty=(int)number(line,"quantity");
-            if(restock==null||restock<0||restock>qty) throw invalid("Số lượng nhập lại không hợp lệ.");
-            if(replay) { if(!restock.equals(line.get("restock_quantity"))) throw invalid("Hàng đã được kiểm nhận với số lượng khác."); }
-            else {inventory.receiveReturn(id,sku,qty,restock);db.update("update order_return_line set restock_quantity=? where return_id=? and sku_id=?",restock,id,sku);}
+        if (r.get("fulfillment_stop") != null) throw invalid("Đơn đã dừng giao và không cần kiểm nhận hàng trả.");
+        Map<Long, Integer> selected = new TreeMap<>();
+        for (var line : req.lines()) {
+            if (line.restockQuantity() == null) throw invalid("Chọn số lượng nhập lại cho từng dòng.");
+            if (selected.put(line.skuId(), line.restockQuantity()) != null) throw invalid("SKU bị trùng.");
+        }
+        if (selected.size() != lines.size()) throw invalid("Phải kiểm nhận đủ các dòng hàng.");
+        boolean replay = List.of("RECEIVED", "REFUNDED").contains(r.get("status"));
+        if (!replay && !"APPROVED".equals(r.get("status"))) throw invalid("Yêu cầu chưa được duyệt.");
+        for (var line : lines) {
+            long sku = number(line, "sku_id");
+            Integer restock = selected.get(sku);
+            int quantity = (int) number(line, "quantity");
+            if (restock == null || restock < 0 || restock > quantity) throw invalid("Số lượng nhập lại không hợp lệ.");
+            if (replay && !restock.equals(line.get("restock_quantity"))) {
+                throw invalid("Hàng đã được kiểm nhận với số lượng khác.");
+            }
+        }
+        if (!replay) {
+            for (var line : lines) {
+                long sku = number(line, "sku_id");
+                int restock = selected.get(sku);
+                inventory.receiveReturn(id, sku, (int) number(line, "quantity"), restock);
+                db.update("update order_return_line set restock_quantity=? where return_id=? and sku_id=?", restock, id, sku);
+            }
         }
         if(!replay){db.update("update order_return set status='RECEIVED' where id=?",id);history(id,o.getId(),"RECEIVED","Đã kiểm nhận hàng trả");}
         return detail(id,false);
@@ -270,15 +377,21 @@ public class ReturnService {
         BigDecimal amount=money(r,"refund_amount");
         BigDecimal previous=refunded(o.getId());
         if(previous.add(amount).compareTo(invoice.getTotalActualPaid())>0) throw invalid("Tiền hoàn vượt số tiền đã thanh toán.");
-        var attempts=db.queryForList("select provider,provider_session_id from payment_attempt where ma_don_hang=? and status='SETTLED' order by ma_payment_attempt desc",o.getId());
-        boolean automatic=attempts.isEmpty()?invoice.getPaymentMethodCode()==PaymentMethodType.STRIPE:"STRIPE".equals(attempts.getFirst().get("provider"));
-        if(automatic && attempts.isEmpty()) throw invalid("Không tìm thấy phiên Stripe đã thanh toán.");
+        boolean automatic=invoice.getPaymentMethodCode()==PaymentMethodType.STRIPE;
+        var attempts=automatic ? db.queryForList("""
+                select provider_session_id from payment_attempt
+                where ma_don_hang=? and status='SETTLED' and provider='STRIPE' and amount=?
+                  and nullif(provider_session_id,'') is not null
+                order by ma_payment_attempt desc
+                """,o.getId(),invoice.getTotalActualPaid()) : List.<Map<String,Object>>of();
+        if(automatic && attempts.size()!=1) throw invalid("Không tìm thấy phiên Stripe đã thanh toán.");
         if(!automatic && (req.note()==null||req.note().isBlank())) throw invalid("Vui lòng ghi chú chứng từ hoàn tiền thủ công.");
         String refundActor=actor();
-        int reverse=ReturnMath.points(Objects.requireNonNullElse(o.getEarnedPoints(),0),previous,amount,invoice.getTotalActualPaid());
+        boolean stopped = r.get("fulfillment_stop") != null;
+        int reverse=stopped ? Objects.requireNonNullElse(o.getEarnedPoints(),0) : ReturnMath.points(Objects.requireNonNullElse(o.getEarnedPoints(),0),previous,amount,invoice.getTotalActualPaid());
         BigDecimal returnedDiscount=db.queryForObject("select coalesce(sum(points_discount),0) from order_return_line where return_id=?",BigDecimal.class,id);
         BigDecimal previousDiscount=db.queryForObject("select coalesce(sum(l.points_discount),0) from order_return_line l join order_return r on r.id=l.return_id where r.order_id=? and r.status='REFUNDED'",BigDecimal.class,o.getId());
-        int redeemed=ReturnMath.points(Objects.requireNonNullElse(o.getRedeemedPoints(),0),previousDiscount,returnedDiscount,Objects.requireNonNullElse(o.getPointsDiscount(),BigDecimal.ZERO));
+        int redeemed=stopped ? Objects.requireNonNullElse(o.getRedeemedPoints(),0) : ReturnMath.points(Objects.requireNonNullElse(o.getRedeemedPoints(),0),previousDiscount,returnedDiscount,Objects.requireNonNullElse(o.getPointsDiscount(),BigDecimal.ZERO));
         var pointPlan=loyalty.prepareReturn(o,id,reverse,redeemed);
         int purchased=o.getDetails().stream().mapToInt(d->d.getQuantity()).sum();
         int returned=db.queryForObject("select coalesce(sum(l.quantity),0) from order_return_line l join order_return r on r.id=l.return_id where r.order_id=? and (r.status='REFUNDED' or r.id=?)",Integer.class,o.getId(),id);
@@ -287,10 +400,13 @@ public class ReturnService {
         String key=r.get("request_key").toString();
         // Prepare the response before provider I/O too. After Stripe only final writes are allowed.
         var result=detail(id,false);
+        boolean providerRefund = automatic && amount.signum() > 0;
+        UUID intentKey = providerRefund ? UUID.fromString(key) : null;
+        if (providerRefund) refundIntents.begin(intentKey, o.getId(), amount);
         String refundId;
         var attemptRecords=new ArrayList<StripeCheckoutService.RefundAttempt>();
         try {
-            refundId=automatic && amount.signum()>0
+            refundId=providerRefund
                 ?stripe.refundSession((String)attempts.getFirst().get("provider_session_id"),amount,invoice.getTotalActualPaid(),key,
                     attemptRecords::add)
                 :(automatic?"ZERO-":"MANUAL-")+key;
@@ -302,8 +418,9 @@ public class ReturnService {
         int shortfall=loyalty.applyReturn(pointPlan);
         db.update("update order_return set status='REFUNDED',refund_id=?,refund_actor=?,refund_note=?,refunded_at=current_timestamp,earned_reverse=?,redeemed_return=?,points_shortfall=? where id=?",refundId,refundActor,req.note(),reverse,redeemed,shortfall,id);
         if(fullMoney) {invoice.setStatus(PaymentStatus.REFUNDED);invoices.save(invoice);}
-        if(returned==purchased){o.setStatus(OrderStatus.RETURNED);orders.save(o);}
+        if(!stopped && returned==purchased){o.setStatus(OrderStatus.RETURNED);orders.save(o);db.update("insert into don_hang_su_kien(ma_don_hang,trang_thai,nguoi_thuc_hien) values (?,'RETURNED',?)",o.getId(),refundActor);}
         history(id,o.getId(),"REFUNDED",req.note());
+        if (providerRefund) refundIntents.complete(intentKey);
         result.put("status","REFUNDED");result.put("refundId",refundId);result.put("refundActor",refundActor);result.put("refundNote",req.note());
         result.put("earnedReverse",reverse);result.put("redeemedReturn",redeemed);result.put("pointsShortfall",shortfall);
         result.put("orderRefundedAmount",previous.add(amount));

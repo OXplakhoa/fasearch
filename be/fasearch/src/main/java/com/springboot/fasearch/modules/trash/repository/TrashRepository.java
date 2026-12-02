@@ -1,6 +1,7 @@
 package com.springboot.fasearch.modules.trash.repository;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -355,6 +356,114 @@ public interface TrashRepository extends Repository<Category, Long> {
                   (select lower(btrim(regexp_replace(t.ten_danh_muc, '\\s+', ' ', 'g'))) from danh_muc t where t.ma_danh_muc = :categoryId)
             """, nativeQuery = true)
     long countCategoryNameConflicts(@Param("categoryId") Long categoryId);
+
+    /* ---------------- Bản ghi chặn khôi phục: trả đúng ID để giao diện dẫn tới ---------------- */
+
+    @Query(value = """
+            select p.ma_sp from san_pham p
+            where p.da_xoa = false and p.ma_sp <> :productId
+              and p.model_code is not null and p.ma_thuong_hieu is not null
+              and exists (select 1 from san_pham t
+                          where t.ma_sp = :productId
+                            and t.model_code = p.model_code
+                            and t.ma_thuong_hieu = p.ma_thuong_hieu)
+            order by p.ma_sp limit 1
+            """, nativeQuery = true)
+    Optional<Long> findSameBrandModelProductId(@Param("productId") Long productId);
+
+    @Query(value = """
+            select o.ma_sku from bien_the_sp v
+            join bien_the_sp o on o.da_xoa = false and o.ma_vach = v.ma_vach
+            where v.ma_sp = :productId and v.ma_vach is not null
+              and v.da_xoa = true
+              and v.ngay_xoa is not distinct from (select p.ngay_xoa from san_pham p where p.ma_sp = :productId)
+            order by o.ma_sku limit 1
+            """, nativeQuery = true)
+    Optional<Long> findVariantBarcodeConflictInProductId(@Param("productId") Long productId);
+
+    @Query(value = """
+            select o.ma_sku from bien_the_sp o
+            where o.da_xoa = false and o.ma_sku <> :skuId and o.ma_vach is not null
+              and o.ma_vach = (select v.ma_vach from bien_the_sp v where v.ma_sku = :skuId)
+            order by o.ma_sku limit 1
+            """, nativeQuery = true)
+    Optional<Long> findVariantBarcodeConflictId(@Param("skuId") Long skuId);
+
+    @Query(value = """
+            select o.ma_sku from bien_the_sp o
+            where o.da_xoa = false and o.ma_sku <> :skuId
+              and exists (select 1 from bien_the_sp v
+                          where v.ma_sku = :skuId and o.ma_sp = v.ma_sp
+                            and lower(coalesce(o.mau_sac, '')) = lower(coalesce(v.mau_sac, ''))
+                            and lower(coalesce(o.kich_co, '')) = lower(coalesce(v.kich_co, '')))
+            order by o.ma_sku limit 1
+            """, nativeQuery = true)
+    Optional<Long> findVariantSiblingConflictId(@Param("skuId") Long skuId);
+
+    @Query(value = "select ma_sp from bien_the_sp where ma_sku = :skuId", nativeQuery = true)
+    Optional<Long> findProductIdOfVariant(@Param("skuId") Long skuId);
+
+    @Query(value = """
+            select c.ma_danh_muc from danh_muc c
+            where c.da_xoa = false and c.ma_danh_muc <> :categoryId
+              and lower(btrim(regexp_replace(c.ten_danh_muc, '\\s+', ' ', 'g'))) =
+                  (select lower(btrim(regexp_replace(t.ten_danh_muc, '\\s+', ' ', 'g'))) from danh_muc t where t.ma_danh_muc = :categoryId)
+            order by c.ma_danh_muc limit 1
+            """, nativeQuery = true)
+    Optional<Long> findCategoryNameConflictId(@Param("categoryId") Long categoryId);
+
+    @Query(value = "select ma_tk from khach_hang where ma_kh = :customerId", nativeQuery = true)
+    Optional<Long> findAccountIdOfCustomer(@Param("customerId") Long customerId);
+
+    @Query(value = "select ma_tk from nhan_vien where ma_nv = :employeeId", nativeQuery = true)
+    Optional<Long> findAccountIdOfEmployee(@Param("employeeId") Long employeeId);
+
+    @Query(value = """
+            select k.ma_kh from khach_hang k
+            where k.da_xoa = false and k.ma_kh <> :customerId and k.sdt is not null
+              and k.sdt = (select t.sdt from khach_hang t where t.ma_kh = :customerId)
+            order by k.ma_kh limit 1
+            """, nativeQuery = true)
+    Optional<Long> findCustomerPhoneConflictId(@Param("customerId") Long customerId);
+
+    @Query(value = """
+            select n.ma_nv from nhan_vien n
+            where n.da_xoa = false and n.ma_nv <> :employeeId and n.sdt is not null
+              and n.sdt = (select t.sdt from nhan_vien t where t.ma_nv = :employeeId)
+            order by n.ma_nv limit 1
+            """, nativeQuery = true)
+    Optional<Long> findEmployeePhoneConflictId(@Param("employeeId") Long employeeId);
+
+    @Query(value = """
+            select n.ma_nv from nhan_vien n
+            where n.da_xoa = false and n.ma_nv <> :employeeId and n.cccd is not null
+              and n.cccd = (select t.cccd from nhan_vien t where t.ma_nv = :employeeId)
+            order by n.ma_nv limit 1
+            """, nativeQuery = true)
+    Optional<Long> findEmployeeCccdConflictId(@Param("employeeId") Long employeeId);
+
+    @Query(value = "select n.ma_nv from nhan_vien n where n.ma_tk = :accountId and n.da_xoa = false order by n.ma_nv limit 1", nativeQuery = true)
+    Optional<Long> findLiveEmployeeIdForAccount(@Param("accountId") Long accountId);
+
+    @Query(value = "select k.ma_kh from khach_hang k where k.ma_tk = :accountId and k.da_xoa = false order by k.ma_kh limit 1", nativeQuery = true)
+    Optional<Long> findLiveCustomerIdForAccount(@Param("accountId") Long accountId);
+
+    @Query(value = """
+            select t.ma_tk from tai_khoan t
+            where t.da_xoa = false and t.ma_tk <> :accountId and t.ten_dang_nhap is not null
+              and lower(t.ten_dang_nhap) =
+                  (select lower(a.ten_dang_nhap) from tai_khoan a where a.ma_tk = :accountId)
+            order by t.ma_tk limit 1
+            """, nativeQuery = true)
+    Optional<Long> findAccountUsernameConflictId(@Param("accountId") Long accountId);
+
+    @Query(value = """
+            select t.ma_tk from tai_khoan t
+            where t.da_xoa = false and t.ma_tk <> :accountId and t.email is not null
+              and lower(t.email) = (select lower(a.email) from tai_khoan a where a.ma_tk = :accountId)
+            order by t.ma_tk limit 1
+            """, nativeQuery = true)
+    Optional<Long> findAccountEmailConflictId(@Param("accountId") Long accountId);
 
     /* -------------------------------- Khôi phục -------------------------------- */
 

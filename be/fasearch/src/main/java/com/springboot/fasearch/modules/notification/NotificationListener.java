@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.*;
 import com.springboot.fasearch.modules.returns.ReturnService;
 import com.springboot.fasearch.modules.publish.ProductPublishedEvent;
+import com.springboot.fasearch.modules.system.service.RestoreMaintenance;
 
 /** Listener only wakes a bounded worker; committed database signals survive process failures. */
 @Slf4j
@@ -17,9 +18,15 @@ import com.springboot.fasearch.modules.publish.ProductPublishedEvent;
 public class NotificationListener {
     private final NotificationWorker worker;
     private final boolean enabled;
+    private final RestoreMaintenance maintenance;
     private final AtomicBoolean queued=new AtomicBoolean();
     private final ExecutorService executor=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"notification-worker");t.setDaemon(true);return t;});
-    public NotificationListener(NotificationWorker worker,@Value("${notifications.worker-enabled:true}") boolean enabled) {this.worker=worker;this.enabled=enabled;}
+    public NotificationListener(NotificationWorker worker, RestoreMaintenance maintenance,
+            @Value("${notifications.worker-enabled:true}") boolean enabled) {
+        this.worker = worker;
+        this.maintenance = maintenance;
+        this.enabled = enabled;
+    }
     @TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT)
     public void order(NotificationEvents.OrderChanged event) {wake();}
     @TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT)
@@ -30,8 +37,20 @@ public class NotificationListener {
     public void poll() {wake();}
     public void wake() {
         if(!enabled || !queued.compareAndSet(false,true)) return;
-        try {executor.execute(()->{try {worker.runBatch();}catch(RuntimeException e){log.warn("Notification worker deferred ({})",e.getClass().getSimpleName());}finally{queued.set(false);}});}
+        try {executor.execute(this::runBatch);}
         catch(RejectedExecutionException e) {queued.set(false);}
     }
+    private void runBatch() {
+        try (var lease = maintenance.enter()) {
+            if (lease != null) {
+                worker.runBatch();
+            }
+        } catch (RuntimeException e) {
+            log.warn("Notification worker deferred ({})", e.getClass().getSimpleName());
+        } finally {
+            queued.set(false);
+        }
+    }
+
     @PreDestroy public void close() {executor.shutdownNow();}
 }

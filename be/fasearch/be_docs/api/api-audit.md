@@ -1,5 +1,7 @@
 # TÀI LIỆU API: MODULE AUDIT (NHẬT KÝ HOẠT ĐỘNG)
 
+> **Chế độ demo (`is_demo = true`):** Mọi endpoint `/api/v1/admin/audit/**` (bao gồm export) đều trả `HTTP 403 DEMO_READ_ONLY` cho tài khoản demo (chi tiết tại [api-auth.md mục 19](./api-auth.md#19-chế-độ-chỉ-xem-cho-tài-khoản-demo-demo_read_only)).
+
 ## 1. Tra cứu nhật ký hoạt động (FR-A1-01)
 
 - **Endpoint:** `GET /api/v1/admin/audit`
@@ -17,7 +19,7 @@
 | from | String (yyyy-MM-dd) | Không | Ngày bắt đầu, bao gồm ngày này, giờ Việt Nam. |
 | to | String (yyyy-MM-dd) | Không | Ngày kết thúc, bao gồm ngày này, không trước from. |
 | actor | String | Không | Tìm tên tài khoản không phân biệt hoa thường hoặc mã tài khoản chính xác, tối đa 200 ký tự. |
-| objectType | String | Không | Loại đối tượng, so khớp chính xác, tối đa 200 ký tự; ví dụ PRODUCT, ORDER, RETURN, CUSTOMER, PERMISSION. |
+| objectType | String | Không | Loại đối tượng, so khớp chính xác, tối đa 200 ký tự; ví dụ PRODUCT, ORDER, RETURN, CUSTOMER, PERMISSION, SALE_CAMPAIGN, SALE_ITEM, PRODUCT_DRAFT, AI_SYNC (V46: chiến dịch Sale, sản phẩm Sale, bản nháp sản phẩm, kết quả đồng bộ AI; bản ghi đổi tên tiếng Anh của danh mục nằm trong CATEGORY). Mô tả, ảnh và URL nguồn chỉ ghi nhận là "đã đổi", không lưu nội dung. |
 | action | String | Không | So khớp chính xác, tối đa 200 ký tự; ví dụ CREATE, UPDATE, DELETE, RESTORE, STATUS_CHANGE, REFUND, POINT_ADJUST, PERMISSION_CHANGE. |
 | q | String | Không | Tìm một phần tên hoặc mã đối tượng, tối đa 200 ký tự; tìm chuỗi con không phân biệt hoa thường, kể cả ký tự đặc biệt SQL. |
 | page | Integer | Không | Từ 0, tối đa 1.000.000, mặc định 0. |

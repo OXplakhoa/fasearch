@@ -16,7 +16,7 @@ Module `analytics` phục vụ quản trị viên và quản lý theo dõi sức
 | `period` | String | Không | Chu kỳ: `DAY`, `WEEK`, `MONTH`, `YEAR` (không phân biệt hoa thường; mặc định `DAY`) |
 | `startDate` | LocalDate | Có | Ngày bắt đầu `YYYY-MM-DD` |
 | `endDate` | LocalDate | Có | Ngày kết thúc `YYYY-MM-DD` |
-| `channel` | String | Không | Chỉ nhận `ALL` (không phân biệt hoa thường; mặc định); giá trị khác trả HTTP 400 |
+| `channel` | String | Không | Chỉ nhận `ALL` (không phân biệt hoa thường; mặc định); giá trị khác trả HTTP 400. Đơn hàng chưa lưu kênh bán nên chưa lọc được POS / Online; muốn lọc cần lưu kênh khi tạo đơn và gom đơn cũ vào nhóm chưa rõ |
 
 ### Response Thành công (HTTP 200 OK)
 ```json
@@ -252,3 +252,7 @@ Hóa đơn PAID/REFUNDED được tính theo ngày lập gốc, trừ tổng ti�
 
 ### Điều chỉnh trả hàng R1F (V31)
 Doanh thu hồi tố theo ngày hóa đơn gốc, trừ hoàn thành công. Số đơn/mẫu số AOV bỏ hóa đơn REFUNDED hoặc net 0 (paidTotals, paidByMethod, topCustomers, timeline). Units danh mục, sản phẩm và đã bán SKU trừ quantity REFUNDED. Cột Hỏng loại phiếu TRA-%: hàng trả hỏng chưa nhập kho bán, không trừ lần nữa. Không thêm cột; [quy tắc hoàn tiền](./api-return.md#11-quy-tắc-tiền-điểm-và-doanh-thu-fr-49-fr-50).
+
+### Xuất CSV của trang Báo cáo
+- Tệp CSV của các tab Doanh thu, Sản phẩm và Xuất - nhập - tồn được dựng ở trình duyệt từ dữ liệu báo cáo mà người xem đã đọc được, không qua `/api/v1/admin/csv/**`. Nút Xuất CSV chỉ hiện khi có quyền `DATA_EXPORT` (ADMIN luôn có). Quyền `REPORT_VIEW` một mình chỉ cho xem.
+- Xuất - nhập - tồn lấy tối đa 50 trang x 100 dòng; vượt giới hạn, dữ liệu đổi giữa các trang hoặc thiếu trang thì không tải tệp và báo lỗi, không tải tệp một phần.

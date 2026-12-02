@@ -6,20 +6,30 @@ import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import com.springboot.fasearch.security.SecurityUtils;
 import com.springboot.fasearch.security.TestAuthorities;
 import com.springboot.fasearch.modules.payment.client.StripeCheckoutService;
 import com.springboot.fasearch.modules.analytics.repository.AnalyticsReadRepository;
 import static com.springboot.fasearch.modules.returns.ReturnRequests.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /** Runs with explicit DB_* variables set to a throwaway test database. */
 @SpringBootTest
+@AutoConfigureMockMvc
 class ReturnIntegrationTest {
+ @Autowired MockMvc mvc;
  @Autowired ReturnService returns;
  @Autowired JdbcTemplate db;
  @Autowired AnalyticsReadRepository analytics;
@@ -37,6 +47,9 @@ class ReturnIntegrationTest {
  @BeforeEach void resetStripe(){reset(stripe);}
  @AfterEach void clear(){SecurityContextHolder.clearContext();}
  private Fixture fixture(int balance,boolean card) {
+  return fixture(balance, card, true);
+ }
+ private Fixture fixture(int balance,boolean card,boolean backdate) {
   String key=UUID.randomUUID().toString().substring(0,12);String user="r1_"+key;
   long account=id("insert into tai_khoan(ten_dang_nhap,mat_khau,trang_thai,ma_vai_tro) values (?,'test','ACTIVE',(select ma_vai_tro from vai_tro where ten_vai_tro='CUSTOMER')) returning ma_tk",user);
   long customer=id("insert into khach_hang(ten_kh,ho_kh,diem_tich_luy,ma_tk) values ('R1','Test',?,?) returning ma_kh",balance,account);
@@ -51,7 +64,9 @@ class ReturnIntegrationTest {
   // Check the completion trigger, then put ordinary scenarios safely inside the window.
   // These tests exercise return behavior, not the instant at the upper time boundary.
   assertThat(db.queryForObject("select completed_at from don_hang where ma_don_hang=?",java.time.LocalDateTime.class,order)).isNotNull();
-  db.update("update don_hang set completed_at=localtimestamp-interval '1 day' where ma_don_hang=?",order);
+  if (backdate) {
+   db.update("update don_hang set completed_at=localtimestamp-interval '1 day' where ma_don_hang=?",order);
+  }
   as(user,"CUSTOMER");return new Fixture(order,customer,sku,user);
  }
  private Create request(Fixture f,int qty,Reason reason){return new Create(f.order,UUID.randomUUID(),reason,"Kiểm tra R1",List.of(new Line(f.sku,qty)),List.of());}
@@ -83,6 +98,33 @@ class ReturnIntegrationTest {
   assertThat(db.queryForObject("select trang_thai from hoa_don where ma_don_hang=?",String.class,f.order)).isEqualTo("REFUNDED");
   assertThat(analytics.paidInvoicesInRange("2000-01-01","2100-01-01").stream().filter(a->((Number)a[3]).longValue()==f.order).toList()).isEmpty();
   assertThatThrownBy(()->db.update("update loyalty_ledger_entry set points=1 where order_id=?",f.order)).isInstanceOf(Exception.class);
+ }
+ @Test void partialRefundSubtractsOnlyTheReturnedUnitsShareOfTheTierSnapshot() {
+  Fixture f=fixture(100,false);
+  db.update("update don_hang set tier_name='Bạc',tier_discount_percent=5,tier_discount=15000,tier_shipping_discount=30000,phi_van_chuyen=0,tong_tien=225000 where ma_don_hang=?",f.order);
+  db.update("update ct_don_hang set tier_discount_amount=15000 where ma_don_hang=?",f.order);
+  db.update("update hoa_don set tong_tien_thuc_tra=225000 where ma_don_hang=?",f.order);
+  long request=create(f,1,Reason.DEFECTIVE);
+  assertThat(returns.detail(request,true).get("refundAmount")).isEqualTo(new BigDecimal("75000.00"));
+  assertThat(db.queryForObject("select tier_discount from order_return_line where return_id=?",BigDecimal.class,request))
+      .isEqualByComparingTo("5000");
+  receive(f,request,1,0);
+  returns.refund(request,new Refund("Tier partial refund"));
+  long remaining=create(f,2,Reason.DEFECTIVE);
+  assertThat(returns.detail(remaining,true).get("refundAmount")).isEqualTo(new BigDecimal("150000.00"));
+ }
+
+ @Test void receiveRequiresAnExplicitQuantityAndAcceptsWriteOff() {
+  Fixture f=fixture(100,false);
+  long r=create(f,2,Reason.DEFECTIVE);
+  admin();
+  returns.decide(r,new Decision("APPROVE",null));
+  assertThatThrownBy(()->returns.receive(r,new Receive(List.of(new ReceivedLine(f.sku,null)))))
+      .hasMessageContaining("Chọn số lượng");
+  assertThat(returns.detail(r,false).get("status")).isEqualTo("APPROVED");
+  returns.receive(r,new Receive(List.of(new ReceivedLine(f.sku,0))));
+  assertThat(id("select so_luong_vat_ly from ton_kho where ma_sku=?",f.sku)).isEqualTo(10);
+  assertThat(id("select sum(c.so_luong) from ct_phieu_xuat c join phieu_xuat_kho p on p.ma_phieu_xuat=c.ma_phieu_xuat where c.ma_sku=? and p.loai_xuat='DAMAGED'",f.sku)).isEqualTo(2);
  }
  @Test void expiryQuantityOpenRequestAndRejectedQuantity() {
   Fixture f=fixture(100,false);
@@ -195,6 +237,8 @@ class ReturnIntegrationTest {
   assertThatThrownBy(()->returns.decide(r,new Decision("CANCEL"," "))).hasMessageContaining("lý do hủy");
   returns.decide(r,new Decision("CANCEL","Khách giữ lại sản phẩm"));
   returns.decide(r,new Decision("CANCEL","retry"));
+  assertThat(returns.detail(r,false)).containsEntry("cancelledBy","STAFF");
+  assertThat(id("select count(*) from notification_signal where event_key=?","return:"+r+":CANCELLED")).isZero();
   assertThat(id("select count(*) from order_return_history where return_id=? and status='CANCELLED'",r)).isEqualTo(1);
   assertThat(balance(f)).isEqualTo(100);
   assertThat(id("select so_luong_vat_ly from ton_kho where ma_sku=?",f.sku)).isEqualTo(10);
@@ -203,6 +247,133 @@ class ReturnIntegrationTest {
   assertThatThrownBy(()->returns.decide(next,new Decision("CANCEL","Trễ"))).hasMessageContaining("chưa nhận hàng");
   as(f.username,"CUSTOMER");assertThat(returns.detail(r,true).get("cancelReason")).isEqualTo("Khách giữ lại sản phẩm");
  }
+
+ @Test void customerWithdrawsPendingRequestOnceAndCanReturnTheSameItemsAgain() throws Exception {
+  Fixture f=fixture(100,false);
+  long r=create(f,3,Reason.DEFECTIVE);
+  for (int i=0;i<2;i++) {
+   mvc.perform(post("/api/v1/returns/{id}/withdraw",r).with(user(f.username).authorities(TestAuthorities.customer())))
+     .andExpect(status().isOk())
+     .andExpect(jsonPath("$.result.id").value(r))
+     .andExpect(jsonPath("$.result.status").value("CANCELLED"))
+     .andExpect(jsonPath("$.result.history[1].status").value("CANCELLED"))
+     .andExpect(jsonPath("$.result.history[1].actor").doesNotHaveJsonPath());
+  }
+  assertThat(id("select count(*) from order_return_history where return_id=? and status='CANCELLED' and actor=?",r,f.username)).isEqualTo(1);
+  assertThat(id("select count(*) from activity_log where object_type='RETURN' and object_id=? and changes#>>'{status,after}'='CANCELLED'",Long.toString(r))).isEqualTo(1);
+  assertThat(id("select count(*) from notification_signal where event_key=? and payload->>'status'='CANCELLED'","return:"+r+":CANCELLED")).isEqualTo(1);
+  assertThat(balance(f)).isEqualTo(100);
+  assertThat(id("select so_luong_kha_dung from ton_kho where ma_sku=?",f.sku)).isEqualTo(8);
+  assertThat(id("select count(*) from loyalty_ledger_entry where order_id=?",f.order)).isZero();
+  assertThat(db.queryForObject("select trang_thai from hoa_don where ma_don_hang=?",String.class,f.order)).isEqualTo("PAID");
+  admin();
+  String orderCode=returns.detail(r,false).get("orderCode").toString();
+  assertThat((List<?>)returns.list("CANCELLED",orderCode,null,null,0,20).get("content")).singleElement()
+    .satisfies(summary -> assertThat(((Map<?,?>)summary).get("cancelledBy")).isEqualTo("CUSTOMER"));
+  as(f.username,"CUSTOMER");
+  assertThat(returns.customerOrder(f.order)).containsEntry("eligible",true);
+  assertThat(create(f,3,Reason.DEFECTIVE)).isNotEqualTo(r);
+ }
+
+ @Test void withdrawalRejectsOtherCustomersDemoAndApprovedRequests() throws Exception {
+  Fixture owner=fixture(100,false);
+  Fixture other=fixture(100,false);
+  long r=create(owner,1,Reason.WRONG_SIZE);
+  mvc.perform(post("/api/v1/returns/{id}/withdraw",r).with(user(other.username).authorities(TestAuthorities.customer())))
+    .andExpect(status().isForbidden());
+  var demo=new ArrayList<>(TestAuthorities.customer());
+  demo.add(new SimpleGrantedAuthority(SecurityUtils.DEMO_AUTHORITY));
+  mvc.perform(post("/api/v1/returns/{id}/withdraw",r).with(user(owner.username).authorities(demo)))
+    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(4601));
+  admin();
+  assertThat(returns.detail(r,false)).containsEntry("status","PENDING");
+  returns.decide(r,new Decision("APPROVE",null));
+  mvc.perform(post("/api/v1/returns/{id}/withdraw",r).with(user(owner.username).authorities(TestAuthorities.customer())))
+    .andExpect(status().isConflict());
+  admin();
+  returns.decide(r,new Decision("CANCEL","Khách giữ lại sản phẩm"));
+  mvc.perform(post("/api/v1/returns/{id}/withdraw",r).with(user(owner.username).authorities(TestAuthorities.customer())))
+    .andExpect(status().isConflict());
+  long rejected=create(owner,1,Reason.WRONG_SIZE);
+  admin();
+  returns.decide(rejected,new Decision("REJECT","Không đạt điều kiện"));
+  mvc.perform(post("/api/v1/returns/{id}/withdraw",rejected).with(user(owner.username).authorities(TestAuthorities.customer())))
+    .andExpect(status().isConflict());
+  long received=create(owner,1,Reason.DEFECTIVE);
+  receive(owner,received,1,1);
+  mvc.perform(post("/api/v1/returns/{id}/withdraw",received).with(user(owner.username).authorities(TestAuthorities.customer())))
+    .andExpect(status().isConflict());
+  admin();
+  returns.refund(received,new Refund("Phiếu chi test"));
+  mvc.perform(post("/api/v1/returns/{id}/withdraw",received).with(user(owner.username).authorities(TestAuthorities.customer())))
+    .andExpect(status().isConflict());
+  mvc.perform(post("/api/v1/returns/{id}/withdraw",999999999L).with(user(owner.username).authorities(TestAuthorities.customer())))
+    .andExpect(status().isNotFound());
+ }
+
+ @Test void customerWithdrawalAndStaffApprovalSerialize() throws Exception {
+  Fixture f=fixture(100,false);
+  long r=create(f,1,Reason.WRONG_SIZE);
+  CyclicBarrier start=new CyclicBarrier(2);
+  ExecutorService pool=Executors.newFixedThreadPool(2);
+  try {
+   Future<Integer> withdrawal=pool.submit(()->{
+    start.await(10,TimeUnit.SECONDS);
+    return mvc.perform(post("/api/v1/returns/{id}/withdraw",r).with(user(f.username).authorities(TestAuthorities.customer())))
+      .andReturn().getResponse().getStatus();
+   });
+   Future<Integer> approval=pool.submit(()->{
+    start.await(10,TimeUnit.SECONDS);
+    return mvc.perform(post("/api/v1/admin/returns/{id}/decision",r)
+          .with(user("r1_staff").authorities(TestAuthorities.staffDefaults()))
+          .contentType(MediaType.APPLICATION_JSON).content("{\"action\":\"APPROVE\"}"))
+      .andReturn().getResponse().getStatus();
+   });
+   int withdrawalStatus=withdrawal.get(15,TimeUnit.SECONDS);
+   assertThat(List.of(withdrawalStatus,approval.get(15,TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,409);
+   admin();
+   assertThat(returns.detail(r,false)).containsEntry("status",withdrawalStatus==200?"CANCELLED":"APPROVED");
+   assertThat(id("select count(*) from order_return_history where return_id=?",r)).isEqualTo(2);
+  } finally {
+   pool.shutdownNow();
+  }
+ }
+
+ @Test void returnSucceedsImmediatelyAfterCompletionWithoutBackdating() {
+  Fixture f = fixture(100, false, false);
+  assertThat(returns.customerOrder(f.order)).containsEntry("eligible", true);
+  long r = create(f, 1, Reason.DEFECTIVE);
+  assertThat(returns.detail(r, true)).containsEntry("status", "PENDING");
+
+  Fixture skewed = fixture(100, false, false);
+  db.update("update don_hang set completed_at=localtimestamp+interval '3 seconds' where ma_don_hang=?", skewed.order);
+  assertThat(returns.customerOrder(skewed.order)).containsEntry("eligible", true);
+
+  db.update("update don_hang set completed_at=localtimestamp+interval '10 minutes' where ma_don_hang=?", skewed.order);
+  assertThat(returns.customerOrder(skewed.order)).containsEntry("eligible", false);
+  assertThatThrownBy(() -> returns.create(request(skewed, 1, Reason.DEFECTIVE))).hasMessageContaining("thời hạn");
+ }
+
+ @Test void staffCancelOnCustomerWithdrawnRequestReturnsConflict() throws Exception {
+  Fixture f = fixture(100, false);
+  long r = create(f, 1, Reason.WRONG_SIZE);
+  mvc.perform(post("/api/v1/returns/{id}/withdraw", r).with(user(f.username).authorities(TestAuthorities.customer())))
+    .andExpect(status().isOk())
+    .andExpect(jsonPath("$.result.status").value("CANCELLED"));
+
+  mvc.perform(post("/api/v1/admin/returns/{id}/decision", r)
+        .with(user("r1_staff").authorities(TestAuthorities.staffDefaults()))
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"action\":\"CANCEL\",\"note\":\"Nhân viên hủy\"}"))
+    .andExpect(status().isConflict())
+    .andExpect(jsonPath("$.message").value("Yêu cầu này đã được khách hàng hủy."));
+
+  admin();
+  var detail = returns.detail(r, false);
+  assertThat(detail).containsEntry("status", "CANCELLED").containsEntry("cancelledBy", "CUSTOMER").containsEntry("cancelReason", null);
+  assertThat(id("select count(*) from order_return_history where return_id=?", r)).isEqualTo(2);
+ }
+
  @Test void customerPayloadOmitsActorsAndInternalNotesButKeepsDecisionReasons() {
   Fixture f=fixture(100,false);long r=create(f,1,Reason.DEFECTIVE);admin();
   returns.decide(r,new Decision("APPROVE","ghi chú nhân viên bí mật"));
@@ -244,6 +415,35 @@ class ReturnIntegrationTest {
   assertThat(returns.refund(r,new Refund(null)).get("status")).isEqualTo("REFUNDED");
   assertThat(id("select count(*) from order_return_refund_attempt where return_id=?",r)).isEqualTo(2);
   assertThat(balance(f)).isEqualTo(99);
+ }
+ @Test void providerSuccessSurvivesLocalRollbackWithTheSameRefundKey() {
+  Fixture fixture = fixture(100, true);
+  long returnId = create(fixture, 1, Reason.DEFECTIVE);
+  receive(fixture, returnId, 1, 1);
+  var providerKeys = new HashSet<String>();
+  when(stripe.refundSession(anyString(), any(), any(), anyString(), any())).thenAnswer(call -> {
+   String key = call.getArgument(3);
+   assertThat(id("""
+           SELECT count(*) FROM fasearch_system.refund_intent
+           WHERE request_key = ? AND order_id = ? AND completed_at IS NULL
+           """, UUID.fromString(key), fixture.order)).isOne();
+   providerKeys.add(key);
+   return "re_rollback_" + returnId;
+  });
+
+  var transaction = new org.springframework.transaction.support.TransactionTemplate(txManager);
+  transaction.executeWithoutResult(status -> {
+   assertThat(returns.refund(returnId, new Refund(null)).get("status")).isEqualTo("REFUNDED");
+   status.setRollbackOnly();
+  });
+  assertThat(returns.detail(returnId, false).get("status")).isEqualTo("RECEIVED");
+  assertThat(id("SELECT count(*) FROM fasearch_system.refund_intent WHERE order_id = ? AND completed_at IS NULL",
+          fixture.order)).isOne();
+  assertThat(returns.refund(returnId, new Refund(null)).get("status")).isEqualTo("REFUNDED");
+  assertThat(providerKeys).hasSize(1);
+  verify(stripe, times(2)).refundSession(anyString(), any(), any(), anyString(), any());
+  assertThat(id("SELECT count(*) FROM fasearch_system.refund_intent WHERE order_id = ? AND completed_at IS NOT NULL",
+          fixture.order)).isOne();
  }
  @Test void refundedCountsNetUnitsAndDamagedReceiptsAreConsistent() {
   Fixture f=fixture(100,false);
@@ -293,6 +493,42 @@ class ReturnIntegrationTest {
   long rest=create(f,2,Reason.DEFECTIVE);receive(f,rest,2,2);returns.refund(rest,new Refund("Chứng từ cuối"));
   assertThat(users.findAll(lowFilter)).isEmpty();assertThat(users.findAll(highFilter)).isEmpty();
   String full=exportCsv(code);assertThat(full).contains("Đã hoàn tiền","Tiền mặt").doesNotContain("Chưa thanh toán");
+ }
+
+ @Test void analyticsNetRevenueDeductsTierDiscountAndZeroesOnFullRefund() {
+  Fixture f=fixture(100,false);
+  long category=id("insert into danh_muc(ten_danh_muc) values (?) returning ma_danh_muc","TierAna "+UUID.randomUUID());
+  long productId=id("select ma_sp from bien_the_sp where ma_sku=?",f.sku);
+  db.update("update san_pham set ma_danh_muc=? where ma_sp=?",category,productId);
+  db.update("update don_hang set tier_name='Bạc',tier_discount_percent=5,tier_discount=15000,tien_giam=0,points_discount=0,redeemed_points=0,phi_van_chuyen=0,tier_shipping_discount=30000,tong_tien=285000 where ma_don_hang=?",f.order);
+  db.update("update ct_don_hang set tien_giam=0,points_discount_amount=0,tier_discount_amount=15000 where ma_don_hang=?",f.order);
+  db.update("update hoa_don set ngay_lap='2094-02-10',tong_tien_thuc_tra=285000 where ma_don_hang=?",f.order);
+
+  Object[] productBefore=analytics.productSalesInRange("2094-02-01","2094-03-01").stream()
+      .filter(x->((Number)x[0]).longValue()==productId).findFirst().orElseThrow();
+  assertThat(((Number)productBefore[3]).longValue()).isEqualTo(3);
+  assertThat(new BigDecimal(productBefore[4].toString())).isEqualByComparingTo("285000");
+  Object[] catBefore=analytics.revenueByCategory("2094-02-01","2094-03-01").stream()
+      .filter(x->x[0]!=null&&((Number)x[0]).longValue()==category).findFirst().orElseThrow();
+  assertThat(new BigDecimal(catBefore[2].toString())).isEqualByComparingTo("285000");
+  assertThat(((Number)catBefore[3]).longValue()).isEqualTo(3);
+  Object[] totalsBefore=analytics.paidTotals("2094-02-01","2094-03-01").getFirst();
+  assertThat(new BigDecimal(totalsBefore[0].toString())).isEqualByComparingTo("285000");
+  assertThat(((Number)totalsBefore[1]).longValue()).isEqualTo(1);
+
+  long r=create(f,3,Reason.DEFECTIVE);
+  receive(f,r,3,3);
+  returns.refund(r,new Refund("Tier full refund"));
+
+  Object[] productAfter=analytics.productSalesInRange("2094-02-01","2094-03-01").stream()
+      .filter(x->((Number)x[0]).longValue()==productId).findFirst().orElseThrow();
+  assertThat(((Number)productAfter[3]).longValue()).isZero();
+  assertThat(new BigDecimal(productAfter[4].toString())).isZero();
+  Object[] catAfter=analytics.revenueByCategory("2094-02-01","2094-03-01").stream()
+      .filter(x->x[0]!=null&&((Number)x[0]).longValue()==category).findFirst().orElseThrow();
+  assertThat(new BigDecimal(catAfter[2].toString())).isZero();
+  assertThat(((Number)catAfter[3]).longValue()).isZero();
+  assertThat(((Number)analytics.paidTotals("2094-02-01","2094-03-01").getFirst()[1]).longValue()).isZero();
  }
  private String exportCsv(String code) {
   return new org.springframework.transaction.support.TransactionTemplate(txManager).execute(tx->{

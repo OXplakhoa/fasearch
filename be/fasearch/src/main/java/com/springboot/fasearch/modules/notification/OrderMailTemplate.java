@@ -44,6 +44,15 @@ public final class OrderMailTemplate {
                 content.text().replace("Đơn hàng ", "Sản phẩm ").replace("Xem đơn hàng", "Xem sản phẩm").replace("Tổng cộng:", "Giá hiện tại:"));
     }
 
+    public static Content review(String productName, String productUrl) {
+        String update = "FaSearch đã phản hồi đánh giá của bạn.";
+        String html = "<div style=\"font-family:Arial,sans-serif;color:#1c1c1c;max-width:600px;margin:auto\">"
+                + "<h1 style=\"color:#222\">FaSearch</h1><h2>" + escape(productName) + "</h2><p>" + update
+                + "</p><p><a href=\"" + escape(productUrl) + "\">Xem phản hồi</a></p></div>";
+        String text = "FaSearch\n" + productName + "\n" + update + "\nXem phản hồi: " + productUrl;
+        return new Content("FaSearch - Phản hồi đánh giá của bạn", html, text);
+    }
+
     public static String money(BigDecimal amount) {
         return NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN")).format(amount) + " ₫";
     }

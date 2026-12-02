@@ -32,6 +32,9 @@ public class NotificationService {
         return req;
     }
     public Map<String,Object> alerts() {
+        if (SecurityUtils.isDemoAccount()) {
+            return Map.of("items", List.of());
+        }
         return Map.of("items",db.queryForList("""
             select f.ma_sp as "productId",coalesce(a.stock_alert,false) as "stockAlert",coalesce(a.price_alert,false) as "priceAlert",
             coalesce((select sum(t.so_luong_kha_dung) from bien_the_sp v join ton_kho t on t.ma_sku=v.ma_sku

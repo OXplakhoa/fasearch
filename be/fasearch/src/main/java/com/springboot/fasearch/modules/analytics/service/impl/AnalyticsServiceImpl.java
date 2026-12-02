@@ -1,5 +1,6 @@
 package com.springboot.fasearch.modules.analytics.service.impl;
 
+import com.springboot.fasearch.security.DemoPiiMasker;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -147,7 +148,9 @@ public class AnalyticsServiceImpl implements AnalyticsService {
         }
         List<AnalyticsOverviewRes.TopCustomer> customers = new ArrayList<>();
         for (Object[] r : repository.topCustomers(from, to)) {
-            customers.add(new AnalyticsOverviewRes.TopCustomer(((Number) r[0]).longValue(), (String) r[1],
+            // Demo viewers get the same masked names as the customer list (H2).
+            String customerName = DemoPiiMasker.shouldMask(null) ? DemoPiiMasker.maskName((String) r[1]) : (String) r[1];
+            customers.add(new AnalyticsOverviewRes.TopCustomer(((Number) r[0]).longValue(), customerName,
                     Boolean.TRUE.equals(r[2]), ((Number) r[3]).longValue(), new BigDecimal(r[4].toString()),
                     (LocalDateTime) r[5]));
         }

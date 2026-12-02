@@ -103,7 +103,7 @@ class AuditIntegrationTest {
   var f=new AuditService.Filter(LocalDate.now().minusDays(1),LocalDate.now().plusDays(1),user,"CATEGORY","CREATE",label);
   var page=service.list(f,0,1);assertThat(page.getTotalElements()).isEqualTo(2);assertThat(page.getTotalPages()).isEqualTo(2);assertThat(page.isLast()).isFalse();
   assertThat(service.list(f,1,1).getContent().getFirst().id()).isNotEqualTo(page.getContent().getFirst().id());
-  assertThat(service.csv(f)).startsWith("\uFEFFThời gian").contains("'=audit-").doesNotContain("password_secret");
+  assertThat(service.csv(f)).startsWith("\uFEFFThời gian;Tài khoản;").contains("'=audit-").doesNotContain("password_secret");
   assertThat(AuditService.cell("\t=SUM(1)\nnext")).startsWith("\"'\t=");
   assertThat(service.list(filter("CATEGORY","DELETE",label),0,20).getTotalElements()).isZero();
   assertThatThrownBy(()->service.list(f,-1,20)).hasMessageContaining("Phân trang");

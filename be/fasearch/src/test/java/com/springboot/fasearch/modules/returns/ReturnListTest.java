@@ -13,12 +13,12 @@ class ReturnListTest {
   var loyalty=mock(com.springboot.fasearch.modules.loyalty.service.impl.LoyaltyServiceImpl.class);
   var stripe=mock(com.springboot.fasearch.modules.payment.client.StripeCheckoutService.class);
   var events=mock(org.springframework.context.ApplicationEventPublisher.class);
-  var service=new ReturnService(db,orders,invoices,inventory,loyalty,stripe,events);
+  var service=new ReturnService(db,orders,invoices,inventory,loyalty,stripe,events,mock(RefundIntentStore.class));
   when(db.queryForObject(anyString(),eq(Long.class),any(Object[].class))).thenReturn(20L);
   var page=service.list(null,null,null,null,0,20);
   assertThat(page.get("totalElements")).isEqualTo(20L);
   verify(db,times(2)).queryForList(anyString(),any(Object[].class));
   verify(db).queryForObject(anyString(),eq(Long.class),any(Object[].class));
-  verifyNoMoreInteractions(db);verifyNoInteractions(orders,invoices,inventory,loyalty,stripe,events);
+  verifyNoMoreInteractions(db);verifyNoInteractions(orders,invoices,inventory,loyalty,stripe,events,mock(RefundIntentStore.class));
  }
 }

@@ -11,9 +11,11 @@ import org.springframework.transaction.annotation.Transactional;
 import com.springboot.fasearch.common.enums.RoleType;
 import com.springboot.fasearch.exception.AppException;
 import com.springboot.fasearch.exception.ErrorCode;
+import com.springboot.fasearch.exception.RestoreBlocker;
 import com.springboot.fasearch.modules.trash.dto.response.TrashItemRes;
 import com.springboot.fasearch.modules.trash.repository.TrashRepository;
 import com.springboot.fasearch.modules.trash.service.interfaces.TrashService;
+import com.springboot.fasearch.security.DemoPiiMasker;
 import com.springboot.fasearch.security.SecurityUtils;
 import com.springboot.fasearch.shared.PageResponse;
 
@@ -97,14 +99,16 @@ public class TrashServiceImpl implements TrashService {
             throw new AppException(ErrorCode.TRASH_ITEM_NOT_FOUND, "Không tìm thấy sản phẩm này trong thùng rác.");
         }
         if (trashRepository.countSameBrandModelProducts(productId) > 0) {
-            throw new AppException(ErrorCode.RESTORE_CONFLICT,
-                    "Không thể khôi phục: đã có sản phẩm khác cùng thương hiệu và mã model. Hãy đổi mã model của sản phẩm mới trước.");
+            throw blockedBy(ErrorCode.RESTORE_CONFLICT,
+                    "Không thể khôi phục: đã có sản phẩm khác cùng thương hiệu và mã model. Hãy đổi mã model của sản phẩm mới trước.",
+                    "PRODUCT", trashRepository.findSameBrandModelProductId(productId));
         }
         long barcodeConflicts = trashRepository.countVariantBarcodeConflictsInProduct(productId);
         if (barcodeConflicts > 0) {
-            throw new AppException(ErrorCode.RESTORE_CONFLICT,
+            throw blockedByVariant(ErrorCode.RESTORE_CONFLICT,
                     "Không thể khôi phục: " + barcodeConflicts
-                            + " mã vạch của sản phẩm này đang được một SKU khác sử dụng. Hãy đổi mã vạch SKU kia trước.");
+                            + " mã vạch của sản phẩm này đang được một SKU khác sử dụng. Hãy đổi mã vạch SKU kia trước.",
+                    trashRepository.findVariantBarcodeConflictInProductId(productId));
         }
 
         // Only SKUs deleted in the same batch as the product (identical deletion timestamp stamped at
@@ -124,16 +128,19 @@ public class TrashServiceImpl implements TrashService {
             throw new AppException(ErrorCode.TRASH_ITEM_NOT_FOUND, "Không tìm thấy SKU này trong thùng rác.");
         }
         if (trashRepository.countDeletedProductOfVariant(skuId) > 0) {
-            throw new AppException(ErrorCode.RESTORE_BLOCKED,
-                    "Không thể khôi phục SKU vì sản phẩm của SKU đang ở trong thùng rác. Hãy khôi phục sản phẩm trước.");
+            throw blockedByTrashed(
+                    "Không thể khôi phục SKU vì sản phẩm của SKU đang ở trong thùng rác. Hãy khôi phục sản phẩm trước.",
+                    "PRODUCT", trashRepository.findProductIdOfVariant(skuId));
         }
         if (trashRepository.countVariantBarcodeConflicts(skuId) > 0) {
-            throw new AppException(ErrorCode.RESTORE_CONFLICT,
-                    "Không thể khôi phục SKU: mã vạch này đang được một SKU khác sử dụng.");
+            throw blockedByVariant(ErrorCode.RESTORE_CONFLICT,
+                    "Không thể khôi phục SKU: mã vạch này đang được một SKU khác sử dụng.",
+                    trashRepository.findVariantBarcodeConflictId(skuId));
         }
         if (trashRepository.countVariantSiblingConflicts(skuId) > 0) {
-            throw new AppException(ErrorCode.RESTORE_CONFLICT,
-                    "Không thể khôi phục SKU: sản phẩm đã có SKU khác cùng màu và kích cỡ.");
+            throw blockedByVariant(ErrorCode.RESTORE_CONFLICT,
+                    "Không thể khôi phục SKU: sản phẩm đã có SKU khác cùng màu và kích cỡ.",
+                    trashRepository.findVariantSiblingConflictId(skuId));
         }
         if (trashRepository.restoreVariant(skuId) != 1) {
             throw new AppException(ErrorCode.TRASH_ITEM_NOT_FOUND, "Không tìm thấy SKU này trong thùng rác.");
@@ -148,8 +155,9 @@ public class TrashServiceImpl implements TrashService {
             throw new AppException(ErrorCode.TRASH_ITEM_NOT_FOUND, "Không tìm thấy danh mục này trong thùng rác.");
         }
         if (trashRepository.countCategoryNameConflicts(categoryId) > 0) {
-            throw new AppException(ErrorCode.RESTORE_CONFLICT,
-                    "Không thể khôi phục: tên danh mục này đã được một danh mục khác sử dụng. Hãy đổi tên danh mục kia trước.");
+            throw blockedBy(ErrorCode.RESTORE_CONFLICT,
+                    "Không thể khôi phục: tên danh mục này đã được một danh mục khác sử dụng. Hãy đổi tên danh mục kia trước.",
+                    "CATEGORY", trashRepository.findCategoryNameConflictId(categoryId));
         }
         if (trashRepository.restoreCategory(categoryId) != 1) {
             throw new AppException(ErrorCode.TRASH_ITEM_NOT_FOUND, "Không tìm thấy danh mục này trong thùng rác.");
@@ -162,7 +170,7 @@ public class TrashServiceImpl implements TrashService {
     public PageResponse<TrashItemRes> listDeletedCustomers(Pageable pageable) {
         List<TrashItemRes> items = new ArrayList<>();
         for (Object[] row : trashRepository.findDeletedCustomers(offsetOf(pageable), sizeOf(pageable))) {
-            items.add(TrashItemRes.builder()
+            TrashItemRes item = TrashItemRes.builder()
                     .id(asLong(row[0]))
                     .name(joinName(row[1], row[2]))
                     .phone(asString(row[3]))
@@ -171,7 +179,9 @@ public class TrashServiceImpl implements TrashService {
                     .deletedBy(asString(row[6]))
                     .linkedUsername(asString(row[7]))
                     .linkedAccountStatus(asString(row[8]))
-                    .build());
+                    .build();
+            DemoPiiMasker.maskTrashItem(item, asString(row[7]));
+            items.add(item);
         }
         return page(items, pageable, trashRepository.countDeletedCustomers());
     }
@@ -181,7 +191,7 @@ public class TrashServiceImpl implements TrashService {
     public PageResponse<TrashItemRes> listDeletedEmployees(Pageable pageable) {
         List<TrashItemRes> items = new ArrayList<>();
         for (Object[] row : trashRepository.findDeletedEmployees(offsetOf(pageable), sizeOf(pageable))) {
-            items.add(TrashItemRes.builder()
+            TrashItemRes item = TrashItemRes.builder()
                     .id(asLong(row[0]))
                     .name(joinName(row[1], row[2]))
                     .phone(asString(row[3]))
@@ -190,7 +200,9 @@ public class TrashServiceImpl implements TrashService {
                     .deletedBy(asString(row[6]))
                     .linkedUsername(asString(row[7]))
                     .linkedAccountStatus(asString(row[8]))
-                    .build());
+                    .build();
+            DemoPiiMasker.maskTrashItem(item, asString(row[7]));
+            items.add(item);
         }
         return page(items, pageable, trashRepository.countDeletedEmployees());
     }
@@ -200,7 +212,7 @@ public class TrashServiceImpl implements TrashService {
     public PageResponse<TrashItemRes> listDeletedAccounts(Pageable pageable) {
         List<TrashItemRes> items = new ArrayList<>();
         for (Object[] row : trashRepository.findDeletedAccounts(offsetOf(pageable), sizeOf(pageable))) {
-            items.add(TrashItemRes.builder()
+            TrashItemRes item = TrashItemRes.builder()
                     .id(asLong(row[0]))
                     .name(asString(row[1]))
                     .email(asString(row[2]))
@@ -209,7 +221,9 @@ public class TrashServiceImpl implements TrashService {
                     .deletedAt(asDateTime(row[5]))
                     .deleteReason(asString(row[6]))
                     .deletedBy(asString(row[7]))
-                    .build());
+                    .build();
+            DemoPiiMasker.maskTrashItem(item, asString(row[1]));
+            items.add(item);
         }
         return page(items, pageable, trashRepository.countDeletedAccounts());
     }
@@ -222,12 +236,14 @@ public class TrashServiceImpl implements TrashService {
                     "Không tìm thấy khách hàng này trong thùng rác.");
         }
         if (trashRepository.countDeletedAccountOfCustomer(customerId) > 0) {
-            throw new AppException(ErrorCode.RESTORE_BLOCKED,
-                    "Không thể khôi phục khách hàng vì tài khoản đăng nhập liên kết đang ở trong thùng rác. Hãy khôi phục tài khoản trước.");
+            throw blockedByTrashed(
+                    "Không thể khôi phục khách hàng vì tài khoản đăng nhập liên kết đang ở trong thùng rác. Hãy khôi phục tài khoản trước.",
+                    "ACCOUNT", trashRepository.findAccountIdOfCustomer(customerId));
         }
         if (trashRepository.countCustomerPhoneConflicts(customerId) > 0) {
-            throw new AppException(ErrorCode.RESTORE_CONFLICT,
-                    "Không thể khôi phục khách hàng: số điện thoại của hồ sơ đã được một khách hàng khác sử dụng.");
+            throw blockedBy(ErrorCode.RESTORE_CONFLICT,
+                    "Không thể khôi phục khách hàng: số điện thoại của hồ sơ đã được một khách hàng khác sử dụng.",
+                    "CUSTOMER", trashRepository.findCustomerPhoneConflictId(customerId));
         }
         if (trashRepository.restoreCustomer(customerId) != 1) {
             throw new AppException(ErrorCode.TRASH_ITEM_NOT_FOUND,
@@ -249,16 +265,19 @@ public class TrashServiceImpl implements TrashService {
                     "Chỉ Quản trị viên hệ thống được khôi phục hồ sơ của Quản trị viên.");
         }
         if (trashRepository.countDeletedAccountOfEmployee(employeeId) > 0) {
-            throw new AppException(ErrorCode.RESTORE_BLOCKED,
-                    "Không thể khôi phục hồ sơ nhân sự vì tài khoản đăng nhập liên kết đang ở trong thùng rác. Hãy khôi phục tài khoản trước.");
+            throw blockedByTrashed(
+                    "Không thể khôi phục hồ sơ nhân sự vì tài khoản đăng nhập liên kết đang ở trong thùng rác. Hãy khôi phục tài khoản trước.",
+                    "ACCOUNT", trashRepository.findAccountIdOfEmployee(employeeId));
         }
         if (trashRepository.countEmployeePhoneConflicts(employeeId) > 0) {
-            throw new AppException(ErrorCode.RESTORE_CONFLICT,
-                    "Không thể khôi phục hồ sơ nhân sự: số điện thoại đã được một hồ sơ khác sử dụng.");
+            throw blockedBy(ErrorCode.RESTORE_CONFLICT,
+                    "Không thể khôi phục hồ sơ nhân sự: số điện thoại đã được một hồ sơ khác sử dụng.",
+                    "EMPLOYEE", trashRepository.findEmployeePhoneConflictId(employeeId));
         }
         if (trashRepository.countEmployeeCccdConflicts(employeeId) > 0) {
-            throw new AppException(ErrorCode.RESTORE_CONFLICT,
-                    "Không thể khôi phục hồ sơ nhân sự: số CCCD đã được một hồ sơ khác sử dụng.");
+            throw blockedBy(ErrorCode.RESTORE_CONFLICT,
+                    "Không thể khôi phục hồ sơ nhân sự: số CCCD đã được một hồ sơ khác sử dụng.",
+                    "EMPLOYEE", trashRepository.findEmployeeCccdConflictId(employeeId));
         }
         if (trashRepository.restoreEmployee(employeeId) != 1) {
             throw new AppException(ErrorCode.TRASH_ITEM_NOT_FOUND,
@@ -279,23 +298,44 @@ public class TrashServiceImpl implements TrashService {
         long liveProfiles = trashRepository.countLiveEmployeeProfilesForAccount(accountId)
                 + trashRepository.countLiveCustomerProfilesForAccount(accountId);
         if (liveProfiles > 0) {
-            throw new AppException(ErrorCode.RESTORE_BLOCKED,
-                    "Không thể khôi phục tài khoản vì còn " + liveProfiles
-                            + " hồ sơ nhân sự hoặc khách hàng đang hoạt động liên kết.");
+            java.util.Optional<Long> employee = trashRepository.findLiveEmployeeIdForAccount(accountId);
+            throw employee.isPresent()
+                    ? blockedBy(ErrorCode.RESTORE_BLOCKED, "Không thể khôi phục tài khoản vì còn " + liveProfiles
+                            + " hồ sơ nhân sự hoặc khách hàng đang hoạt động liên kết.", "EMPLOYEE", employee)
+                    : blockedBy(ErrorCode.RESTORE_BLOCKED, "Không thể khôi phục tài khoản vì còn " + liveProfiles
+                            + " hồ sơ nhân sự hoặc khách hàng đang hoạt động liên kết.", "CUSTOMER",
+                            trashRepository.findLiveCustomerIdForAccount(accountId));
         }
         if (trashRepository.countAccountUsernameConflicts(accountId) > 0) {
-            throw new AppException(ErrorCode.RESTORE_CONFLICT,
-                    "Không thể khôi phục tài khoản: tên đăng nhập đã được một tài khoản khác sử dụng.");
+            throw blockedBy(ErrorCode.RESTORE_CONFLICT,
+                    "Không thể khôi phục tài khoản: tên đăng nhập đã được một tài khoản khác sử dụng.",
+                    "ACCOUNT", trashRepository.findAccountUsernameConflictId(accountId));
         }
         if (trashRepository.countAccountEmailConflicts(accountId) > 0) {
-            throw new AppException(ErrorCode.RESTORE_CONFLICT,
-                    "Không thể khôi phục tài khoản: email đã được một tài khoản khác sử dụng.");
+            throw blockedBy(ErrorCode.RESTORE_CONFLICT,
+                    "Không thể khôi phục tài khoản: email đã được một tài khoản khác sử dụng.",
+                    "ACCOUNT", trashRepository.findAccountEmailConflictId(accountId));
         }
         if (trashRepository.restoreAccount(accountId) != 1) {
             throw new AppException(ErrorCode.TRASH_ITEM_NOT_FOUND,
                     "Không tìm thấy tài khoản này trong thùng rác.");
         }
         log.info("Restored account ID [{}] as INACTIVE", accountId);
+    }
+
+    private static AppException blockedBy(ErrorCode code, String message, String kind, java.util.Optional<Long> id) {
+        return new AppException(code, message, id.map(value -> new RestoreBlocker(kind, value, false, null)).orElse(null));
+    }
+
+    /** The dependency is itself in the trash and has to be restored first. */
+    private static AppException blockedByTrashed(String message, String kind, java.util.Optional<Long> id) {
+        return new AppException(ErrorCode.RESTORE_BLOCKED, message,
+                id.map(value -> new RestoreBlocker(kind, value, true, null)).orElse(null));
+    }
+
+    private AppException blockedByVariant(ErrorCode code, String message, java.util.Optional<Long> id) {
+        return new AppException(code, message, id.map(value -> new RestoreBlocker("VARIANT", value, false,
+                trashRepository.findProductIdOfVariant(value).orElse(null))).orElse(null));
     }
 
     private static int sizeOf(Pageable pageable) {
@@ -307,6 +347,12 @@ public class TrashServiceImpl implements TrashService {
     }
 
     private static PageResponse<TrashItemRes> page(List<TrashItemRes> items, Pageable pageable, long total) {
+        if (SecurityUtils.isDemoAccount()) {
+            items.forEach(item -> {
+                item.setDeletedBy(null);
+                item.setDeleteReason(null);
+            });
+        }
         int size = sizeOf(pageable);
         int totalPages = (int) Math.ceil(total / (double) size);
         long seen = (long) offsetOf(pageable) + items.size();

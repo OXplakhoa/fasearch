@@ -55,7 +55,7 @@ public interface AnalyticsReadRepository extends JpaRepository<Invoice, Long> {
                         and d.da_xoa = false
                         and d.trang_thai not in ('DRAFT', 'CANCELLED')
                         and i.ngay_lap >= cast(:from as timestamp) and i.ngay_lap < cast(:to as timestamp)
-                        then c.so_luong * c.don_gia - coalesce(c.tien_giam,0) - coalesce(c.points_discount_amount,0) - coalesce((select sum(rl.refund_amount) from order_return_line rl join order_return rr on rr.id=rl.return_id where rr.order_id=c.ma_don_hang and rl.sku_id=c.ma_sku and rr.status='REFUNDED'),0) else 0 end), 0),
+                        then c.so_luong * c.don_gia - coalesce(c.tien_giam,0) - coalesce(c.points_discount_amount,0) - coalesce(c.tier_discount_amount,0) - coalesce((select sum(rl.refund_amount) from order_return_line rl join order_return rr on rr.id=rl.return_id where rr.order_id=c.ma_don_hang and rl.sku_id=c.ma_sku and rr.status='REFUNDED'),0) else 0 end), 0),
                    max(case when s.da_xoa then 1 else 0 end),
                    coalesce(max(t.so_luong_kha_dung), 0)
             from bien_the_sp v
@@ -163,7 +163,7 @@ public interface AnalyticsReadRepository extends JpaRepository<Invoice, Long> {
     @Query(value = """
             select dm.ma_danh_muc, coalesce(dm.ten_danh_muc, 'Chưa phân loại'),
                    coalesce(sum(c.so_luong * c.don_gia - coalesce(c.tien_giam, 0)
-                                - coalesce(c.points_discount_amount, 0) - coalesce((select sum(rl.refund_amount) from order_return_line rl join order_return rr on rr.id=rl.return_id where rr.order_id=c.ma_don_hang and rl.sku_id=c.ma_sku and rr.status='REFUNDED'),0)), 0),
+                                - coalesce(c.points_discount_amount, 0) - coalesce(c.tier_discount_amount, 0) - coalesce((select sum(rl.refund_amount) from order_return_line rl join order_return rr on rr.id=rl.return_id where rr.order_id=c.ma_don_hang and rl.sku_id=c.ma_sku and rr.status='REFUNDED'),0)), 0),
                    coalesce(sum(c.so_luong - coalesce((select sum(rl.quantity) from order_return_line rl join order_return rr on rr.id=rl.return_id where rr.order_id=c.ma_don_hang and rl.sku_id=c.ma_sku and rr.status='REFUNDED'),0)), 0)
             from hoa_don i
             join don_hang d on d.ma_don_hang = i.ma_don_hang

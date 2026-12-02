@@ -20,6 +20,8 @@ public class ReturnController {
     public ApiResponse<Map<String,Object>> create(@Valid @RequestBody Create req) {return ok(service.create(req));}
     @GetMapping("/api/v1/returns/{id}") @PreAuthorize("hasRole('CUSTOMER')")
     public ApiResponse<Map<String,Object>> customerDetail(@PathVariable Long id) {return ok(service.detail(id,true));}
+    @PostMapping("/api/v1/returns/{id}/withdraw") @PreAuthorize("hasRole('CUSTOMER')")
+    public ApiResponse<Map<String,Object>> withdraw(@PathVariable Long id) {return ok(service.withdraw(id));}
     @GetMapping("/api/v1/returns/{id}/photos/{position}") @PreAuthorize("hasRole('CUSTOMER')")
     public ResponseEntity<byte[]> customerPhoto(@PathVariable Long id,@PathVariable int position) {return image(service.photo(id,position,true));}
     @GetMapping("/api/v1/admin/returns") @PreAuthorize("hasAuthority('PERM_RETURN_VIEW')")

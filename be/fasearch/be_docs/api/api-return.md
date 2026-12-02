@@ -1,12 +1,19 @@
 # TÀI LIỆU API: MODULE RETURN (ĐỔI/TRẢ & HOÀN TIỀN)
 
-Module `returns` xử lý trả hàng và hoàn tiền theo giá thực trả của đơn. V31 thêm CANCELLED, lý do hủy, bảng lần thử Stripe và chỉ mục `(order_id,status)`, `(created_at DESC,id DESC)`, history/line. V28 giữ nguyên checksum. V28 bổ sung các bảng `order_return`, `order_return_line`, `order_return_photo`, `order_return_history` và thời điểm hoàn tất đơn. Đây là luồng trả hàng/hoàn tiền; đổi sang sản phẩm khác thực hiện bằng đơn mua mới.
+> **Chế độ demo (`is_demo = true`):** Tài khoản demo không tạo/hủy/duyệt/nhận/hoàn tiền đổi trả (`HTTP 403 DEMO_READ_ONLY`); khi `demo_manager` xem danh sách hoặc chi tiết đổi trả của khách khác, tên và SĐT khách được che (chi tiết tại [api-auth.md mục 19](./api-auth.md#19-chế-độ-chỉ-xem-cho-tài-khoản-demo-demo_read_only)).
+
+Module `returns` xử lý trả hàng và hoàn tiền theo giá thực trả của đơn. V31 thêm CANCELLED, lý do hủy, bảng lần thử Stripe và chỉ mục `(order_id,status)`, `(created_at DESC,id DESC)`, history/line. V51 thêm cột `cancelled_by` (`CUSTOMER` / `STAFF`) và trigger chuông quản trị khi khách rút yêu cầu. V28 giữ nguyên checksum. V28 bổ sung các bảng `order_return`, `order_return_line`, `order_return_photo`, `order_return_history` và thời điểm hoàn tất đơn. Đây là luồng trả hàng/hoàn tiền; đổi sang sản phẩm khác thực hiện bằng đơn mua mới.
 
 `ADMIN` có mọi quyền. `STAFF` mặc định có `RETURN_VIEW`, `RETURN_PROCESS`; `RETURN_REFUND` mặc định tắt. Khách hàng chỉ thao tác trên đơn của chính tài khoản mình. Mọi thao tác tiền, kho, điểm dùng transaction và khóa hàng đơn; nhận hàng khóa tồn, hoàn tiền khóa hóa đơn và khách hàng. Sổ điểm giữ nguyên trigger append-only.
 
-Thời hạn cấu hình `returns.window-days` (mặc định 7), tính từ `don_hang.completed_at`, dùng đồng hồ DB. Trigger ghi thời điểm khi chuyển sang COMPLETED. Đơn hoàn tất trước V28 có thời điểm không xác định: không tự cấp thời hạn mới; khách liên hệ cửa hàng.
+Phiên demo đọc được trạng thái, dòng hàng, thời điểm và số tiền. Các phản hồi chi tiết, kể cả yêu cầu trong danh sách của khách, trả `null` cho `note`, `rejectionReason`, `cancelReason` và `refundId`. Phản hồi bỏ `refundActor`, `refundNote`, `refundAttempts` và `history[].actor`. `history[].note` là `null` và `photos` là mảng rỗng. Chi tiết trả hàng quản trị cũng ẩn `pointsShortfall`. Cả hai endpoint tải ảnh trả HTTP 403 `DEMO_READ_ONLY` cho demo.
 
-Các mã lý do: `WRONG_SIZE` (Sai size), `DEFECTIVE` (Lỗi sản phẩm), `NOT_AS_DESCRIBED` (Không giống mô tả), `CHANGE_MIND` (Đổi ý), `OTHER` (Khác, bắt buộc ghi chú). Trạng thái: `PENDING → APPROVED → RECEIVED → REFUNDED`, hoặc `PENDING → REJECTED`, `APPROVED → CANCELLED` (chưa nhận hàng, bắt buộc lý do, không đổi tiền/kho/điểm). Một yêu cầu đang mở trên mỗi đơn.
+Thời hạn cấu hình `returns.window-days` (mặc định 7), tính từ `don_hang.completed_at`, dùng đồng hồ DB (chặn dưới `>= localtimestamp - make_interval(days => windowDays)` giữ chặt; chặn trên cho phép lệch đồng hồ tối đa 5 phút `completed_at <= localtimestamp + interval '5 minutes'`). Trigger ghi thời điểm khi chuyển sang COMPLETED. Đơn hoàn tất trước V28 có thời điểm không xác định: không tự cấp thời hạn mới; khách liên hệ cửa hàng.
+
+Các mã lý do: `WRONG_SIZE` (Sai size), `DEFECTIVE` (Lỗi sản phẩm), `NOT_AS_DESCRIBED` (Không giống mô tả), `CHANGE_MIND` (Đổi ý), `OTHER` (Khác, bắt buộc ghi chú). Trạng thái: `PENDING → APPROVED → RECEIVED → REFUNDED`, hoặc `PENDING → REJECTED`, `PENDING → CANCELLED` (khách rút yêu cầu, `cancelledBy = CUSTOMER`, không bắt buộc lý do, phát thông báo chuông `RETURN_VIEW`), `APPROVED → CANCELLED` (nhân viên hủy khi chưa nhận hàng, `cancelledBy = STAFF`, bắt buộc lý do, không đổi tiền/kho/điểm). Một yêu cầu đang mở trên mỗi đơn.
+
+
+Mỗi dòng trả hàng có `tierDiscount` phân bổ theo số lượng trả từ snapshot dòng đơn. Tiền hoàn trừ giảm hạng, voucher và điểm đã áp dụng. Phần vận chuyển chỉ tính phí đã thu.
 
 ---
 
@@ -68,6 +75,7 @@ Các mã lý do: `WRONG_SIZE` (Sai size), `DEFECTIVE` (Lỗi sản phẩm), `NOT
             "quantity": 1,
             "grossAmount": 100000,
             "voucherDiscount": 10000,
+            "tierDiscount": 0,
             "pointsDiscount": 10000,
             "refundAmount": 80000,
             "restockQuantity": 0
@@ -343,6 +351,7 @@ Ví dụ: `?status=PENDING&q=DH-20261109&from=2026-11-01&to=2026-11-10&page=0&si
         "customerPhone": "0900000001",
         "status": "REFUNDED",
         "reason": "DEFECTIVE",
+        "cancelledBy": null,
         "refundAmount": 110000,
         "createdAt": "2026-11-09 12:00:00.0",
         "paidAmount": 270000,
@@ -437,6 +446,7 @@ Ví dụ: `?status=PENDING&q=DH-20261109&from=2026-11-01&to=2026-11-10&page=0&si
       }
     ],
     "cancelReason": null,
+    "cancelledBy": null,
     "paidAmount": 270000,
     "orderRefundedAmount": 110000,
     "refundAttempts": [
@@ -491,7 +501,7 @@ Ví dụ: `?status=PENDING&q=DH-20261109&from=2026-11-01&to=2026-11-10&page=0&si
 
 - **Endpoint:** `POST /api/v1/admin/returns/{id}/decision`
 - **Quyền hạn:** `PERM_RETURN_PROCESS` (ADMIN hoặc STAFF được cấp quyền `RETURN_PROCESS`)
-- **Mô tả:** APPROVE/REJECT chỉ PENDING; CANCEL chỉ APPROVED chưa nhận hàng, bắt buộc lý do. Hủy không đổi tiền/kho/điểm và trả lại hạn mức. Gửi lại đúng trạng thái đích không tạo thêm lịch sử.
+- **Mô tả:** APPROVE/REJECT chỉ PENDING; CANCEL chỉ APPROVED chưa nhận hàng (`cancelledBy = STAFF`), bắt buộc lý do. Hủy không đổi tiền/kho/điểm và trả lại hạn mức. Gửi lại đúng trạng thái đích do nhân viên thực hiện không tạo thêm lịch sử; nhưng nếu `CANCEL` được gọi trên yêu cầu khách đã tự rút (`cancelledBy = CUSTOMER`), trả `HTTP 409 DATA_CONFLICT`. Khóa hàng đơn để tuần tự với thao tác rút yêu cầu của khách; nếu trạng thái đã đổi sang non-PENDING/CANCELLED khác, trả `HTTP 409 DATA_CONFLICT`.
 
 ### Path parameters
 
@@ -564,6 +574,7 @@ Ví dụ: `?status=PENDING&q=DH-20261109&from=2026-11-01&to=2026-11-10&page=0&si
       }
     ],
     "cancelReason": null,
+    "cancelledBy": null,
     "paidAmount": 270000,
     "orderRefundedAmount": 0,
     "refundAttempts": []
@@ -578,6 +589,7 @@ Ví dụ: `?status=PENDING&q=DH-20261109&from=2026-11-01&to=2026-11-10&page=0&si
 - **HTTP 403:** `ACCESS_DENIED` (403) — "Bạn không có quyền truy cập tài nguyên này."
 - **HTTP 404:** `ORDER_NOT_FOUND` (404) — "Không tìm thấy đơn hàng."
 - **HTTP 404:** `RESOURCE_NOT_FOUND` (404) — "Không tìm thấy tài nguyên."
+- **HTTP 409:** `DATA_CONFLICT` (409) — "Chỉ xử lý được yêu cầu đang chờ duyệt." hoặc "Yêu cầu này đã được khách hàng hủy." (khi yêu cầu đã được khách rút hoặc đã chuyển trạng thái trước đó)
 - Thông báo `INVALID_REQUEST` thực tế có thể nêu chi tiết điều kiện không hợp lệ; lỗi kiểm tra DTO trả mã 400, thông báo "Dữ liệu không hợp lệ." và danh sách `errors`.
 
 ---
@@ -586,7 +598,7 @@ Ví dụ: `?status=PENDING&q=DH-20261109&from=2026-11-01&to=2026-11-10&page=0&si
 
 - **Endpoint:** `POST /api/v1/admin/returns/{id}/receive`
 - **Quyền hạn:** `PERM_RETURN_PROCESS` (ADMIN hoặc STAFF được cấp quyền `RETURN_PROCESS`)
-- **Mô tả:** Chỉ sau APPROVED. Cần đủ mọi SKU, mỗi SKU một lần. restockQuantity tăng tồn vật lý và khả dụng; phần còn lại là DAMAGED, tạo phiếu xuất hoàn tất TRA-{returnId}-{skuId}, không trừ thêm tồn bán. Gửi lại cùng số lượng không nhập kho hai lần; đổi số lượng sau nhận bị từ chối.
+- **Mô tả:** Chỉ sau APPROVED. Cần đủ mọi SKU, mỗi SKU một lần, và `restockQuantity` bắt buộc cho từng dòng (không còn mặc định; nhập 0 để ghi nhận toàn bộ là hàng hỏng). Yêu cầu dừng giao (`fulfillmentStop`) không qua bước này vì hàng chưa rời kho. restockQuantity tăng tồn vật lý và khả dụng qua đường ghi kho dùng chung (khóa dòng tồn, kiểm tra bất biến tồn vật lý / giữ chỗ / khả dụng); phần còn lại là DAMAGED, tạo phiếu xuất hoàn tất TRA-{returnId}-{skuId}, không trừ thêm tồn bán. Gửi lại cùng số lượng không nhập kho hai lần; đổi số lượng sau nhận bị từ chối.
 
 ### Path parameters
 
@@ -610,7 +622,7 @@ Ví dụ: `?status=PENDING&q=DH-20261109&from=2026-11-01&to=2026-11-10&page=0&si
 | :--- | :--- | :---: | :--- |
 | lines | Array | Có | 1–100 dòng, đủ các dòng yêu cầu, không trùng SKU |
 | lines[].skuId | Long | Có | ID SKU dương trong yêu cầu |
-| lines[].restockQuantity | Integer | Không | 0 đến số lượng trả; nếu bỏ qua mặc định 0; phần còn lại là hàng hỏng |
+| lines[].restockQuantity | Integer | Có | 0 đến số lượng trả; bỏ trống trả `400 INVALID_REQUEST`; phần còn lại là hàng hỏng |
 
 ### Response Thành công (HTTP 200 OK)
 ```json
@@ -664,6 +676,7 @@ Ví dụ: `?status=PENDING&q=DH-20261109&from=2026-11-01&to=2026-11-10&page=0&si
       }
     ],
     "cancelReason": null,
+    "cancelledBy": null,
     "paidAmount": 270000,
     "orderRefundedAmount": 0,
     "refundAttempts": []
@@ -687,7 +700,7 @@ Ví dụ: `?status=PENDING&q=DH-20261109&from=2026-11-01&to=2026-11-10&page=0&si
 
 - **Endpoint:** `POST /api/v1/admin/returns/{id}/refund`
 - **Quyền hạn:** `PERM_RETURN_REFUND` (ADMIN hoặc STAFF được cấp quyền `RETURN_REFUND`)
-- **Mô tả:** Chỉ sau RECEIVED. BE dùng số tiền đã chụp khi lập yêu cầu, không nhận amount từ người gọi. Stripe chỉ chế độ test; CASH/VNPAY/MoMo/chuyển khoản/ví điện tử ghi nhận hoàn thủ công người thực hiện, tiền và chứng từ bắt buộc. Khách thấy “Hoàn thủ công qua cửa hàng”. Retry trả cùng kết quả, không hoàn tiền/kho/điểm lần hai. `refundAttempts` trong response của lần hoàn thành công được chụp trước khi gọi Stripe; xem lại chi tiết để lấy các lần thử vừa lưu.
+- **Mô tả:** Chỉ sau RECEIVED. BE dùng số tiền đã chụp khi lập yêu cầu, không nhận amount từ người gọi. Stripe chỉ chế độ test; CASH/VNPAY/MoMo/chuyển khoản/ví điện tử ghi nhận hoàn thủ công người thực hiện, tiền và chứng từ bắt buộc. Khách thấy “Hoàn thủ công qua cửa hàng”. Retry trả cùng kết quả, không hoàn tiền/kho/điểm lần hai. Yêu cầu dừng giao (`fulfillmentStop` khác null, tạo khi hủy đơn, đã ở RECEIVED) hoàn toàn bộ số tiền đã thu, đảo toàn bộ điểm thưởng và trả toàn bộ điểm đã dùng, không đổi trạng thái đơn (đã `CANCELLED`) và không đụng tồn kho (đã trả giữ chỗ lúc hủy). `refundAttempts` trong response của lần hoàn thành công được chụp trước khi gọi Stripe; xem lại chi tiết để lấy các lần thử vừa lưu.
 
 ### Path parameters
 
@@ -758,6 +771,7 @@ Ví dụ: `?status=PENDING&q=DH-20261109&from=2026-11-01&to=2026-11-10&page=0&si
       }
     ],
     "cancelReason": null,
+    "cancelledBy": null,
     "paidAmount": 270000,
     "orderRefundedAmount": 110000,
     "refundAttempts": [
@@ -790,7 +804,94 @@ Ví dụ: `?status=PENDING&q=DH-20261109&from=2026-11-01&to=2026-11-10&page=0&si
 
 ---
 
-## 11. Quy tắc tiền, điểm và doanh thu (FR-49, FR-50, FR-51)
+## 11. Khách hủy yêu cầu đổi/trả đang chờ duyệt (FR-50)
+
+- **Endpoint:** `POST /api/v1/returns/{id}/withdraw`
+- **Quyền hạn:** `CUSTOMER` (chủ sở hữu đơn hàng)
+- **Chế độ demo:** Trả HTTP 403 `DEMO_READ_ONLY` (4601).
+- **Mô tả:** Khách hàng tự rút yêu cầu đổi/trả của chính mình khi đang ở trạng thái `PENDING`. Khóa hàng đơn (`FOR UPDATE`) để tuần tự với quyết định đồng thời của nhân viên; nếu nhân viên vừa duyệt/từ chối trước đó trả HTTP 409 `DATA_CONFLICT`. Idempotent: gọi lại khi yêu cầu đã ở trạng thái `CANCELLED` với `cancelledBy = CUSTOMER` trả lại kết quả HTTP 200 như cũ và không ghi trùng lịch sử/thông báo. Hủy giải phóng toàn bộ hạn mức số lượng để khách có thể tạo yêu cầu mới trong thời hạn, không chạm tiền/kho/điểm, ghi `activity_log` (`STATUS_CHANGE`) và tạo thông báo chuông `RETURN_VIEW` cho nhân viên (không gửi email khách).
+
+### Path parameters
+
+| Trường | Kiểu dữ liệu | Bắt buộc | Mô tả |
+| :--- | :--- | :---: | :--- |
+| id | Long | Có | Mã yêu cầu đổi/trả |
+
+### Request Body
+Không yêu cầu body (hoặc `{}`).
+
+### Response Thành công (HTTP 200 OK)
+```json
+{
+  "success": true,
+  "code": 200,
+  "message": "Thao tác đổi/trả thành công.",
+  "result": {
+    "id": 21,
+    "orderId": 1001,
+    "orderCode": "DH-20261109-001",
+    "customerName": "Nguyễn An",
+    "customerPhone": "0900000001",
+    "status": "CANCELLED",
+    "reason": "DEFECTIVE",
+    "note": "Đường may lỗi",
+    "rejectionReason": null,
+    "cancelReason": null,
+    "createdAt": "2026-11-09 12:00:00.0",
+    "merchandiseAmount": 80000,
+    "shippingAmount": 30000,
+    "refundAmount": 110000,
+    "refundMethod": "STRIPE",
+    "refundId": null,
+    "fulfillmentStop": null,
+    "earnedReverse": 0,
+    "redeemedReturn": 0,
+    "pointsShortfall": 0,
+    "paidAmount": 270000,
+    "orderRefundedAmount": 0,
+    "lines": [
+      {
+        "skuId": 10,
+        "productName": "Áo thun",
+        "variantName": "Đen / M",
+        "quantity": 1,
+        "grossAmount": 100000,
+        "voucherDiscount": 10000,
+        "pointsDiscount": 10000,
+        "refundAmount": 80000,
+        "restockQuantity": null
+      }
+    ],
+    "photos": [
+      0
+    ],
+    "history": [
+      {
+        "status": "PENDING",
+        "note": null,
+        "occurredAt": "2026-11-09T12:00:00"
+      },
+      {
+        "status": "CANCELLED",
+        "note": null,
+        "occurredAt": "2026-11-09T12:05:00"
+      }
+    ]
+  },
+  "timestamp": "2026-11-09T12:05:00"
+}
+```
+
+### Response Lỗi thường gặp
+- **HTTP 401:** `UNAUTHENTICATED` (401) — "Bạn cần đăng nhập để truy cập tài nguyên này."
+- **HTTP 403:** `ACCESS_DENIED` (403) — "Bạn không có quyền truy cập tài nguyên này."
+- **HTTP 403:** `DEMO_READ_ONLY` (4601) — "Tài khoản demo chỉ xem."
+- **HTTP 404:** `RESOURCE_NOT_FOUND` (404) — "Không tìm thấy tài nguyên."
+- **HTTP 409:** `DATA_CONFLICT` (409) — "Chỉ hủy được yêu cầu đang chờ duyệt."
+
+---
+
+## 12. Quy tắc tiền, điểm và doanh thu (FR-49, FR-50, FR-51)
 
 - Tiền hàng hoàn = tổng snapshot `quantity × unitPrice − discountAmount − pointsDiscountAmount` của dòng được chọn. Chia lũy kế theo số lượng, làm tròn xuống VND (tiền mặt có phần lẻ giữ đến 2 chữ số) để các lần trả cộng đúng giá thực trả gốc; với Stripe VND, phần lẻ giữa dòng được phân bổ lũy kế theo thứ tự SKU; tiền trước giảm hiển thị bằng tiền hoàn + từng phần giảm được phân bổ. Không lấy giá sản phẩm hiện tại.
 - Phí giao hàng hoàn đủ một lần khi lý do DEFECTIVE/NOT_AS_DESCRIBED; các lần khác không hoàn. Không vượt số tiền hóa đơn thực trả. Đơn 0đ xử lý tại chỗ, không gọi Stripe.
@@ -807,4 +908,5 @@ Tham chiếu provider: [Stripe Refund object](https://docs.stripe.com/api/refund
 - Tồn kho và số lượng báo cáo: đã bán và units danh mục/SKU trừ quantity của yêu cầu REFUNDED. Cột Hỏng loại phiếu `TRA-%` vì đây là hàng trả chưa nhập kho bán; không trừ kho lần nữa. Không thêm cột mới. Số lượng vẫn hồi tố theo ngày hóa đơn gốc, giống doanh thu.
 - Danh sách admin chỉ lấy projection tóm tắt bằng 3 truy vấn/page (counts, total, content); không gọi detail() từng dòng. Nhấn một yêu cầu mới tải dòng hàng/ảnh/lịch sử.
 - Hoàn tiền khóa đơn → hóa đơn → khách; tính/kiểm tra số tiền, điểm, held, actor, trạng thái và chuẩn bị response trước gọi Stripe. Sau provider chỉ ghi kết quả đã chuẩn bị. Provider chưa thành công không ghi điểm/hóa đơn/REFUNDED; chỉ lưu bằng chứng lần thử.
+- Với khoản hoàn Stripe lớn hơn 0, backend lưu ý định hoàn tiền và khóa yêu cầu trong `fasearch_system.refund_intent` trước khi gọi Stripe. Giao dịch ghi nhận hoàn tiền đóng ý định đó. Nếu giao dịch bị rollback, lần gọi lại dùng cùng khóa để đối soát. Một ý định chưa hoàn tất chặn khôi phục cơ sở dữ liệu và chặn yêu cầu hoàn tiền Stripe khác cho cùng đơn.
 - Stripe đối soát mọi trang metadata `return_key`; succeeded mới đánh dấu hoàn. failed/canceled cho lần thử mới với khóa `fasearch-return-{returnKey}-{attemptNumber}` và metadata attempt_number. Refund cũ thiếu attempt_number được coi là lần 1. Pending/requires_action/unknown giữ nguyên khóa/đối soát, không tạo lần mới. Bảng order_return_refund_attempt lưu số lần, refund id, status, idempotency key; admin hiển thị “Stripe từ chối hoàn tiền, thử lại”. Theo [Stripe Refund object](https://docs.stripe.com/api/refunds/object) và [idempotency](https://docs.stripe.com/api/idempotent_requests).

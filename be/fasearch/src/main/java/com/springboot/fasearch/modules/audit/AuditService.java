@@ -14,6 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class AuditService {
+    private static final String AUDIT_ROWS = """
+         (select * from activity_log union all select * from fasearch_system.backup_audit) audit_rows
+        """;
     private final JdbcTemplate db;
     private final ObjectMapper json = new ObjectMapper();
     public record Filter(LocalDate from, LocalDate to, String actor, String objectType, String action, String q) {}
@@ -49,24 +52,25 @@ public class AuditService {
     public PageResponse<Entry> list(Filter filter,int page,int size) {
         if(page<0 || page>1000000 || size<1 || size>100) throw new AppException(ErrorCode.INVALID_REQUEST,"Phân trang không hợp lệ.");
         Query q=query(filter);
-        long count=Objects.requireNonNull(db.queryForObject("select count(*) from activity_log"+q.where(),Long.class,q.args().toArray()));
+        long count=Objects.requireNonNull(db.queryForObject("select count(*) from "+AUDIT_ROWS+q.where(),Long.class,q.args().toArray()));
         List<Object> args=new ArrayList<>(q.args());args.add(size);args.add((long)page*size);
-        var entries=db.query("select * from activity_log"+q.where()+" order by occurred_at desc,id desc limit ? offset ?",mapper(),args.toArray());
+        var entries=db.query("select * from "+AUDIT_ROWS+q.where()+" order by occurred_at desc,id desc limit ? offset ?",mapper(),args.toArray());
         return new PageResponse<>(entries,page,size,count,(int)((count+size-1)/size),(long)(page+1)*size>=count);
     }
     @Transactional(readOnly=true)
     public Entry detail(long id) {
-        var rows=db.query("select * from activity_log where id=?",mapper(),id);
+        var rows=db.query("select * from "+AUDIT_ROWS+" where id=?",mapper(),id);
         if(rows.isEmpty())throw new AppException(ErrorCode.RESOURCE_NOT_FOUND,"Không tìm thấy hoạt động.");
         return rows.getFirst();
     }
     @Transactional(readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public String csv(Filter filter) {
         Query q=query(filter);
-        var rows=db.query("select * from activity_log"+q.where()+" order by occurred_at desc,id desc limit 10001",mapper(),q.args().toArray());
+        var rows=db.query("select * from "+AUDIT_ROWS+q.where()+" order by occurred_at desc,id desc limit 10001",mapper(),q.args().toArray());
         if(rows.size()>10000)throw new AppException(ErrorCode.INVALID_REQUEST,"Có hơn 10.000 hoạt động. Vui lòng thu hẹp bộ lọc trước khi Export CSV.");
-        StringBuilder out=new StringBuilder("\uFEFFThời gian,Tài khoản,Vai trò,Hành động,Loại đối tượng,Mã đối tượng,Đối tượng,Thay đổi\r\n");
-        for(var e:rows){out.append(String.join(",",List.of(e.occurredAt(),e.actorUsername(),e.actorRole(),e.action(),e.objectType(),e.objectId(),e.objectLabel(),jsonString(e.changes())).stream().map(AuditService::cell).toList())).append("\r\n");}
+        // Same Excel format as every admin export (CsvWriter): UTF-8 BOM, ";" separator, CRLF.
+        StringBuilder out=new StringBuilder("\uFEFFThời gian;Tài khoản;Vai trò;Hành động;Loại đối tượng;Mã đối tượng;Đối tượng;Thay đổi\r\n");
+        for(var e:rows){out.append(String.join(";",List.of(e.occurredAt(),e.actorUsername(),e.actorRole(),e.action(),e.objectType(),e.objectId(),e.objectLabel(),jsonString(e.changes())).stream().map(AuditService::cell).toList())).append("\r\n");}
         return out.toString();
     }
     private String jsonString(Object value) {
