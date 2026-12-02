@@ -1,0 +1,793 @@
+/* Storefront header menus: desktop Brands mega menu, Collections dropdown,
+ * and mobile expandable accordions. Composite-only motion (opacity/transform),
+ * strong ease-out, hover-gated, reduced-motion safe, light + dark themed. */
+
+.chNavItem {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Mega panel uses .chHeader as its containing block (both .chLeft and .chNav
+ * remain static) so it spans full viewport width cleanly under the sticky bar. */
+.chNavItemMega {
+  position: static;
+}
+
+.chNavSplit {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.chNavBtn,
+.chNavCaret {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--st-ink-soft);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: color 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.chNavCaret {
+  padding: 6px 4px;
+  min-width: 26px;
+  justify-content: center;
+}
+
+.chNavBtn[aria-expanded="true"],
+.chNavCaret[aria-expanded="true"],
+.chNavBtn[data-current="page"] {
+  color: var(--st-ink);
+}
+
+.chNavBtn[data-current="page"] {
+  text-decoration: underline;
+  text-decoration-color: var(--st-brand-text);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 9px;
+}
+
+.chNavChev {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  transition: transform 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.chNavBtn[aria-expanded="true"] .chNavChev,
+.chNavCaret[aria-expanded="true"] .chNavChev {
+  transform: rotate(180deg);
+}
+
+.chNavBtn:active,
+.chNavCaret:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chNavBtn:hover,
+  .chNavCaret:hover {
+    color: var(--st-ink);
+  }
+  .chNavBtn:hover {
+    text-decoration: underline;
+  }
+}
+
+/* Click-outside backdrop below header when desktop mega menu is open */
+.chMenuBackdrop {
+  position: fixed;
+  top: var(--ch-h, 88px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 45;
+  background: rgb(16 18 20 / 0.16);
+  opacity: 1;
+  transition: opacity 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+@starting-style {
+  .chMenuBackdrop {
+    opacity: 0;
+  }
+}
+
+html[data-theme="dark"] .chMenuBackdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .chMenuBackdrop {
+    background: rgb(0 0 0 / 0.45);
+  }
+}
+
+/* ---------- Desktop Collections Dropdown ---------- */
+.chColPop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: -10px;
+  z-index: 60;
+  width: 364px;
+  padding: 10px;
+  border: 1px solid var(--st-line);
+  border-radius: 16px;
+  background: var(--st-raised, var(--st-surface));
+  color: var(--st-ink);
+  box-shadow: 0 18px 44px rgb(16 18 20 / 0.14), 0 2px 8px rgb(16 18 20 / 0.05);
+  transform-origin: top left;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition: opacity 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), transform 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.chColPop::before {
+  content: "";
+  position: absolute;
+  top: -16px;
+  left: 0;
+  right: 0;
+  height: 16px;
+}
+
+@starting-style {
+  .chColPop {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.97);
+  }
+}
+
+.chColPop[data-instant="true"],
+.chMegaPanel[data-instant="true"] {
+  transition-duration: 0ms;
+}
+
+html[data-theme="dark"] .chColPop,
+html[data-theme="dark"] .chMegaPanel {
+  box-shadow: 0 22px 54px rgb(0 0 0 / 0.56), 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .chColPop,
+  html:not([data-theme="light"]) .chMegaPanel {
+    box-shadow: 0 22px 54px rgb(0 0 0 / 0.56), 0 0 0 1px rgb(255 255 255 / 0.06);
+  }
+}
+
+.chColPopHead {
+  padding: 4px 8px 8px;
+  border-bottom: 1px solid var(--st-line-soft, var(--st-line));
+  margin-bottom: 6px;
+}
+
+.chColPopList {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chColPopItem {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  color: var(--st-ink);
+  text-decoration: none;
+  min-height: 62px;
+  transition: background-color 140ms ease, transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.chColPopItem:active {
+  transform: scale(0.985);
+}
+
+.chColThumb {
+  width: 44px;
+  height: 54px;
+  border-radius: 7px;
+  overflow: hidden;
+  flex: 0 0 auto;
+  background: var(--st-select);
+  border: 1px solid var(--st-line-soft, var(--st-line));
+}
+
+.chColThumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.chColPopCopy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.chColPopSeason {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--st-brand-text);
+}
+
+.chColPopTitle {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--st-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chColPopCount {
+  font-size: 12px;
+  color: var(--st-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.chColPopArrow {
+  flex: 0 0 auto;
+  color: var(--st-ink-soft);
+  font-size: 14px;
+  transition: transform 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), color 160ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chColPopItem:hover {
+    background: var(--st-select);
+  }
+  .chColPopItem:hover .chColPopArrow {
+    color: var(--st-brand-text);
+    transform: translateX(2px);
+  }
+}
+
+.chColPopFoot {
+  margin-top: 6px;
+  padding: 8px 8px 2px;
+  border-top: 1px solid var(--st-line-soft, var(--st-line));
+  display: flex;
+  justify-content: flex-end;
+}
+
+.chColPopState {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 8px;
+  font-size: 13px;
+  color: var(--st-ink-soft);
+}
+
+/* ---------- Desktop Brands Mega Menu ---------- */
+.chMegaPanel {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  background: var(--st-raised, var(--st-surface));
+  color: var(--st-ink);
+  border-top: 1px solid var(--st-line-soft, var(--st-line));
+  border-bottom: 1px solid var(--st-line);
+  box-shadow: 0 22px 48px rgb(16 18 20 / 0.13);
+  transform-origin: top center;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition: opacity 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), transform 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+/* Invisible hover bridge covering the gap above the panel */
+.chMegaPanel::before {
+  content: "";
+  position: absolute;
+  top: -16px;
+  left: 0;
+  right: 0;
+  height: 16px;
+}
+
+@starting-style {
+  .chMegaPanel {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+.chMegaInner {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 20px clamp(20px, 3.2vw, 48px) 22px;
+}
+
+.chMegaHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.chMegaKicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--st-ink-soft);
+}
+
+.chMegaHeadLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--st-brand-text);
+  text-decoration: none;
+  padding: 4px 2px;
+  border-radius: 6px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chMegaHeadLink:hover {
+    text-decoration: underline;
+  }
+}
+
+.chBrandGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chBrandTile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px 12px;
+  border: 1px solid var(--st-line-soft, var(--st-line));
+  border-radius: 12px;
+  background: var(--st-surface);
+  color: var(--st-ink);
+  text-decoration: none;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.chBrandTile:active {
+  transform: scale(0.98);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chBrandTile:hover {
+    background: var(--st-select);
+    border-color: color-mix(in srgb, var(--st-brand) 38%, var(--st-line));
+  }
+}
+
+.chBrandEmblem {
+  width: 54px;
+  height: 38px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--st-canvas);
+  border: 1px solid var(--st-line-soft, var(--st-line));
+  padding: 4px 6px;
+  overflow: hidden;
+}
+
+.chBrandEmblemMono {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--st-brand-text);
+  background: var(--st-select);
+}
+
+.chBrandMask {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-color: var(--st-ink);
+  -webkit-mask-image: var(--brand-logo);
+  mask-image: var(--brand-logo);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
+.chBrandPlate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 5px;
+  background: #ffffff;
+  padding: 2px 4px;
+}
+html[data-theme="dark"] .chBrandPlate {
+  background: #e6e5e0;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .chBrandPlate {
+    background: #e6e5e0;
+  }
+}
+
+.chBrandImg {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.chBrandInfo {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.chBrandName {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--st-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chBrandCount {
+  font-size: 11.5px;
+  line-height: 1.2;
+  color: var(--st-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.chMegaFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--st-line-soft, var(--st-line));
+}
+
+.chMegaSummary {
+  font-size: 12px;
+  color: var(--st-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.chMegaAllBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--st-brand) 30%, var(--st-line));
+  background: var(--st-select);
+  color: var(--st-brand-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.chMegaAllBtn:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chMegaAllBtn:hover {
+    border-color: var(--st-brand);
+  }
+}
+
+.chMegaState {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 18px 0;
+  font-size: 13.5px;
+  color: var(--st-ink-soft);
+}
+
+.chMegaStateActions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.chMegaRetry {
+  border: 1px solid var(--st-line);
+  border-radius: 8px;
+  background: var(--st-surface);
+  color: var(--st-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+/* Skeletons */
+.chBrandTileSkel {
+  pointer-events: none;
+}
+
+.chSkelBox {
+  background: var(--st-select);
+}
+
+.chSkelLine {
+  display: block;
+  height: 11px;
+  width: 78%;
+  border-radius: 4px;
+  background: var(--st-select);
+}
+
+.chSkelShort {
+  width: 48%;
+  height: 9px;
+  margin-top: 4px;
+}
+
+/* ---------- Mobile Accordions (inside .chMobile nav) ---------- */
+.chMobSection {
+  display: grid;
+}
+
+.chMobTrigger,
+.chMobSplit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  border-radius: 6px;
+}
+
+.chMobTrigger {
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--st-ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chMobTrigger[data-current="page"] {
+  color: var(--st-brand-text);
+  background: var(--st-select);
+}
+
+.chMobSplitLink {
+  flex: 1;
+  min-width: 0;
+}
+
+.chMobSplitToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--st-ink-soft);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.chMobChevron {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  transition: transform 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.chMobChevron[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+.chMobSub {
+  margin: 2px 4px 8px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--st-canvas);
+  border: 1px solid var(--st-line-soft, var(--st-line));
+  display: grid;
+  gap: 8px;
+}
+
+.chMobColList {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chMobColLink {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 38px !important;
+  padding: 7px 10px !important;
+  border-radius: 6px;
+  font-size: 13px !important;
+}
+
+.chMobColName {
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chMobColMeta {
+  font-size: 11px;
+  color: var(--st-ink-soft);
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.chMobColSkel {
+  display: block;
+  height: 36px;
+  border-radius: 6px;
+  background: var(--st-select);
+}
+
+.chMobBrandGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.chMobBrandCard {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 70px !important;
+  padding: 8px 6px !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--st-line-soft, var(--st-line));
+  background: var(--st-surface);
+  text-align: center;
+}
+
+.chMobBrandCard .chBrandEmblem {
+  width: 48px;
+  height: 28px;
+  padding: 2px 4px;
+}
+
+.chMobBrandName {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--st-ink);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chMobBrandCount {
+  font-size: 10.5px;
+  line-height: 1;
+  color: var(--st-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.chMobAllLink {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px !important;
+  padding: 6px 10px !important;
+  border-radius: 8px !important;
+  background: var(--st-select);
+  color: var(--st-brand-text) !important;
+  font-size: 12.5px !important;
+  font-weight: 600;
+}
+
+.chMobState {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--st-ink-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chMegaPanel,
+  .chColPop,
+  .chMenuBackdrop,
+  .chNavChev,
+  .chMobChevron,
+  .chBrandTile,
+  .chColPopItem {
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
+  .chNavBtn[aria-expanded="true"] .chNavChev,
+  .chNavCaret[aria-expanded="true"] .chNavChev,
+  .chMobChevron[data-open="true"] {
+    transform: rotate(180deg) !important;
+  }
+}
+
+html[data-motion="off"] .chMegaPanel,
+html[data-motion="off"] .chColPop,
+html[data-motion="off"] .chMenuBackdrop,
+html[data-motion="off"] .chNavChev,
+html[data-motion="off"] .chMobChevron,
+html[data-motion="off"] .chBrandTile,
+html[data-motion="off"] .chColPopItem {
+  transition-duration: 0.01ms !important;
+  transform: none !important;
+}
+
+html[data-motion="off"] .chNavBtn[aria-expanded="true"] .chNavChev,
+html[data-motion="off"] .chNavCaret[aria-expanded="true"] .chNavChev,
+html[data-motion="off"] .chMobChevron[data-open="true"] {
+  transform: rotate(180deg) !important;
+}

@@ -1,0 +1,571 @@
+/* Full-bleed hero carousel (wave 3 — 2026-11-26).
+ * Overrides legacy contained `.hmCarousel*` rules from home.css via
+ * scoped selectors so parallel lanes touching home.css never collide.
+ */
+
+.hmHome > section.hmCarousel {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.hmCarousel .hmCarouselFrame {
+  position: relative;
+  width: 100%;
+}
+
+.hmCarousel .hmCarouselViewport {
+  position: relative;
+  width: 100%;
+  height: clamp(560px, 78vh, 760px);
+  height: clamp(560px, 78svh, 760px);
+  overflow: hidden;
+  border-radius: 0;
+  background: #121149;
+  isolation: isolate;
+  touch-action: pan-y;
+}
+
+/* Per-slide deep indigo base + scrim sampled from the left edge of each photo
+ * so flat indigo areas blend seamlessly into the viewport edge with zero seams. */
+.hmCarousel .hmSlide[data-slide="photo"] {
+  --hm-slide-scrim: 18 17 73;
+  background: #121149;
+}
+.hmCarousel .hmSlide[data-slide="welcome"] {
+  --hm-slide-scrim: 15 19 57;
+  background: #0f1339;
+}
+.hmCarousel .hmSlide[data-slide="new"] {
+  --hm-slide-scrim: 18 22 55;
+  background: #121637;
+}
+.hmCarousel .hmSlide[data-slide="season"] {
+  --hm-slide-scrim: 20 25 62;
+  background: #14193e;
+}
+
+.hmCarousel .hmSlideImg {
+  object-fit: cover;
+  object-position: var(--hm-pos, 70% 8%);
+  filter: var(--hm-photo-filter);
+  transform-origin: 70% 15%;
+  transform: scale(1.03);
+  transition: transform 7s linear;
+}
+.hmCarousel .hmSlide[data-active="true"] .hmSlideImg {
+  transform: scale(1);
+}
+
+/* Subtle left-to-right indigo scrim matching each photo's exact indigo tone,
+ * plus a soft bottom vignette for crisp control bar legibility. */
+.hmCarousel .hmSlideScrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      90deg,
+      rgb(var(--hm-slide-scrim, var(--hm-scrim)) / var(--hm-scrim-edge, 0.72)) 0%,
+      rgb(var(--hm-slide-scrim, var(--hm-scrim)) / var(--hm-scrim-copy, 0.46)) 28%,
+      rgb(var(--hm-slide-scrim, var(--hm-scrim)) / var(--hm-scrim-fade, 0.14)) 46%,
+      rgb(var(--hm-slide-scrim, var(--hm-scrim)) / 0) 58%
+    ),
+    linear-gradient(
+      0deg,
+      rgb(var(--hm-slide-scrim, var(--hm-scrim)) / 0.36) 0%,
+      rgb(var(--hm-slide-scrim, var(--hm-scrim)) / 0) 20%
+    );
+}
+
+@media (width > 760px) {
+  .hmCarousel .hmSlide[data-slide="season"] {
+    --hm-scrim-edge: 0.48;
+    --hm-scrim-copy: 0.34;
+    --hm-scrim-fade: 0.10;
+  }
+
+  .hmCarousel .hmSlide[data-slide="season"] :is(.hmSlideTitle, .hmSlideLede) {
+    text-shadow: 0 2px 10px rgb(12 14 36 / 0.8);
+  }
+}
+
+/* Align text block to the 1240px content container (1280px max-width with 20px side gutters). */
+.hmCarousel .hmSlideInner {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 1280px;
+  height: 100%;
+  margin: 0 auto;
+  padding: 0 20px 68px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  pointer-events: none;
+}
+
+.hmCarousel .hmSlideCopy {
+  position: relative;
+  left: auto;
+  right: auto;
+  top: auto;
+  bottom: auto;
+  width: min(44%, 520px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 11px;
+  color: #fff;
+  pointer-events: auto;
+}
+
+.hmCarousel .hmSlideTitle {
+  max-width: 13ch;
+  font-size: clamp(34px, 4.2vw, 60px);
+  line-height: 1.04;
+  letter-spacing: -0.028em;
+  text-wrap: balance;
+}
+
+.hmCarousel .hmSlideLede {
+  max-width: 36ch;
+  color: rgb(255 255 255 / 0.9);
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.hmCarousel .hmSlideCta {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 160ms var(--ease-out), background-color 160ms var(--ease-out);
+}
+.hmCarousel .hmSlideCta:hover {
+  background: var(--hm-citron);
+}
+@media (hover: hover) and (pointer: fine) {
+  .hmCarousel .hmSlideCta:hover {
+    background: #e3f68f;
+  }
+}
+.hmCarousel .hmSlideCta:active {
+  transform: scale(0.97);
+}
+
+.hmCarousel .hmLookRow {
+  width: 100%;
+}
+.hmCarousel .hmLookHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  width: 100%;
+}
+.hmCarousel .hmLookLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: rgb(255 255 255 / 0.84);
+}
+.hmCarousel .hmLookScanIcon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--hm-citron);
+  flex-shrink: 0;
+}
+.hmCarousel .hmLookAiLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--hm-citron);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-decoration: none;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .hmCarousel .hmLookAiLink:hover {
+    text-decoration: underline;
+    opacity: 0.92;
+  }
+}
+.hmCarousel .hmLookAiLink:active {
+  transform: scale(0.97);
+}
+.hmCarousel .hmLookAiLink:focus-visible {
+  outline: 2px solid var(--hm-citron);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.hmCarousel .hmLookAiLink[data-busy="true"] {
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.hmCarousel .hmSlideMotif {
+  left: 14px;
+  top: 14px;
+  width: 64px;
+  height: 64px;
+  opacity: 0.28;
+  transform: rotate(180deg);
+}
+
+/* Align carousel controls bar to the same 1240px content container. */
+.hmCarousel .hmCarouselBar {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  bottom: 22px;
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.hmCarousel .hmCarouselDot,
+.hmCarousel .hmCarouselArrow,
+.hmCarousel .hmCarouselPause {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.hmCarousel .hmCarouselArrow,
+.hmCarousel .hmCarouselPause {
+  background: rgb(14 14 42 / 0.48);
+  transition: background-color 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+.hmCarousel .hmCarouselArrow:hover,
+.hmCarousel .hmCarouselPause:hover {
+  background: rgb(14 14 42 / 0.48);
+}
+@media (hover: hover) and (pointer: fine) {
+  .hmCarousel .hmCarouselArrow:hover,
+  .hmCarousel .hmCarouselPause:hover {
+    background: rgb(14 14 42 / 0.74);
+  }
+}
+.hmCarousel .hmCarouselArrow:active,
+.hmCarousel .hmCarouselPause:active {
+  transform: scale(0.96);
+}
+
+/* Dark theme: keep deep indigo cohesive and slightly dim highlights via --hm-photo-filter. */
+html[data-theme="dark"] .hmCarousel .hmCarouselViewport {
+  background: #0d0d34;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .hmCarousel .hmCarouselViewport {
+    background: #0d0d34;
+  }
+}
+
+/* Tablet */
+@media (max-width: 1024px) {
+  .hmCarousel .hmCarouselViewport {
+    height: clamp(520px, 70vh, 640px);
+    height: clamp(520px, 70svh, 640px);
+    border-radius: 0;
+  }
+  .hmCarousel .hmSlideCopy {
+    width: min(50%, 480px);
+  }
+  .hmCarousel .hmSlideTitle {
+    font-size: clamp(32px, 4.6vw, 48px);
+  }
+}
+
+/* Mobile: full-bleed portrait crop — subject crisp on top, text over bottom indigo gradient. */
+@media (max-width: 760px) {
+  .hmHome > section.hmCarousel {
+    padding: 0;
+  }
+  .hmCarousel .hmCarouselViewport {
+    height: clamp(560px, 76vh, 660px);
+    height: clamp(560px, 76svh, 660px);
+    border-radius: 0;
+  }
+  .hmCarousel .hmSlideImg {
+    object-position: var(--hm-pos-m, 86% 8%);
+    transform-origin: 50% 20%;
+  }
+  .hmCarousel .hmSlideScrim {
+    background:
+      linear-gradient(
+        0deg,
+        rgb(var(--hm-slide-scrim, var(--hm-scrim)) / 0.95) 0%,
+        rgb(var(--hm-slide-scrim, var(--hm-scrim)) / 0.86) 32%,
+        rgb(var(--hm-slide-scrim, var(--hm-scrim)) / 0.48) 54%,
+        rgb(var(--hm-slide-scrim, var(--hm-scrim)) / 0) 70%
+      );
+  }
+  .hmCarousel .hmSlideInner {
+    align-items: flex-end;
+    padding: 0 16px 50px;
+  }
+  .hmCarousel .hmSlideCopy {
+    width: 100%;
+    max-width: none;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .hmCarousel .hmSlideTitle {
+    font-size: clamp(26px, 7.2vw, 30px);
+    max-width: 16ch;
+  }
+  .hmCarousel .hmSlideLede {
+    font-size: 13.5px;
+    line-height: 1.44;
+  }
+  .hmCarousel .hmSlideCode {
+    margin-top: 0;
+    padding: 4px 11px;
+  }
+  .hmCarousel .hmSlideCode strong {
+    font-size: 14px;
+  }
+  .hmCarousel .hmSlideCta {
+    min-height: 44px;
+    margin-top: 2px;
+    padding: 10px 18px;
+  }
+  .hmCarousel .hmLookRow {
+    margin-top: 3px;
+    gap: 4px;
+  }
+  .hmCarousel .hmSlideMotif {
+    display: none;
+  }
+  .hmCarousel .hmCarouselBar {
+    bottom: 12px;
+    padding: 0 16px;
+  }
+  .hmCarousel .hmCarouselArrow {
+    display: none;
+  }
+  .hmCarousel .hmCarouselPause {
+    margin-left: auto;
+    height: 34px;
+  }
+}
+
+/* Reduced-motion & explicit motion-off toggle */
+@media (prefers-reduced-motion: reduce) {
+  .hmCarousel .hmSlide,
+  .hmCarousel .hmSlide[data-active="true"],
+  .hmCarousel .hmSlideImg,
+  .hmCarousel .hmSlideCta,
+  .hmCarousel .hmLookAiLink,
+  .hmCarousel .hmCarouselArrow,
+  .hmCarousel .hmCarouselPause {
+    transition: none !important;
+  }
+  .hmCarousel .hmSlideImg {
+    transform: none !important;
+  }
+  .hmCarousel .hmCarouselDotFill {
+    animation: none !important;
+  }
+}
+
+html[data-motion="off"] .hmCarousel .hmSlide,
+html[data-motion="off"] .hmCarousel .hmSlideImg,
+html[data-motion="off"] .hmCarousel .hmSlideCta,
+html[data-motion="off"] .hmCarousel .hmLookAiLink,
+html[data-motion="off"] .hmCarousel .hmCarouselArrow,
+html[data-motion="off"] .hmCarousel .hmCarouselPause,
+.hmCarousel[data-motion="off"] .hmSlide,
+.hmCarousel[data-motion="off"] .hmSlideImg,
+.hmCarousel[data-motion="off"] .hmLookAiLink {
+  transition: none !important;
+}
+
+html[data-motion="off"] .hmCarousel .hmSlideImg,
+.hmCarousel[data-motion="off"] .hmSlideImg {
+  transform: none !important;
+}
+
+html[data-motion="off"] .hmCarousel .hmCarouselDotFill,
+.hmCarousel[data-motion="off"] .hmCarouselDotFill {
+  animation: none !important;
+}
+
+/* ======================================================================
+ * Signature entrance — "Tìm đồ bằng ảnh" (lane animperf, 2026-12-02)
+ * One authored sequence, once per Home visit, slide 1 only. CSS-only so it
+ * plays on the SSR first paint, off the main thread, while React hydrates.
+ *   0ms    kicker   clip wipe L→R            420ms --ease-out
+ *   60ms   title    line mask rise (1.05em)   720ms --ease-drawer   (lead)
+ *   160ms  lede     rise 10px + fade          460ms --ease-out
+ *   240ms  CTA      settle scale .92→1        520ms --ease-drawer
+ *   260ms  finder   4 corners snap onto the denim jacket she is photographing
+ *                   scale 1.28→.98→1          640ms --ease-drawer
+ *   820ms  scan     one citron sweep down the framed jacket 620ms --ease-in-out
+ *   1000ms look row "Tìm thấy tương tự" rises in as the scan passes 380ms
+ * Static: photo (LCP, never hidden), scrim, motif, dots/arrows.
+ * Resting styles are the visible end state (fill: backwards) — if the
+ * animation never runs, nothing is hidden.
+ * ====================================================================== */
+.hmCarousel .hmCarouselViewport {
+  container-type: size;
+}
+
+/* Frame = the jacket's box in image space (fractions of slide-a.webp 1672×941),
+ * projected through object-fit: cover + object-position with cq units. */
+.hmCarousel .hmFinder {
+  --hm-rw: max(100cqw, calc(100cqh * 1.7768));
+  --hm-rh: calc(var(--hm-rw) * 0.5628);
+  --hm-ox: calc((100cqw - var(--hm-rw)) * 0.68);
+  --hm-oy: 0px;
+  --vf: #d6ef72;
+  --vf-l: 34px;
+  --vf-t: 2.5px;
+  position: absolute;
+  z-index: 1;
+  left: max(14px, calc(var(--hm-ox) + var(--hm-rw) * 0.515));
+  right: calc(100cqw - var(--hm-ox) - var(--hm-rw) * 0.74);
+  top: calc(var(--hm-oy) + var(--hm-rh) * 0.12);
+  bottom: calc(100cqh - var(--hm-oy) - var(--hm-rh) * 0.78);
+  pointer-events: none;
+  opacity: 0.9;
+  background:
+    linear-gradient(var(--vf), var(--vf)) left top / var(--vf-l) var(--vf-t) no-repeat,
+    linear-gradient(var(--vf), var(--vf)) left top / var(--vf-t) var(--vf-l) no-repeat,
+    linear-gradient(var(--vf), var(--vf)) right top / var(--vf-l) var(--vf-t) no-repeat,
+    linear-gradient(var(--vf), var(--vf)) right top / var(--vf-t) var(--vf-l) no-repeat,
+    linear-gradient(var(--vf), var(--vf)) left bottom / var(--vf-l) var(--vf-t) no-repeat,
+    linear-gradient(var(--vf), var(--vf)) left bottom / var(--vf-t) var(--vf-l) no-repeat,
+    linear-gradient(var(--vf), var(--vf)) right bottom / var(--vf-l) var(--vf-t) no-repeat,
+    linear-gradient(var(--vf), var(--vf)) right bottom / var(--vf-t) var(--vf-l) no-repeat;
+}
+.hmCarousel .hmFinderScan {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.hmCarousel .hmFinderScan::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg,
+    transparent 0,
+    transparent calc(100% - 90px),
+    rgb(214 239 114 / 0.18) calc(100% - 8px),
+    #d6ef72 calc(100% - 2px),
+    transparent 100%);
+  opacity: 0;
+  transform: translate3d(0, -100%, 0);
+}
+@media (max-width: 1024px) {
+  .hmCarousel .hmFinder {
+    --vf-l: 28px;
+    /* tablet: không để góc ngắm đè lên cột chữ (copy rộng min(50%,480px)) */
+    left: max(calc(min(50cqw, 480px) + 36px), calc(var(--hm-ox) + var(--hm-rw) * 0.515));
+  }
+}
+@media (max-width: 760px) {
+  /* Mobile crop (object-position 89% 4%): the jacket sits at the left edge; keep
+     the frame on its shoulders, clear of the copy block below. */
+  .hmCarousel .hmFinder {
+    --hm-ox: calc((100cqw - var(--hm-rw)) * 0.89);
+    --hm-oy: calc((100cqh - var(--hm-rh)) * 0.04);
+    --vf-l: 22px;
+    --vf-t: 2px;
+    left: max(12px, calc(var(--hm-ox) + var(--hm-rw) * 0.515));
+    bottom: max(50cqh, calc(100cqh - var(--hm-oy) - var(--hm-rh) * 0.78));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hmCarousel[data-motion="on"] .hmSlide[data-slide="photo"] .hmSlideKicker {
+    animation: hm-sig-wipe 420ms var(--ease-out) backwards;
+  }
+  .hmCarousel[data-motion="on"] .hmSlide[data-slide="photo"] .hmSlideTitle {
+    animation: hm-sig-mask 720ms var(--ease-drawer) 60ms backwards;
+  }
+  .hmCarousel[data-motion="on"] .hmSlide[data-slide="photo"] .hmSlideLede {
+    animation: hm-sig-rise 460ms var(--ease-out) 160ms backwards;
+  }
+  .hmCarousel[data-motion="on"] .hmSlide[data-slide="photo"] .hmSlideCta {
+    animation: hm-sig-settle 520ms var(--ease-drawer) 240ms backwards;
+  }
+  .hmCarousel[data-motion="on"] .hmFinder {
+    animation: hm-sig-snap 640ms var(--ease-drawer) 260ms backwards;
+  }
+  .hmCarousel[data-motion="on"] .hmFinderScan::before {
+    animation: hm-sig-sweep 620ms var(--ease-in-out) 820ms;
+  }
+  .hmCarousel[data-motion="on"] .hmSlide[data-slide="photo"] .hmLookRow {
+    animation: hm-sig-rise 380ms var(--ease-out) 1000ms backwards;
+  }
+}
+@keyframes hm-sig-wipe {
+  from { opacity: 0; clip-path: inset(0 100% 0 0); }
+  to { opacity: 1; clip-path: inset(0 0 0 0); }
+}
+@keyframes hm-sig-mask {
+  from { transform: translate3d(0, 1.05em, 0); clip-path: inset(0.4em -0.2em 1.05em -0.2em); }
+  to { transform: translate3d(0, 0, 0); clip-path: inset(-0.4em -0.2em -0.2em -0.2em); }
+}
+@keyframes hm-sig-rise {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+}
+@keyframes hm-sig-settle {
+  from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.92); }
+}
+@keyframes hm-sig-snap {
+  0% { opacity: 0; transform: scale(1.28); }
+  65% { opacity: 1; transform: scale(0.98); }
+  100% { transform: scale(1); }
+}
+@keyframes hm-sig-sweep {
+  0% { opacity: 0; transform: translate3d(0, -100%, 0); }
+  15% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(0, 0, 0); }
+}
+
+/* Scroll-linked hand-off hero → "Tìm bằng AI": copy lifts and dims, photo
+   drifts slower than the page (parallax). Compositor scroll timeline, no JS. */
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .hmCarousel[data-motion="on"] .hmSlideInner {
+      animation: hm-hero-lift linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 640px;
+    }
+    .hmCarousel[data-motion="on"] .hmSlideImg {
+      animation: hm-hero-drift linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 760px;
+    }
+  }
+}
+@keyframes hm-hero-lift {
+  to { transform: translate3d(0, -64px, 0); opacity: 0.2; }
+}
+@keyframes hm-hero-drift {
+  to { translate: 0 16%; }
+}
+
+html[data-motion="off"] .hmCarousel :is(.hmSlideKicker, .hmSlideTitle, .hmSlideLede, .hmSlideCta, .hmLookRow, .hmFinder, .hmSlideInner, .hmSlideImg),
+html[data-motion="off"] .hmCarousel .hmFinderScan::before,
+.hmCarousel[data-motion="off"] :is(.hmSlideKicker, .hmSlideTitle, .hmSlideLede, .hmSlideCta, .hmLookRow, .hmFinder, .hmSlideInner, .hmSlideImg),
+.hmCarousel[data-motion="off"] .hmFinderScan::before {
+  animation: none !important;
+}

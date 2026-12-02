@@ -1,9 +1,9 @@
 "use client";
+import { useT } from "@/i18n/provider";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
-import { FAVORITE_EVENT, isFavoriteAuthed, loadFavoriteIds, toggleFavoriteServer, type FavoriteChange } from "@/lib/favorites-store";
+import { DEMO_FAVORITES_KEY, FAVORITE_EVENT, GUEST_FAVORITES_KEY, invalidateGuestFavorites, loadFavorites, setFavorite } from "@/lib/favorites-store";
 import "./favorite-heart.css";
 
 const PARTICLES = 8;
@@ -32,24 +32,31 @@ export function FavoriteHeart({
   /** Tia bay xa bao nhiêu px (mặc định theo CSS). */
   reach?: number;
 }) {
+  const t = useT();
   const [loved, setLoved] = useState<boolean | null>(null);
   const [burst, setBurst] = useState(0);
   const [drop, setDrop] = useState(0);
   const [error, setError] = useState("");
   const busy = useRef(false);
-  const router = useRouter();
 
   useEffect(() => {
     let active = true;
-    loadFavoriteIds()
-      .then((ids) => { if (active) setLoved(ids.has(productId)); })
-      .catch(() => { if (active) setLoved(false); });
-    const onChange = (event: Event) => {
-      const detail = (event as CustomEvent<FavoriteChange>).detail;
-      if (detail && detail.id === productId) setLoved(detail.loved);
+    const sync = () => {
+      void loadFavorites()
+        .then(({ ids }) => { if (active) setLoved(ids.has(productId)); })
+        .catch(() => { if (active) setLoved(false); });
     };
-    window.addEventListener(FAVORITE_EVENT, onChange);
-    return () => { active = false; window.removeEventListener(FAVORITE_EVENT, onChange); };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === GUEST_FAVORITES_KEY || event.key === DEMO_FAVORITES_KEY || event.key === null) invalidateGuestFavorites();
+    };
+    sync();
+    window.addEventListener(FAVORITE_EVENT, sync);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      active = false;
+      window.removeEventListener(FAVORITE_EVENT, sync);
+      window.removeEventListener("storage", onStorage);
+    };
   }, [productId]);
 
   const isLoved = loved ?? false;
@@ -62,10 +69,6 @@ export function FavoriteHeart({
 
   async function onClick() {
     if (busy.current || loved === null) return;
-    if (!isFavoriteAuthed()) {
-      router.push("/dang-nhap?next=" + encodeURIComponent(window.location.pathname + window.location.search));
-      return;
-    }
     busy.current = true;
     setError("");
     const previous = isLoved;
@@ -74,20 +77,16 @@ export function FavoriteHeart({
     if (next) setBurst((n) => n + 1);
     else setDrop((n) => n + 1);
     try {
-      await toggleFavoriteServer(productId);
-    } catch (failure) {
+      await setFavorite(productId, next);
+    } catch {
       setLoved(previous);
-      if (failure instanceof Error && failure.message === "AUTH_REQUIRED") {
-        router.push("/dang-nhap?next=" + encodeURIComponent(window.location.pathname + window.location.search));
-      } else {
-        setError("Chưa lưu được yêu thích. Thử lại.");
-      }
+      setError(t("Chưa lưu được yêu thích. Thử lại."));
     } finally {
       busy.current = false;
     }
   }
 
-  const verb = isLoved ? "Bỏ yêu thích" : "Thêm vào yêu thích";
+  const verb = isLoved ? t("Bỏ yêu thích") : t("Thêm vào yêu thích");
   const name = productName ? `${verb}: ${productName}` : verb;
   return (
     <button
@@ -113,8 +112,8 @@ export function FavoriteHeart({
           </span>
         ) : null}
       </span>
-      {label ? <span className="favText">{isLoved ? "Đã yêu thích" : "Yêu thích"}</span> : null}
-      <span className="favLive" role="status" aria-live="polite">{error}</span>
+      {label ? <span className="favText">{isLoved ? t("Đã yêu thích") : t("Yêu thích")}</span> : null}
+      <span className="favLive" role="status" aria-live="polite">{t.text(error)}</span>
     </button>
   );
 }

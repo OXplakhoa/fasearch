@@ -1,0 +1,75 @@
+/* Sale price, badge and stock bar shared by catalog cards, PDP and the Black Friday page. */
+.saleBadge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 4px 9px 3px;
+  background: #d6ef72;
+  color: #11130a;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  clip-path: polygon(3px 0, calc(100% - 3px) 0, calc(100% - 3px) 3px, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 3px calc(100% - 3px), 0 calc(100% - 3px), 0 3px, 3px 3px);
+}
+.saleBadge--out {
+  background: #1b1c1a;
+  color: #f1f0ea;
+  font-weight: 700;
+  box-shadow: none;
+}
+html[data-theme="dark"] .saleBadge--out { background: #edeef0; color: #101113; }
+
+.salePrice {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 0.55em;
+}
+.saleWas {
+  color: var(--st-ink-soft, #5f655c);
+  font-size: 0.78em;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  text-decoration-thickness: 1px;
+}
+.salePrice--hero .saleWas { font-size: 0.56em; }
+
+.saleStock { display: grid; gap: 6px; margin: 10px 2px 2px; }
+.saleStockBar {
+  position: relative;
+  display: block;
+  height: 12px;
+  padding: 2px;
+  background: #0b0c08;
+  box-shadow: 0 0 0 2px var(--st-ink, #0b0c08);
+}
+.saleStockBar i {
+  display: block;
+  height: 100%;
+  background: #d6ef72;
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px);
+  mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px);
+  transform-origin: left center;
+}
+.saleStock.is-low .saleStockBar i { background: #ff5d4d; }
+.saleStock.is-out .saleStockBar i { background: var(--st-ink-soft, #5f655c); }
+.saleStockText {
+  color: var(--st-ink-soft, #5f655c);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.saleStock.is-low .saleStockText { color: var(--st-warn-text, #77540f); }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .saleStockBar i { animation: sale-fill 480ms steps(8, end) both; }
+}
+@keyframes sale-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* Placement inside the shared catalog card. */
+.catPage .cat-product-card .cat-sale-badge { position: absolute; z-index: 2; left: 10px; top: 10px; pointer-events: none; }
+.catPage .cat-product-card.is-soldout .cat-product-photo img { opacity: 0.5; filter: grayscale(0.7); }
+.catPage .cat-product-card.is-soldout .cat-product-name { color: var(--st-ink-soft); }
+.catPage .cat-product-price .salePrice { row-gap: 2px; }

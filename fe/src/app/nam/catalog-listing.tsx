@@ -1,19 +1,36 @@
 "use client";
+import { sourceT } from "@/i18n/translate";
+import { useT } from "@/i18n/provider";
+import { useSaleExpiry } from "@/components/promo/use-sale-boundaries";
+import type { Translator } from "@/i18n/translate";
 
+import { applyListingRestore, rememberListing, takeListingRestore } from "@/lib/listing-scroll";
 import Link from "next/link";
-import { PriceTag } from "@/components/storefront/price-tag";
+import { SaleBadge, SalePrice, SaleStock } from "@/components/promo/sale-price";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { StorefrontShell } from "@/components/storefront/storefront-shell";
 import { FavoriteHeart } from "@/components/storefront/favorite-heart";
 import { BackIcon, ChevronDownIcon, ForwardIcon } from "@/components/customer-catalog/catalog-icons";
 import { useHomeMotion } from "@/lib/home-motion";
 import { parseJumpInput, visibleRange } from "@/lib/pagination";
 import { optionFingerprint } from "@/lib/study-helpers";
-import { KEYWORD_DEBOUNCE_MS, SLOW_LOAD_MS, shouldDebounceKeyword, visibleWithActive } from "@/lib/catalog-live";
+import { KEYWORD_DEBOUNCE_MS, shouldDebounceKeyword, visibleWithActive } from "@/lib/catalog-live";
 import { SlideOptions } from "@/components/customer-catalog/slide-options";
 import { PriceRange, type PriceBounds, type PriceExtent } from "@/components/customer-catalog/price-range";
+import { CatalogPhoto } from "@/components/ui/catalog-photo";
+import { pdpImageIntent } from "@/lib/catalog-image";
 import {
+  CatalogFilterSkeleton,
+  CatalogListingHeading,
+  CatalogListingSkeleton,
+  CatalogLoadingStatus,
+  CatalogProductSkeleton,
+  type ListingVariant,
+} from "@/components/customer-catalog/catalog-listing-skeleton";
+import {
+  CATALOG_PAGE_SIZE as PAGE_SIZE,
+  localizedCategoryName,
   CatalogError,
   fetchCatalogCategories,
   fetchCatalogProducts,
@@ -36,7 +53,6 @@ type Filters = {
 };
 
 const EMPTY_FILTERS: Filters = { brand: "", categoryId: "", keyword: "", minPrice: "", maxPrice: "", sort: "id,desc" };
-const PAGE_SIZE = 6;
 const BRAND_VISIBLE_COUNT = 8;
 // R5/DESIGN: tập danh mục có thể vượt 11 sau sửa taxonomy — 20 radio sẽ đẩy
 // giá/tên/hãng xuống dưới. Cùng mẫu disclosure gọn như hãng: luồng trang
@@ -67,40 +83,61 @@ function filtersFromParams(p: { get: (k: string) => string | null }): Filters {
   };
 }
 
-function CatalogImage({ src, alt }: { src: string | null; alt: string }) {
-  const [failed, setFailed] = useState(false);
-  if (!src || failed) {
+const LISTING_IMAGE_SIZES = "(max-width: 480px) calc((100vw - 49px) / 2), (max-width: 760px) calc((100vw - 60px) / 2), (max-width: 900px) calc((91vw - 269px) / 2), (max-width: 1100px) calc((91vw - 288px) / 3), (max-width: 1480px) calc((91vw - 342px) / 3), 333px";
+
+function CatalogImage({ src, alt, sizes, priority }: { src: string | null; alt: string; sizes: string; priority: boolean }) {
+  const t = useT();
+  const [failed, setFailed] = useState<string>();
+  if (!src || failed === src) {
     return (
-      <span className="cat-image-fail" role="img" aria-label={`Không tải được ảnh: ${alt}`}>
-        Không tải được ảnh sản phẩm
-      </span>
+      <span className="cat-image-fail" role="img" aria-label={t("Không tải được ảnh: {0}", [alt])}>
+        {t("Không tải được ảnh sản phẩm")}</span>
     );
   }
   return (
-    // eslint-disable-next-line @next/next/no-img-element -- ảnh từ imageUrl BE/minh họa; không qua Image optimizer
-    <img src={src} alt={alt} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+    <CatalogPhoto
+      src={src}
+      alt={alt}
+      sizes={sizes}
+      minWidth={160}
+      loading={priority ? "eager" : "lazy"}
+      fetchPriority={priority ? "high" : undefined}
+      onError={() => setFailed(src)}
+    />
   );
 }
 
-function ProductCard({ product }: { product: CatalogProduct }) {
+export function ProductCard({ product, showSaleStock = false, priority = false, imageSizes = LISTING_IMAGE_SIZES }: {
+  product: CatalogProduct;
+  showSaleStock?: boolean;
+  priority?: boolean;
+  imageSizes?: string;
+}) {
+  const t = useT();
+  const expired = useSaleExpiry(product.sale?.endsAt);
+  const sale = expired ? null : product.sale ?? null;
+  const href = `/san-pham/${product.id}`;
+  const imageIntent = pdpImageIntent(product.imageUrl, href);
   return (
-    <article className="cat-product-card">
+    <article className={`cat-product-card${sale?.soldOut ? " is-soldout" : ""}`} data-product-id={product.id}>
       <div className="cat-product-photo-wrap">
-        <Link className="cat-product-photo" href={`/san-pham/${product.id}`} aria-label={`Xem ${product.name}`}>
-          <CatalogImage src={product.imageUrl} alt={product.name} />
+        <Link className="cat-product-photo" href={href} aria-label={t("Xem {0}", [product.name])} {...imageIntent}>
+          <CatalogImage src={product.imageUrl} alt={product.name} sizes={imageSizes} priority={priority} />
         </Link>
+        {sale ? <span className="cat-sale-badge"><SaleBadge sale={sale} /></span> : null}
         <FavoriteHeart productId={product.id} productName={product.name} className="cat-favorite" size={18} />
       </div>
       <div className="cat-product-info">
         {product.brandName ? <span className="cat-product-brand">{product.brandName}</span> : null}
         <h3>
-          <Link className="cat-product-name" href={`/san-pham/${product.id}`}>
+          <Link className="cat-product-name" href={href} title={product.name} {...imageIntent}>
             {product.name}
           </Link>
         </h3>
-        <span className="cat-product-price"><PriceTag value={product.price} /></span>
+        <span className="cat-product-price"><SalePrice price={product.price} sale={sale} /></span>
+        {showSaleStock && sale ? <SaleStock sale={sale} /> : null}
         <p className="cat-product-meta">
-          {[product.categoryName, product.material, product.style].filter(Boolean).join(" · ") || "Thông tin danh mục"}
+          {[localizedCategoryName(t.lang, product.categoryName, product.categoryNameEn), product.material, product.style].filter(Boolean).join(" · ") || t("Thông tin danh mục")}
         </p>
       </div>
     </article>
@@ -148,6 +185,7 @@ function FilterFields({
   onNarrow?: () => void;
   error: string;
 }) {
+  const t = useT();
   const [brandQuery, setBrandQuery] = useState("");
   // R5: chỉ hiển thị tập con hữu ích + nút mở rộng rõ ràng — không khay cuộn lồng.
   const [showAllBrands, setShowAllBrands] = useState(false);
@@ -160,17 +198,17 @@ function FilterFields({
   const brandRows = visibleWithActive(brandMatches, BRAND_VISIBLE_COUNT, (b) => b.slug === filters.brand, !!q || showAllBrands);
   return (
     <>
-      <h2>Bộ lọc</h2>
+      <h2>{t("Bộ lọc")}</h2>
       <fieldset className="cat-filter-group">
-        <legend>Danh mục</legend>
+        <legend>{t("Danh mục")}</legend>
         <SlideOptions
-          label="Danh mục"
+          label={t("Danh mục")}
           activeKey={filters.categoryId || "all"}
           fingerprint={optionFingerprint(["all", ...catRows.map((c) => c.id)])}
         >
           <label className="cat-filter-option" data-active={filters.categoryId === ""}>
             <input type="radio" name={`${prefix}-cat`} checked={filters.categoryId === ""} onChange={() => onCategory("")} />
-            <span>Tất cả</span>
+            <span>{t("Tất cả")}</span>
           </label>
           {catRows.map((category) => (
             <label className="cat-filter-option" key={category.id} data-active={filters.categoryId === String(category.id)}>
@@ -180,7 +218,7 @@ function FilterFields({
                 checked={filters.categoryId === String(category.id)}
                 onChange={() => onCategory(String(category.id))}
               />
-              <span>{category.name}</span>
+              <span>{localizedCategoryName(t.lang, category.name, category.categoryNameEn)}</span>
             </label>
           ))}
         </SlideOptions>
@@ -191,19 +229,18 @@ function FilterFields({
             aria-expanded={showAllCats}
             onClick={() => setShowCats(true)}
           >
-            Xem thêm {categories.length - catRows.length} danh mục
-          </button>
+            {t("Xem thêm")}{" "}{categories.length - catRows.length} {t.count("danh mục", categories.length - catRows.length)}</button>
         ) : null}
-        {categoriesLoading ? <p className="cat-filter-note" role="status">Đang tải danh mục…</p> : null}
+        {categoriesLoading ? <p className="cat-filter-note" role="status">{t("Đang tải danh mục…")}</p> : null}
         {!categoriesLoading && categoriesError ? (
           <p className="cat-filter-note" role="alert">
-            {categoriesError}{" "}
-            <button className="cat-text-button" type="button" onClick={onRetryCategories}>Thử lại danh mục</button>
+            {t.text(categoriesError)}{" "}
+            <button className="cat-text-button" type="button" onClick={onRetryCategories}>{t("Thử lại danh mục")}</button>
           </p>
         ) : null}
       </fieldset>
       <fieldset className="cat-filter-group">
-        <legend>Khoảng giá</legend>
+        <legend>{t("Khoảng giá")}</legend>
         <PriceRange
           extent={extent}
           status={extentStatus}
@@ -213,7 +250,7 @@ function FilterFields({
         />
       </fieldset>
       <div className="cat-field cat-keyword-field">
-        <label htmlFor={`${prefix}-keyword`}>Tìm theo tên</label>
+        <label htmlFor={`${prefix}-keyword`}>{t("Tìm theo tên")}</label>
         <input
           id={`${prefix}-keyword`}
           className="cat-input"
@@ -230,29 +267,28 @@ function FilterFields({
       {brands.length > 0 ? (
         <details className="cat-filter-group cat-brand-group" open={filters.brand !== ""}>
           <summary>
-            Thương hiệu
-            {filters.brand ? ` · ${brandLabel(filters.brand, brands.find((b) => b.slug === filters.brand)?.name ?? filters.brand)}` : ` · ${brands.length}`}
+            {t("Thương hiệu")}{filters.brand ? ` · ${brandLabel(filters.brand, brands.find((b) => b.slug === filters.brand)?.name ?? filters.brand)}` : ` · ${brands.length}`}
           </summary>
           <div className="cat-brand-body">
             <label className="cat-brand-search">
-              <span className="cat-visually-hidden">Tìm thương hiệu</span>
+              <span className="cat-visually-hidden">{t("Tìm thương hiệu")}</span>
               <input
                 className="cat-input"
                 type="search"
-                placeholder="Tìm thương hiệu…"
+                placeholder={t("Tìm thương hiệu…")}
                 value={brandQuery}
                 onChange={(event) => setBrandQuery(event.target.value)}
               />
             </label>
             <SlideOptions
-              label="Thương hiệu"
+              label={t("Thương hiệu")}
               className="cat-brand-list"
               activeKey={filters.brand || "all"}
               fingerprint={optionFingerprint(["all", ...brandRows.map((b) => b.slug)])}
             >
               <label className="cat-filter-option" data-active={filters.brand === ""}>
                 <input type="radio" name={`${prefix}-brand`} checked={filters.brand === ""} onChange={() => onBrand("")} />
-                <span>Tất cả</span>
+                <span>{t("Tất cả")}</span>
               </label>
               {brandRows.map((brand) => (
                 <label className="cat-filter-option" key={brand.slug} data-active={filters.brand === brand.slug}>
@@ -273,27 +309,26 @@ function FilterFields({
                 aria-expanded={showAllBrands}
                 onClick={() => setShowAllBrands((v) => !v)}
               >
-                {showAllBrands ? "Thu gọn" : `Xem thêm ${brandMatches.length - brandRows.length} hãng`}
+                {showAllBrands ? t("Thu gọn") : t("Xem thêm {0} hãng", [brandMatches.length - brandRows.length])}
               </button>
             ) : null}
             {q && brandMatches.length === 0 ? (
-              <p className="cat-filter-note" role="status">Không có hãng nào khớp “{brandQuery.trim()}”.</p>
+              <p className="cat-filter-note" role="status">{t("Không có hãng nào khớp “")}{brandQuery.trim()}”.</p>
             ) : null}
           </div>
         </details>
       ) : null}
-      {error ? <p className="cat-filter-note" role="alert">{error}</p> : null}
+      {error ? <p className="cat-filter-note" role="alert">{t.text(error)}</p> : null}
       <button className="cat-text-button cat-filter-reset" type="button" onClick={() => { onReset(); onNarrow?.(); }}>
-        Xóa bộ lọc
-      </button>
+        {t("Xóa bộ lọc")}</button>
     </>
   );
 }
 
-function jumpErrorText(code: string, totalPages: number): string {
-  if (code === "empty") return "Vui lòng nhập số trang.";
-  if (code === "nan") return "Chỉ nhập số nguyên dương, ví dụ 27.";
-  return `Nhập số trang từ 1 đến ${totalPages}.`;
+function jumpErrorText(code: string, totalPages: number, t: Translator): string {
+  if (code === "empty") return t("Vui lòng nhập số trang.");
+  if (code === "nan") return t("Chỉ nhập số nguyên dương, ví dụ 27.");
+  return t("Nhập số trang từ 1 đến {0}.", [totalPages]);
 }
 
 /**
@@ -312,17 +347,18 @@ function Pagination({
   loading: boolean;
   onGoto: (page0: number) => void;
 }) {
+  const t = useT();
   function goto(page0: number) {
     // Trang hiện tại: không fetch trùng, không đẩy history thừa.
     if (page0 === page) return;
     onGoto(page0);
   }
   return (
-    <nav className="cat-pagination" aria-label="Phân trang sản phẩm">
+    <nav className="cat-pagination" aria-label={t("Phân trang sản phẩm")}>
       <button
         className="cat-page-btn"
         type="button"
-        aria-label="Trang trước"
+        aria-label={t("Trang trước")}
         disabled={page <= 0 || loading}
         onClick={() => goto(Math.max(0, page - 1))}
       >
@@ -333,7 +369,7 @@ function Pagination({
       <button
         className="cat-page-btn"
         type="button"
-        aria-label="Trang sau"
+        aria-label={t("Trang sau")}
         disabled={page + 1 >= totalPages || loading}
         onClick={() => goto(page + 1)}
       >
@@ -344,6 +380,7 @@ function Pagination({
 }
 
 function PageJump({ page, totalPages, loading, onGoto }: { page: number; totalPages: number; loading: boolean; onGoto: (page0: number) => void }) {
+  const t = useT();
   const current = String(page + 1);
   const [jump, setJump] = useState(current);
   const [jumpError, setJumpError] = useState<string | null>(null);
@@ -353,7 +390,7 @@ function PageJump({ page, totalPages, loading, onGoto }: { page: number; totalPa
     if (loading) return;
     const parsed = parseJumpInput(jump, totalPages);
     if (parsed.error) {
-      setJumpError(jumpErrorText(parsed.error, totalPages));
+      setJumpError(jumpErrorText(parsed.error, totalPages, t));
       return;
     }
     setJumpError(null);
@@ -367,7 +404,7 @@ function PageJump({ page, totalPages, loading, onGoto }: { page: number; totalPa
           className="cat-page-cur-input"
           inputMode="numeric"
           autoComplete="off"
-          aria-label="Trang hiện tại, nhập số trang"
+          aria-label={t("Trang hiện tại, nhập số trang")}
           value={jump}
           maxLength={10}
           size={Math.max(2, jump.length)}
@@ -384,15 +421,15 @@ function PageJump({ page, totalPages, loading, onGoto }: { page: number; totalPa
       <span
         className="cat-page-pos"
         role="progressbar"
-        aria-label="Vị trí trang"
+        aria-label={t("Vị trí trang")}
         aria-valuemin={1}
         aria-valuemax={totalPages}
         aria-valuenow={page + 1}
       >
-        <i style={{ width: `${((page + 1) / Math.max(1, totalPages)) * 100}%` }} />
+        <i style={{ width: `${Math.min(100, Math.max(0, ((page + 1) / Math.max(1, totalPages)) * 100))}%` }} />
       </span>
-      <span className="cat-visually-hidden" id="listing-jump-hint">trên tổng {totalPages} trang. Nhấn Enter để đi tới trang đã nhập, Esc để hoàn lại.</span>
-      {jumpError ? <p className="cat-jump-error" role="alert" id={errorId}>{jumpError}</p> : null}
+      <span className="cat-visually-hidden" id="listing-jump-hint">{t("trên tổng")}{" "}{totalPages} {" "}{t.count("trang. Nhấn Enter để đi tới trang đã nhập, Esc để hoàn lại.", totalPages)}</span>
+      {jumpError ? <p className="cat-jump-error" role="alert" id={errorId}>{t.text(jumpError)}</p> : null}
     </form>
   );
 }
@@ -412,6 +449,7 @@ const SORT_OPTIONS = [
  * Enter/Escape, click ngoài đóng, focus-visible mảnh chỉ cho bàn phím.
  */
 function SortDropdown({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -462,17 +500,17 @@ function SortDropdown({ value, onChange }: { value: string; onChange: (next: str
         className="cat-sort-trigger"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={`Sắp xếp sản phẩm, hiện tại: ${active.label}`}
+        aria-label={t("Sắp xếp sản phẩm, hiện tại: {0}", [active.label])}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={onTriggerKey}
       >
-        <span className="cat-sort-label">Sắp xếp: {active.label}</span>
+        <span className="cat-sort-label">{t("Sắp xếp:")}{" "}{t.text(active.label)}</span>
         <span className="cat-sort-chevron" aria-hidden="true" data-open={open}>
           <ChevronDownIcon />
         </span>
       </button>
       {open ? (
-        <ul className="cat-sort-menu" role="listbox" aria-label="Sắp xếp sản phẩm">
+        <ul className="cat-sort-menu" role="listbox" aria-label={t("Sắp xếp sản phẩm")}>
           {SORT_OPTIONS.map((o, i) => (
             <li
               key={o.v}
@@ -487,7 +525,7 @@ function SortDropdown({ value, onChange }: { value: string; onChange: (next: str
               onKeyDown={(e) => onOptKey(e, i)}
             >
               {o.v === value ? <span className="cat-corner" aria-hidden="true" /> : null}
-              <span>{o.label}</span>
+              <span>{t.text(o.label)}</span>
             </li>
           ))}
         </ul>
@@ -496,30 +534,51 @@ function SortDropdown({ value, onChange }: { value: string; onChange: (next: str
   );
 }
 
-export type ListingVariant = {
-  /** Đường dẫn nav được đánh dấu active. */
-  shell: string;
-  title: string;
-  /** Ghi chú trung thực về dữ liệu thật đang nằm sau trang này. */
-  note?: string;
-  /** Liên kết nhanh chỉ dùng chiều dữ liệu thật (danh mục). */
-  links?: Array<{ label: string; href: string }>;
-  /** Hiện nhanh các thương hiệu thật làm liên kết (trang bộ sưu tập). */
-  brandLinks?: boolean;
-};
+export type { ListingVariant } from "@/components/customer-catalog/catalog-listing-skeleton";
 
-const DEFAULT_VARIANT: ListingVariant = { shell: "/nam", title: "Sản phẩm" };
+/** URL ?page= is untrusted: only a non-negative integer up to 10000 (same bound as the API route), else page 0. */
+export function parsePage(raw: string | null): number {
+  return raw && /^\d{1,5}$/.test(raw) ? Math.min(10000, Number(raw)) : 0;
+}
 
-export function CatalogListing({ variant = DEFAULT_VARIANT }: { variant?: ListingVariant } = {}) {
+const DEFAULT_VARIANT: ListingVariant = { shell: "/san-pham", title: "nav.products" };
+
+function brandShortcuts(pathname: string, brands: CatalogBrand[]) {
+  return brands.slice(0, 10).map((brand) => (
+    <Link key={brand.slug} href={`${pathname}?brand=${brand.slug}`} className="cat-text-button">{brandLabel(brand.slug, brand.name)}</Link>
+  ));
+}
+
+export function CatalogListing({ variant = DEFAULT_VARIANT, initialBrands = null }: { variant?: ListingVariant; initialBrands?: CatalogBrand[] | null } = {}) {
+  const pathname = usePathname();
+  const links = variant.brandLinks && initialBrands?.length ? brandShortcuts(pathname, initialBrands) : undefined;
+  return (
+    <StorefrontShell active={variant.shell} themed palette="customer" header="customer">
+      <div className="catPage">
+        <div className="cat-content cat-catalog-content">
+          <Suspense fallback={<CatalogListingSkeleton variant={variant} links={links} />}>
+            <CatalogListingContent variant={variant} initialBrands={initialBrands} />
+          </Suspense>
+        </div>
+      </div>
+    </StorefrontShell>
+  );
+}
+
+function CatalogListingContent({ variant, initialBrands }: { variant: ListingVariant; initialBrands: CatalogBrand[] | null }) {
+  const t = useT();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
+  const listingUrl = pathname + "?" + params.toString();
+  const listingRef = useRef<HTMLElement>(null);
   const [categoryAttempt, setCategoryAttempt] = useState(0);
   const [categorySettled, setCategorySettled] = useState<{ attempt: number; list?: CatalogCategory[]; error?: string }>({ attempt: -1 });
   const categories = categorySettled.attempt === categoryAttempt ? categorySettled.list ?? [] : [];
   const categoriesLoading = categorySettled.attempt !== categoryAttempt;
   const categoryError = categorySettled.attempt === categoryAttempt ? categorySettled.error ?? "" : "";
-  const [brands, setBrands] = useState<CatalogBrand[]>([]);
+  const [loadedBrands, setLoadedBrands] = useState(initialBrands);
+  const brands = loadedBrands ?? [];
   // R5: bộ lọc là một phần của URL — Back/Forward và chia sẻ link giữ nguyên
   // kết quả server. Khởi tạo lười từ query hiện tại, đồng bộ khi params đổi.
   const [filters, setFilters] = useState<Filters>(() => filtersFromParams(params));
@@ -532,7 +591,7 @@ export function CatalogListing({ variant = DEFAULT_VARIANT }: { variant?: Listin
   const filtersRef = useRef(filters);
   useEffect(() => { filtersRef.current = filters; });
   const [filterError, setFilterError] = useState("");
-  const [page, setPage] = useState(() => Number(params.get("page") ?? "0") || 0);
+  const [page, setPage] = useState(() => parsePage(params.get("page")));
   const [retry, setRetry] = useState(0);
   const mobileFilterRef = useRef<HTMLDetailsElement>(null);
   const reqId = useRef(0);
@@ -547,14 +606,7 @@ export function CatalogListing({ variant = DEFAULT_VARIANT }: { variant?: Listin
   const display = data ?? last?.data ?? null;
   // Trang đã tạo ra `display` (khác `page` đích trong lúc đổi trang chậm): readout + ô trang bám theo cái đang thấy.
   const displayPage = data ? page : last?.page ?? page;
-  // Skeleton chỉ khi CHƯA có dữ liệu nào và đã chờ lâu hơn ngưỡng.
-  const [slowKey, setSlowKey] = useState("");
-  const slow = loading && !display && slowKey === queryKey;
-  useEffect(() => {
-    if (!loading || display) return;
-    const id = window.setTimeout(() => setSlowKey(queryKey), SLOW_LOAD_MS);
-    return () => window.clearTimeout(id);
-  }, [loading, display, queryKey]);
+  const initialLoading = (loading && !display) || Boolean(variant.brandLinks && loadedBrands === null);
   // Khoảng giá thật của tập đang xem (bỏ qua bộ lọc giá) — chỉ đọc, giữ giá trị cũ khi đang tải.
   const [extentState, setExtentState] = useState<{ key: string; value: PriceExtent | null }>({ key: "", value: null });
   const [keptExtent, setKeptExtent] = useState<PriceExtent | null>(null);
@@ -565,13 +617,14 @@ export function CatalogListing({ variant = DEFAULT_VARIANT }: { variant?: Listin
   const statusRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
+    if (initialBrands) return;
     const controller = new AbortController();
     // Thương hiệu là metadata thật; danh sách rỗng thì ẩn bộ lọc thay vì bịa.
     fetchCatalogBrands(controller.signal)
-      .then((list) => { if (!controller.signal.aborted) setBrands(list); })
-      .catch(() => { if (!controller.signal.aborted) setBrands([]); });
+      .catch(() => [])
+      .then((list) => { if (!controller.signal.aborted) setLoadedBrands(list); });
     return () => controller.abort();
-  }, []);
+  }, [initialBrands]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -584,7 +637,7 @@ export function CatalogListing({ variant = DEFAULT_VARIANT }: { variant?: Listin
         if (controller.signal.aborted) return;
         setCategorySettled({
           attempt: categoryAttempt,
-          error: err instanceof CatalogError ? err.message : "Không kết nối được máy chủ danh mục. Thử lại.",
+          error: err instanceof CatalogError ? sourceT.error(err) : sourceT("Mạng đang chập chờn. Thử lại nhé."),
         });
       });
     return () => controller.abort();
@@ -614,7 +667,7 @@ export function CatalogListing({ variant = DEFAULT_VARIANT }: { variant?: Listin
         if (controller.signal.aborted || reqId.current !== my) return;
         setSettled({
           key: queryKey,
-          error: err instanceof CatalogError ? err.message : "Không kết nối được máy chủ danh mục. Thử lại.",
+          error: err instanceof CatalogError ? sourceT.error(err) : sourceT("Mạng đang chập chờn. Thử lại nhé."),
         });
       });
     return () => controller.abort();
@@ -644,28 +697,6 @@ export function CatalogListing({ variant = DEFAULT_VARIANT }: { variant?: Listin
     // extentKey gom đúng các bộ lọc ảnh hưởng thang giá.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extentKey]);
-
-  // Tìm theo tên: debounce, không commit giữa lúc đang gõ IME, replace (không spam history).
-  // compositionend tăng composeEpoch ⇒ đúng một lần hẹn cho chuỗi cuối.
-  useEffect(() => {
-    const typed = keywordDraft.trim();
-    if (!shouldDebounceKeyword(typed, filters.keyword, composingRef.current)) return;
-    const id = window.setTimeout(() => {
-      const cur = filtersRef.current;
-      if (typed !== cur.keyword) commitReplaceKeyword(cur, typed);
-    }, KEYWORD_DEBOUNCE_MS);
-    return () => window.clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keywordDraft, composeEpoch, filters.keyword]);
-
-  function commitReplaceKeyword(cur: Filters, typed: string) {
-    // Đổi truy vấn ⇒ về trang 1. Lần commit đầu của một phiên gõ = push (Back về
-    // trạng thái trước khi gõ); các lần tinh chỉnh sau = replace (không spam history).
-    const first = !typingSession.current;
-    if (first) commit({ ...cur, keyword: typed }, 0);
-    else commitReplace({ ...cur, keyword: typed }, 0);
-    typingSession.current = true;
-  }
 
   function onKeywordCompose(composing: boolean, value?: string) {
     composingRef.current = composing;
@@ -719,6 +750,28 @@ export function CatalogListing({ variant = DEFAULT_VARIANT }: { variant?: Listin
     replaceUrl(next, nextPage);
   }
 
+  function commitReplaceKeyword(cur: Filters, typed: string) {
+    // Đổi truy vấn ⇒ về trang 1. Lần commit đầu của một phiên gõ = push (Back về
+    // trạng thái trước khi gõ); các lần tinh chỉnh sau = replace (không spam history).
+    const first = !typingSession.current;
+    if (first) commit({ ...cur, keyword: typed }, 0);
+    else commitReplace({ ...cur, keyword: typed }, 0);
+    typingSession.current = true;
+  }
+
+  // Tìm theo tên: debounce, không commit giữa lúc đang gõ IME, replace (không spam history).
+  // compositionend tăng composeEpoch ⇒ đúng một lần hẹn cho chuỗi cuối.
+  useEffect(() => {
+    const typed = keywordDraft.trim();
+    if (!shouldDebounceKeyword(typed, filters.keyword, composingRef.current)) return;
+    const id = window.setTimeout(() => {
+      const cur = filtersRef.current;
+      if (typed !== cur.keyword) commitReplaceKeyword(cur, typed);
+    }, KEYWORD_DEBOUNCE_MS);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keywordDraft, composeEpoch, filters.keyword]);
+
   function gotoPage(nextPage: number) {
     pagedByNav.current = true;
     commit(filters, nextPage);
@@ -739,10 +792,29 @@ export function CatalogListing({ variant = DEFAULT_VARIANT }: { variant?: Listin
     }
   }, [page, loading, data]);
 
+  // Listen as soon as the listing returns, including while its data is loading.
+  useEffect(() => {
+    let cancel: (() => void) | undefined;
+    const frame = requestAnimationFrame(() => {
+      const scope = listingRef.current;
+      const saved = takeListingRestore();
+      if (scope && saved) cancel = applyListingRestore(saved, scope);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      cancel?.();
+    };
+  }, [listingUrl]);
+
+  const restoreReady = !initialLoading && !loading && !error
+    && parsePage(params.get("page")) === page
+    && JSON.stringify(filtersFromParams(params)) === JSON.stringify(filters);
+
   // Late page + bộ lọc thu hẹp (kể cả Back tới URL cũ): server trả rỗng mà
   // vẫn còn trang hợp lệ ⇒ về trang đầu một cách dự đoán được, không kẹt.
   useEffect(() => {
     if (!loading && data && data.items.length === 0 && page > 0 && data.totalPages > 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Recover from an out-of-range page reported by the catalogue API.
       commitReplace(filters, 0);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -751,7 +823,7 @@ export function CatalogListing({ variant = DEFAULT_VARIANT }: { variant?: Listin
   // Nút Back/Forward của trình duyệt: params đổi ⇒ state theo sau (một nguồn thật).
   useEffect(() => {
     const from = filtersFromParams(params);
-    const fromPage = Number(params.get("page") ?? "0") || 0;
+    const fromPage = parsePage(params.get("page"));
     const want = JSON.stringify({ ...from, page: fromPage });
     const cur = JSON.stringify({ ...filters, page });
     if (want !== cur) {
@@ -776,13 +848,37 @@ export function CatalogListing({ variant = DEFAULT_VARIANT }: { variant?: Listin
     commit(EMPTY_FILTERS);
   }
 
+  const selectedCategory = categories.find((c) => String(c.id) === filters.categoryId);
   const appliedChips = [
     filters.brand ? { key: "brand", label: brandLabel(filters.brand, brands.find((b) => b.slug === filters.brand)?.name ?? filters.brand) } : null,
-    filters.categoryId ? { key: "category", label: categories.find((c) => String(c.id) === filters.categoryId)?.name ?? "Danh mục" } : null,
+    filters.categoryId ? { key: "category", label: selectedCategory ? localizedCategoryName(t.lang, selectedCategory.name, selectedCategory.categoryNameEn) : t("Danh mục") } : null,
     filters.keyword ? { key: "keyword", label: `“${filters.keyword}”` } : null,
-    filters.minPrice ? { key: "min", label: `Từ ${formatVnd(Number(filters.minPrice))}` } : null,
-    filters.maxPrice ? { key: "max", label: `Đến ${formatVnd(Number(filters.maxPrice))}` } : null,
+    filters.minPrice ? { key: "min", label: t("Từ {0}", [formatVnd(Number(filters.minPrice))]) } : null,
+    filters.maxPrice ? { key: "max", label: `${t("Đến")} ${formatVnd(Number(filters.maxPrice))}` } : null,
   ].filter(Boolean) as Array<{ key: string; label: string }>;
+  const appliedFilters = appliedChips.length ? (
+    <div className="cat-applied-row">
+      {appliedChips.map((chip) => (
+        <button
+          className="cat-chip"
+          type="button"
+          key={chip.key}
+          disabled={initialLoading}
+          onClick={() => {
+            if (chip.key === "brand") commit({ ...filters, brand: "" });
+            else if (chip.key === "category") commit({ ...filters, categoryId: "" });
+            else if (chip.key === "keyword") {
+              setKeywordDraft("");
+              commit({ ...filters, keyword: "" });
+            } else if (chip.key === "min") commit({ ...filters, minPrice: "" });
+            else commit({ ...filters, maxPrice: "" });
+          }}
+        >
+          {chip.label} {t("×")}
+        </button>
+      ))}
+    </div>
+  ) : null;
 
   const filterProps = {
     filters,
@@ -805,98 +901,89 @@ export function CatalogListing({ variant = DEFAULT_VARIANT }: { variant?: Listin
     error: filterError,
   };
 
+  const links = [
+    ...(variant.links ?? []).map((link) => {
+      const category = categories.find((c) => c.id === link.categoryId);
+      const label = link.categoryId === undefined ? t.text(link.label)
+        : localizedCategoryName(t.lang, category?.name ?? link.label, category?.categoryNameEn ?? null);
+      return <Link key={link.href} href={link.href} className="cat-text-button">{label}</Link>;
+    }),
+    ...(variant.brandLinks ? brandShortcuts(pathname, brands) : []),
+  ];
   return (
-    <StorefrontShell active={variant.shell} themed palette="customer" header="customer" footer="none">
-      <div className="catPage">
-        <div className="cat-content cat-catalog-content">
-          <div className={`cat-head cat-head-compact${variant.note || variant.links?.length || variant.brandLinks ? " cat-head-stacked" : ""}`}>
-            <h1>{variant.title}</h1>
-            {variant.note ? <p className="cat-head-note">{variant.note}</p> : null}
-            {variant.links?.length || variant.brandLinks ? (
-              <p className="cat-head-links">
-                {variant.links?.map((l) => <Link key={l.href} href={l.href} className="cat-text-button">{l.label}</Link>)}
-                {variant.brandLinks ? brands.slice(0, 10).map((br) => <Link key={br.slug} href={`${pathname}?brand=${br.slug}`} className="cat-text-button">{brandLabel(br.slug, br.name)}</Link>) : null}
-              </p>
-            ) : null}
-          </div>
-          <div className="cat-listing-layout">
-            <aside className="cat-filter-panel cat-filter-desktop" aria-label="Bộ lọc">
-              <FilterFields prefix="desktop" {...filterProps} />
-            </aside>
-            <section className="cat-listing-products" aria-label="Danh sách sản phẩm" aria-busy={loading}>
-              <details
-                className="cat-filter-mobile"
-                ref={mobileFilterRef}
-                onKeyDown={(e) => { if (e.key === "Escape") e.currentTarget.removeAttribute("open"); }}
-              >
-                <summary>Bộ lọc{appliedChips.length ? ` (${appliedChips.length})` : ""}</summary>
-                <div className="cat-mobile-filter-body">
-                  <FilterFields
-                    prefix="mobile"
-                    {...filterProps}
-                    onNarrow={() => mobileFilterRef.current?.removeAttribute("open")}
-                  />
-                </div>
-              </details>
-              <div className="cat-listing-tools">
-                <span className="cat-result-count" role="status" tabIndex={-1} ref={statusRef}>
-                  {!display
-                    ? "Đang tải sản phẩm…"
-                    : `${range ? `${range.from}–${range.to} trên ${display.totalElements} sản phẩm` : `${display.totalElements} sản phẩm`}${loading ? " · Đang cập nhật…" : ""}`}
-                </span>
-                <div className="cat-sort-control">
-                  <SortDropdown value={filters.sort} onChange={(sort) => commit({ ...filters, sort })} />
-                </div>
+    <>
+      <CatalogListingHeading variant={variant} pending={initialLoading} links={links.length > 0 ? links : undefined} />
+      {initialLoading ? <CatalogLoadingStatus /> : null}
+      <div className="cat-listing-layout">
+        <aside className="cat-filter-panel cat-filter-desktop" aria-label={t("Bộ lọc")}>
+          {initialLoading ? <CatalogFilterSkeleton /> : <FilterFields prefix="desktop" {...filterProps} />}
+        </aside>
+        <section ref={listingRef} className="cat-listing-products" aria-label={t("Danh sách sản phẩm")} aria-busy={initialLoading || loading} data-restore-ready={restoreReady}>
+          {initialLoading ? <CatalogProductSkeleton appliedFilters={appliedFilters} /> : <>
+            <details
+              className="cat-filter-mobile"
+              ref={mobileFilterRef}
+              onKeyDown={(e) => { if (e.key === "Escape") e.currentTarget.removeAttribute("open"); }}
+            >
+              <summary>
+                {appliedChips.length ? (
+                  <>
+                    <span aria-hidden="true">{t("Bộ lọc")}</span>
+                    <span className="cat-filter-count" aria-hidden="true">{appliedChips.length}</span>
+                    <span className="cat-visually-hidden">{t("Bộ lọc, {0} đang áp dụng", [appliedChips.length])}</span>
+                  </>
+                ) : t("Bộ lọc")}
+              </summary>
+              <div className="cat-mobile-filter-body">
+                <FilterFields
+                  prefix="mobile"
+                  {...filterProps}
+                  onNarrow={() => mobileFilterRef.current?.removeAttribute("open")}
+                />
               </div>
-              {appliedChips.length ? (
-                <div className="cat-applied-row">
-                  {appliedChips.map((chip) => (
-                    <button
-                      className="cat-chip"
-                      type="button"
-                      key={chip.key}
-                      onClick={() => {
-                        if (chip.key === "brand") commit({ ...filters, brand: "" });
-                        else if (chip.key === "category") commit({ ...filters, categoryId: "" });
-                        else if (chip.key === "keyword") { setKeywordDraft(""); commit({ ...filters, keyword: "" }); }
-                        else if (chip.key === "min") commit({ ...filters, minPrice: "" });
-                        else commit({ ...filters, maxPrice: "" });
-                      }}
-                    >
-                      {chip.label} ×
-                    </button>
-                  ))}
+            </details>
+            <div className="cat-listing-tools">
+              <span className="cat-result-count" role="status" tabIndex={-1} ref={statusRef}>
+                {display ? `${range ? t("{0}–{1} trên {2} sản phẩm", [range.from, range.to, display.totalElements]) : t("{0} sản phẩm", [display.totalElements])}${loading ? t(" · Đang cập nhật…") : ""}` : null}
+              </span>
+              <div className="cat-sort-control">
+                <SortDropdown value={filters.sort} onChange={(sort) => commit({ ...filters, sort })} />
+              </div>
+            </div>
+            {appliedFilters}
+            {error ? (
+              <div className="cat-status cat-error" role="alert">
+                {t.text(error)}{" "}
+                <button className="cat-text-button" type="button" onClick={() => setRetry((n) => n + 1)}>{t("Thử lại")}</button>
+              </div>
+            ) : !display ? null : display.items.length === 0 && !loading ? (
+              <div className="cat-empty">
+                <h2>{t("Không có sản phẩm")}</h2>
+                <p>{t("Thử bỏ bớt bộ lọc hoặc chọn danh mục khác.")}</p>
+                <button className="cat-text-button" type="button" onClick={reset}>{t("Xóa bộ lọc")}</button>
+              </div>
+            ) : (
+              <div
+                className="cat-results"
+                data-refetching={loading}
+                onClickCapture={(e) => {
+                  if (loading || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  const link = (e.target as Element).closest<HTMLAnchorElement>('a[href^="/san-pham/"]');
+                  const id = Number(link?.getAttribute("href")?.split("/")[2]);
+                  if (Number.isFinite(id) && id > 0) rememberListing(id);
+                }}
+              >
+                <div className="cat-product-grid">
+                  {display.items.map((product, index) => <ProductCard product={product} key={product.id} priority={index === 0} />)}
                 </div>
-              ) : null}
-              {error ? (
-                <div className="cat-status cat-error" role="alert">
-                  {error}{" "}
-                  <button className="cat-text-button" type="button" onClick={() => setRetry((n) => n + 1)}>Thử lại</button>
-                </div>
-              ) : !display ? (
-                <div className="cat-skeleton-grid" aria-hidden="true" data-slow={slow}>
-                  {Array.from({ length: PAGE_SIZE }, (_, i) => <div className="cat-skeleton" key={i} />)}
-                </div>
-              ) : display.items.length === 0 && !loading ? (
-                <div className="cat-empty">
-                  <h2>Không có sản phẩm</h2>
-                  <p>Thử bỏ bớt bộ lọc hoặc chọn danh mục khác.</p>
-                  <button className="cat-text-button" type="button" onClick={reset}>Xóa bộ lọc</button>
-                </div>
-              ) : (
-                <div className="cat-results" data-refetching={loading}>
-                  <div className="cat-product-grid">
-                    {display.items.map((product) => <ProductCard product={product} key={product.id} />)}
-                  </div>
-                  {display.totalPages > 1 ? (
-                    <Pagination page={displayPage} totalPages={display.totalPages} loading={loading} onGoto={gotoPage} />
-                  ) : null}
-                </div>
-              )}
-            </section>
-          </div>
-        </div>
+                {display.totalPages > 1 ? (
+                  <Pagination page={displayPage} totalPages={display.totalPages} loading={loading} onGoto={gotoPage} />
+                ) : null}
+              </div>
+            )}
+          </>}
+        </section>
       </div>
-    </StorefrontShell>
+    </>
   );
 }

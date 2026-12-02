@@ -1,0 +1,985 @@
+/* Seasonal collections: editorial index layout, seasonal heroes, and gutter ambiance.
+ * Grounded in the FaSearch customer palette (--st-*), Ultramarine/Indigo (#3730d8),
+ * Citron (#d6ef72), and the draped thread signature (THREAD_PATH). */
+@import "./collection-card.css";
+
+.colPage {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  overflow-x: clip;
+  color: var(--st-ink);
+  background: var(--st-canvas);
+}
+
+.colPage .colWrap {
+  position: relative;
+  z-index: 2;
+  width: min(1480px, 100%);
+  margin: 0 auto;
+  padding: clamp(24px, 3vw, 40px) clamp(16px, 4.5vw, 68px) 80px;
+}
+
+/* ---------- Wide-screen side gutter ambient tokens ---------- */
+.colPage,
+[data-season="default"] {
+  --gutter-glow-a: rgb(55 48 216 / 0.085);
+  --gutter-glow-b: rgb(214 239 114 / 0.14);
+}
+[data-season="autumn-winter"] {
+  --gutter-glow-a: rgb(46 66 184 / 0.095);
+  --gutter-glow-b: rgb(186 124 72 / 0.085);
+}
+[data-season="spring-summer"] {
+  --gutter-glow-a: rgb(255 200 110 / 0.2);
+  --gutter-glow-b: rgb(13 83 144 / 0.1);
+}
+[data-season="lunar-new-year"] {
+  --gutter-glow-a: rgb(212 155 42 / 0.12);
+  --gutter-glow-b: rgb(155 38 70 / 0.085);
+}
+[data-season="holiday"] {
+  --gutter-glow-a: rgb(76 51 189 / 0.095);
+  --gutter-glow-b: rgb(214 239 114 / 0.14);
+}
+
+html[data-theme="dark"] .colPage,
+html[data-theme="dark"] [data-season="default"] {
+  --gutter-glow-a: rgb(92 86 240 / 0.14);
+  --gutter-glow-b: rgb(214 239 114 / 0.09);
+}
+html[data-theme="dark"] [data-season="autumn-winter"] {
+  --gutter-glow-a: rgb(104 142 238 / 0.15);
+  --gutter-glow-b: rgb(198 134 78 / 0.1);
+}
+html[data-theme="dark"] [data-season="spring-summer"] {
+  --gutter-glow-a: rgb(255 196 104 / 0.11);
+  --gutter-glow-b: rgb(46 128 196 / 0.16);
+}
+html[data-theme="dark"] [data-season="lunar-new-year"] {
+  --gutter-glow-a: rgb(246 202 86 / 0.12);
+  --gutter-glow-b: rgb(176 46 84 / 0.14);
+}
+html[data-theme="dark"] [data-season="holiday"] {
+  --gutter-glow-a: rgb(138 106 246 / 0.15);
+  --gutter-glow-b: rgb(232 243 139 / 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .colPage,
+  html:not([data-theme="light"]) [data-season="default"] {
+    --gutter-glow-a: rgb(92 86 240 / 0.14);
+    --gutter-glow-b: rgb(214 239 114 / 0.09);
+  }
+  html:not([data-theme="light"]) [data-season="autumn-winter"] {
+    --gutter-glow-a: rgb(104 142 238 / 0.15);
+    --gutter-glow-b: rgb(198 134 78 / 0.1);
+  }
+  html:not([data-theme="light"]) [data-season="spring-summer"] {
+    --gutter-glow-a: rgb(255 196 104 / 0.11);
+    --gutter-glow-b: rgb(46 128 196 / 0.16);
+  }
+  html:not([data-theme="light"]) [data-season="lunar-new-year"] {
+    --gutter-glow-a: rgb(246 202 86 / 0.12);
+    --gutter-glow-b: rgb(176 46 84 / 0.14);
+  }
+  html:not([data-theme="light"]) [data-season="holiday"] {
+    --gutter-glow-a: rgb(138 106 246 / 0.15);
+    --gutter-glow-b: rgb(232 243 139 / 0.1);
+  }
+}
+
+/* ---------- Wide-screen gutter background (>= 1540px only) ---------- */
+.colPageBg {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+@media (min-width: 1540px) {
+  .colPageBg {
+    display: block;
+  }
+}
+
+.colGutterLane {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: max(0px, calc((100vw - 1380px) / 2));
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.colGutterLeft {
+  left: 0;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 62%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 62%, transparent 100%);
+}
+
+.colGutterRight {
+  right: 0;
+  -webkit-mask-image: linear-gradient(270deg, #000 0%, #000 62%, transparent 100%);
+  mask-image: linear-gradient(270deg, #000 0%, #000 62%, transparent 100%);
+}
+
+.colGutterGlow {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.colGutterGlowA {
+  width: clamp(220px, 24vw, 380px);
+  height: clamp(260px, 30vw, 460px);
+  top: 8%;
+  left: -24%;
+  background: radial-gradient(circle at 50% 50%, var(--gutter-glow-a) 0%, transparent 70%);
+}
+
+.colGutterGlowB {
+  width: clamp(200px, 22vw, 340px);
+  height: clamp(240px, 28vw, 420px);
+  bottom: 10%;
+  right: -22%;
+  background: radial-gradient(circle at 50% 50%, var(--gutter-glow-b) 0%, transparent 72%);
+}
+
+.colGutterRight .colGutterGlowA {
+  top: 22%;
+  left: auto;
+  right: -24%;
+}
+
+.colGutterRight .colGutterGlowB {
+  bottom: 8%;
+  right: auto;
+  left: -20%;
+}
+
+.colGutterRight .colAmbient {
+  top: 12%;
+  transform: scaleX(-1);
+}
+
+.colGutterLane .colParticle {
+  color: #5572b8;
+}
+
+html[data-theme="dark"] .colGutterLane .colParticle {
+  color: #c4d9ff;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .colGutterLane .colParticle {
+    color: #c4d9ff;
+  }
+}
+
+/* ---------- Index header & links ---------- */
+.colHead {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 34px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--st-line);
+  isolation: isolate;
+}
+
+.colHeadTitle {
+  display: grid;
+  gap: 8px;
+}
+
+.colPageKicker {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--st-brand-text);
+}
+
+.colHead h1 {
+  margin: 0;
+  font-family: var(--font-editorial);
+  font-size: clamp(36px, 4.4vw, 60px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+}
+
+.colThread {
+  position: absolute;
+  z-index: -1;
+  left: clamp(160px, 24vw, 360px);
+  top: -22px;
+  width: min(400px, 52vw);
+  height: auto;
+  fill: none;
+  stroke: var(--st-brand);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  opacity: 0.32;
+  pointer-events: none;
+}
+
+.colPage[data-motion="on"] .colThread path {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: col-thread-draw 950ms var(--ease-in-out) 100ms forwards;
+}
+
+.colLink,
+.colCrumb a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 6px 2px;
+  color: var(--st-ink-soft);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: color 160ms ease, transform 140ms var(--ease-out);
+}
+
+.colArrow,
+.colArrowBack {
+  display: inline-block;
+  transition: transform 200ms var(--ease-out);
+}
+
+.colCrumb {
+  margin-bottom: 14px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .colLink:hover,
+  .colCrumb a:hover {
+    color: var(--st-brand-text);
+  }
+  .colLink:hover .colArrow {
+    transform: translateX(3px);
+  }
+  .colCrumb a:hover .colArrowBack {
+    transform: translateX(-3px);
+  }
+}
+
+.colLink:active,
+.colCrumb a:active {
+  transform: scale(0.97);
+}
+
+/* ---------- Index grid & seasonal mood cards ---------- */
+.colGrid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 26px;
+}
+
+.colGridItem {
+  min-width: 0;
+}
+
+.colPage[data-motion="on"] .colIndexEnter {
+  animation: col-card-enter 440ms var(--ease-out) var(--slot-delay, 0ms) both;
+}
+
+.colBtn:focus-visible,
+.colLink:focus-visible,
+.colCrumb a:focus-visible {
+  outline: 2px solid var(--st-focus);
+  outline-offset: 3px;
+}
+
+/* ---------- States & Skeleton ---------- */
+.colState {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 28px 0;
+  color: var(--st-ink-soft);
+}
+
+.colState strong {
+  color: var(--st-ink);
+  font-weight: 600;
+}
+
+.colBtn {
+  min-height: 44px;
+  padding: 9px 18px;
+  border: 1px solid var(--st-brand);
+  border-radius: 8px;
+  background: var(--st-brand);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 140ms var(--ease-out), background-color 160ms ease;
+}
+
+.colBtn:active {
+  transform: scale(0.97);
+}
+
+/* ---------- Editorial Detail Hero ---------- */
+.colHero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+  align-items: center;
+  gap: clamp(20px, 3vw, 48px);
+  min-height: clamp(390px, 44vw, 470px);
+  margin-bottom: 40px;
+  border-radius: 16px;
+  background: var(--season-hero-bg);
+  color: #fff;
+  overflow: hidden;
+  isolation: isolate;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.16),
+    0 18px 46px rgb(16 18 46 / 0.14);
+}
+
+html[data-theme="dark"] .colHero {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.12),
+    0 20px 48px rgb(0 0 0 / 0.45);
+}
+
+.colHero[data-has-media="false"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.colHero > .colSleighSky {
+  --col-sleigh-width: clamp(190px, 26vw, 304px);
+  --col-sleigh-top: 6%;
+  color: var(--season-thread);
+}
+
+.colHeroThread {
+  position: absolute;
+  z-index: 0;
+  left: 24%;
+  bottom: -14px;
+  width: min(540px, 78%);
+  height: auto;
+  fill: none;
+  stroke: var(--season-thread);
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  opacity: 0.62;
+  pointer-events: none;
+}
+
+.colPage[data-motion="on"] .colHeroThread path {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: col-thread-draw 760ms var(--ease-in-out) 140ms forwards;
+}
+
+.colHeroCorner {
+  position: absolute;
+  z-index: 0;
+  right: 16px;
+  bottom: 16px;
+  width: 96px;
+  height: 96px;
+  color: rgb(255 255 255 / 0.36);
+  pointer-events: none;
+}
+
+.colHeroText {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: clamp(28px, 4.4vw, 60px) clamp(24px, 4vw, 52px);
+}
+
+.colHeroKicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--season-kicker);
+}
+
+.colIssue {
+  font-variant-numeric: tabular-nums;
+}
+
+.colHero h1 {
+  margin: 0;
+  font-family: var(--font-editorial);
+  font-size: clamp(36px, 4.8vw, 66px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+  text-wrap: balance;
+  color: #fff;
+}
+
+.colHeroLede {
+  margin: 2px 0 0;
+  max-width: 40ch;
+  font-size: clamp(15px, 1.35vw, 17px);
+  line-height: 1.55;
+  color: rgb(255 255 255 / 0.88);
+}
+
+.colHeroFoot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.colHeroRule {
+  width: 34px;
+  height: 1px;
+  background: rgb(255 255 255 / 0.42);
+  flex: none;
+}
+
+.colHeroCount {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: rgb(255 255 255 / 0.82);
+}
+
+/* Hero typography: support beats of the viewfinder lock (see "Signature" below). */
+
+/* Lookbook Multi-Plate Stage (no harsh white block on colored bg) */
+.colHeroStage {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: clamp(24px, 3vw, 40px) clamp(24px, 3.6vw, 48px) clamp(24px, 3vw, 40px) 0;
+}
+
+.colHeroPlate {
+  margin: 0;
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--season-paper);
+  border: 1px solid rgb(255 255 255 / 0.28);
+  box-shadow: 0 22px 48px rgb(10 12 36 / 0.34);
+}
+
+/* Main plate sits in a frame: the frame owns layout + shadow (drop-shadow follows the
+   clipped plate during the aperture reveal), the finder brackets live beside the plate. */
+.colHeroFrame {
+  position: relative;
+  width: min(304px, 76%);
+  aspect-ratio: 4 / 5;
+  justify-self: center;
+  transform: translateX(6%);
+  filter: drop-shadow(0 22px 24px rgb(10 12 36 / 0.34));
+}
+
+.colHeroPlateMain {
+  width: 100%;
+  height: 100%;
+  box-shadow: none;
+}
+
+.colHeroFinder {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  color: var(--season-thread);
+}
+
+.colHeroFinder > span {
+  --fx: 1;
+  --fy: 1;
+  position: absolute;
+  width: 50%;
+  height: 50%;
+  opacity: 0.72;
+}
+
+.colHeroFinder > span::before {
+  content: "";
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border: 0 solid currentColor;
+}
+
+.colHeroFinder > [data-c="tl"] { top: 0; left: 0; }
+.colHeroFinder > [data-c="tr"] { top: 0; right: 0; --fx: -1; }
+.colHeroFinder > [data-c="bl"] { bottom: 0; left: 0; --fy: -1; }
+.colHeroFinder > [data-c="br"] { bottom: 0; right: 0; --fx: -1; --fy: -1; }
+.colHeroFinder > [data-c="tl"]::before { top: -10px; left: -10px; border-top-width: 2px; border-left-width: 2px; border-top-left-radius: 3px; }
+.colHeroFinder > [data-c="tr"]::before { top: -10px; right: -10px; border-top-width: 2px; border-right-width: 2px; border-top-right-radius: 3px; }
+.colHeroFinder > [data-c="bl"]::before { bottom: -10px; left: -10px; border-bottom-width: 2px; border-left-width: 2px; border-bottom-left-radius: 3px; }
+.colHeroFinder > [data-c="br"]::before { bottom: -10px; right: -10px; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 3px; }
+
+.colHeroPlateSub {
+  position: absolute;
+  left: clamp(8px, 2vw, 24px);
+  bottom: clamp(16px, 2.5vw, 30px);
+  width: min(142px, 34%);
+  aspect-ratio: 4 / 5;
+  border-radius: 10px;
+  border: 1px solid rgb(255 255 255 / 0.38);
+  box-shadow: 0 18px 36px rgb(10 12 36 / 0.38);
+}
+
+.colHeroImg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.colHero[data-media-mode="studio"] .colHeroPlateMain .colHeroImg {
+  object-fit: contain;
+  padding: 14px;
+  mix-blend-mode: multiply;
+}
+
+.colHero[data-media-mode="studio"] .colHeroPlateSub .colHeroImg {
+  object-fit: contain;
+  padding: 6px;
+  mix-blend-mode: multiply;
+  transform: scale(var(--col-sub-scale, 1));
+}
+
+.colHero[data-media-mode="studio"] .colHeroPlate {
+  background: radial-gradient(circle at 50% 42%, var(--season-paper) 46%, color-mix(in srgb, var(--season-paper) 88%, var(--season-accent)) 100%);
+}
+
+.colHero[data-media-mode="studio"] .colHeroPlateMain[data-look="true"] {
+  background: color-mix(in srgb, var(--season-paper) 22%, #181a2c);
+}
+
+.colHero[data-media-mode="studio"] .colHeroPlateMain[data-look="true"] .colHeroImg {
+  object-fit: cover;
+  object-position: var(--look-pos, 50% 45%);
+  padding: 0;
+  mix-blend-mode: normal;
+}
+
+.colHero[data-media-mode="portrait"] .colHeroImg {
+  object-fit: cover;
+  object-position: 50% 18%;
+  transform: scale(1.08);
+}
+
+.colHero[data-media-mode="portrait"] .colHeroPlate {
+  background: #23192a;
+}
+
+
+.colHero.colSkel {
+  min-height: 360px;
+  background: var(--st-select);
+  box-shadow: none;
+}
+
+/* ---------- Product Grid Polish & First-Viewport Stagger ---------- */
+.colPage .colProducts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 28px 22px;
+}
+
+.colProductSlot {
+  min-width: 0;
+}
+
+.colPage[data-motion="on"] .colProductEnter {
+  animation: col-card-enter 400ms var(--ease-out) var(--slot-delay, 0ms) both;
+}
+
+.colPage .cat-product-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.colPage .cat-product-photo {
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--st-line) 75%, transparent);
+  background: var(--season-card-mat);
+  transition: border-color 180ms ease;
+}
+
+.colPage .cat-product-photo img {
+  transition: transform 380ms var(--ease-out);
+}
+
+.colPage[data-media-mode="studio"] .cat-product-photo img {
+  object-fit: contain;
+  padding: 10px;
+  mix-blend-mode: multiply;
+}
+
+.colPage[data-media-mode="portrait"] .cat-product-photo img {
+  object-fit: cover;
+  object-position: 50% 16%;
+  transform: scale(1.07);
+}
+
+.colPage .cat-product-name {
+  transition: color 160ms ease;
+}
+
+.colPage .cat-favorite {
+  touch-action: manipulation;
+  transition: transform 140ms var(--ease-out), background-color 160ms ease;
+}
+
+.colPage .cat-favorite:active {
+  transform: scale(0.92);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .colPage .cat-product-card:hover .cat-product-photo {
+    border-color: color-mix(in srgb, var(--season-accent) 60%, var(--st-line));
+  }
+  .colPage .cat-product-card:hover .cat-product-photo img {
+    transform: scale(1.035);
+  }
+  .colPage[data-media-mode="portrait"] .cat-product-card:hover .cat-product-photo img {
+    transform: scale(1.105);
+  }
+  .colPage .cat-product-card:hover .cat-product-name {
+    color: var(--season-accent);
+  }
+}
+
+/* ---------- Keyframes ---------- */
+@keyframes col-thread-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes col-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes col-plate-sub {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes col-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* ---------- Signature: viewfinder lock (collection detail hero) ----------
+   One authored moment, ~900 ms in total. The plate opens from an aperture while the four
+   finder brackets ride the clip edge and lock onto the frame; the headline comes into
+   focus; lede, count and the sub plate follow; the first product row rises last.
+     0 ms   plate aperture + brackets   640 ms  clip-path + scale  (lead)
+    40 ms   season label wipe           420 ms  clip-path          (support)
+    90 ms   headline focus              600 ms  blur 6px->0 + rise (support)
+   200 ms   lede                        460 ms  rise 10px
+   260 ms   count                       380 ms  fade
+   320 ms   sub plate                   480 ms  rise + scale
+   300 ms+  product row (stagger 0-210) 400 ms  (see HERO_LEAD_MS)
+   The lead (aperture + brackets) uses --ease-drawer so the open reads deliberate rather
+   than front-loaded; the supporting text uses --ease-out. Fills are `backwards` where the end state equals the
+   resting style, so no clip/filter lingers after the moment. Gated by no-preference + data-motion; the default state
+   is fully visible, so a failed or skipped animation never hides content. */
+@keyframes col-aperture {
+  from { clip-path: inset(18% 14% round 6px); }
+  to { clip-path: inset(0 round 12px); }
+}
+@keyframes col-aperture-img {
+  from { scale: 1.14; }
+  to { scale: 1; }
+}
+@keyframes col-finder-lock {
+  0% { opacity: 0; translate: calc(var(--fx) * 28%) calc(var(--fy) * 36%); }
+  22% { opacity: 1; }
+  78% { opacity: 1; }
+  100% { opacity: 0.72; translate: 0 0; }
+}
+@keyframes col-label-wipe {
+  from { opacity: 0; clip-path: inset(0 100% 0 0); }
+  to { opacity: 1; clip-path: inset(0 0 0 0); }
+}
+@keyframes col-focus {
+  from { opacity: 0; filter: blur(6px); transform: translateY(0.28em); }
+  to { opacity: 1; filter: blur(0); transform: translateY(0); }
+}
+@keyframes col-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .colPage[data-motion="on"] .colHeroPlateMain {
+    animation: col-aperture 640ms var(--ease-drawer) backwards;
+  }
+  .colPage[data-motion="on"] .colHeroPlateMain .colHeroImg {
+    animation: col-aperture-img 640ms var(--ease-drawer) backwards;
+  }
+  .colPage[data-motion="on"] .colHeroFinder > span {
+    animation: col-finder-lock 640ms var(--ease-drawer) backwards;
+  }
+  /* backwards fill: the clip is dropped once the wipe ends, so diacritics never stay cut. */
+  .colPage[data-motion="on"] .colHeroKicker {
+    animation: col-label-wipe 420ms var(--ease-out) 40ms backwards;
+  }
+  .colPage[data-motion="on"] .colHero h1 {
+    animation: col-focus 600ms var(--ease-out) 90ms backwards;
+  }
+  .colPage[data-motion="on"] .colHeroLede {
+    animation: col-rise 460ms var(--ease-out) 200ms backwards;
+  }
+  .colPage[data-motion="on"] .colHeroFoot {
+    animation: col-fade 380ms var(--ease-out) 260ms backwards;
+  }
+  .colPage[data-motion="on"] .colHeroPlateSub {
+    animation: col-plate-sub 480ms var(--ease-out) 320ms backwards;
+  }
+}
+
+/* Reduced motion: no movement, one gentle fade of the framed plate. useHomeMotion turns
+   .colPage[data-motion] off under reduce, so this keys on the media query alone; the
+   explicit site toggle (html[data-motion="off"]) still removes it entirely. */
+@media (prefers-reduced-motion: reduce) {
+  .colPage .colHeroFrame {
+    animation: col-fade 200ms ease backwards !important;
+  }
+}
+html[data-motion="off"] .colHeroFrame {
+  animation: none !important;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1100px) {
+  .colPage .colProducts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .colHead {
+    margin-bottom: 24px;
+    padding-bottom: 16px;
+  }
+  .colGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  .colThread {
+    display: none;
+  }
+  .colHero {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    gap: 0;
+    margin-bottom: 28px;
+  }
+  .colHero > .colSleighSky {
+    --col-sleigh-width: clamp(136px, 40vw, 164px);
+    --col-sleigh-top: 8px;
+  }
+  .colHeroStage {
+    order: -1;
+    padding: 24px 20px 6px;
+  }
+  .colHeroFrame {
+    width: min(214px, 60%);
+    transform: translateX(8%);
+  }
+  .colHeroFinder > span::before {
+    width: 16px;
+    height: 16px;
+  }
+  .colHeroFinder > [data-c="tl"]::before { top: -8px; left: -8px; }
+  .colHeroFinder > [data-c="tr"]::before { top: -8px; right: -8px; }
+  .colHeroFinder > [data-c="bl"]::before { bottom: -8px; left: -8px; }
+  .colHeroFinder > [data-c="br"]::before { bottom: -8px; right: -8px; }
+  .colHero[data-media-mode="studio"] .colHeroPlateMain[data-look="true"] .colHeroImg {
+    object-position: var(--look-pos-m, var(--look-pos, 50% 45%));
+  }
+  .colHeroPlateSub {
+    left: 20px;
+    bottom: 10px;
+    width: min(98px, 28%);
+  }
+  .colHeroText {
+    padding: 18px 20px 26px;
+    gap: 10px;
+  }
+  .colHero[data-season="autumn-winter"] .colHeroStage,
+  .colHero[data-season="autumn-winter"][data-has-media="false"] .colHeroText {
+    padding-top: 52px;
+  }
+  .colHeroThread {
+    left: 22%;
+    bottom: -26px;
+    width: 90%;
+    opacity: 0.42;
+  }
+  .colHeroCorner {
+    width: 68px;
+    height: 68px;
+    right: 12px;
+    bottom: 12px;
+  }
+  .colPage .colProducts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 14px;
+  }
+}
+
+/* ---------- Reduced Motion & Transparency ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .colCard,
+  .colTile img,
+  .colCardWash,
+  .colLink,
+  .colCrumb a,
+  .colArrow,
+  .colArrowBack,
+  .colBtn,
+  .colPage .cat-product-photo,
+  .colPage .cat-product-photo img,
+  .colPage .cat-product-name,
+  .colPage .cat-favorite {
+    transition: opacity 150ms ease, color 150ms ease, border-color 150ms ease !important;
+  }
+  .colHeroKicker,
+  .colHero h1,
+  .colHeroLede,
+  .colHeroFoot,
+  .colHeroPlateMain,
+  .colHeroPlateMain .colHeroImg,
+  .colHeroPlateSub,
+  .colHeroFinder > span,
+  .colProductEnter,
+  .colIndexEnter,
+  .colThread path,
+  .colHeroThread path {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+}
+
+html[data-motion="off"] .colCard,
+html[data-motion="off"] .colTile img,
+html[data-motion="off"] .colCardWash,
+html[data-motion="off"] .colLink,
+html[data-motion="off"] .colCrumb a,
+html[data-motion="off"] .colArrow,
+html[data-motion="off"] .colArrowBack,
+html[data-motion="off"] .colBtn,
+html[data-motion="off"] .colPage .cat-product-photo,
+html[data-motion="off"] .colPage .cat-product-photo img,
+html[data-motion="off"] .colPage .cat-product-name,
+html[data-motion="off"] .colPage .cat-favorite {
+  transition: opacity 150ms ease, color 150ms ease, border-color 150ms ease !important;
+}
+
+html[data-motion="off"] .colHeroKicker,
+html[data-motion="off"] .colHero h1,
+html[data-motion="off"] .colHeroLede,
+html[data-motion="off"] .colHeroFoot,
+html[data-motion="off"] .colHeroPlateMain,
+html[data-motion="off"] .colHeroPlateMain .colHeroImg,
+html[data-motion="off"] .colHeroPlateSub,
+html[data-motion="off"] .colHeroFinder > span,
+html[data-motion="off"] .colProductEnter,
+html[data-motion="off"] .colIndexEnter,
+html[data-motion="off"] .colThread path,
+html[data-motion="off"] .colHeroThread path {
+  animation: none !important;
+  stroke-dashoffset: 0 !important;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .colHeroPlate,
+  .colHeroPlateSub {
+    border-color: rgb(255 255 255 / 0.72);
+  }
+}
+
+/* ---------- Scroll-driven reveals (progressive enhancement, no JS) ----------
+   Rows below the first viewport ease in once as they enter; content is fully
+   visible where animation-timeline is unsupported or motion is reduced/off. */
+@keyframes col-scroll-in {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes col-plate-drift {
+  to { translate: 0 -14px; }
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .colPage[data-motion="on"] .colProductScroll,
+    .colPage[data-motion="on"] .colIndexScroll {
+      animation: col-scroll-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 38%;
+    }
+    .colPage[data-motion="on"] .colHeroStage {
+      animation: col-plate-drift linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0 480px;
+    }
+  }
+}
+html[data-motion="off"] .colProductScroll,
+html[data-motion="off"] .colIndexScroll,
+html[data-motion="off"] .colHeroStage {
+  animation: none !important;
+}

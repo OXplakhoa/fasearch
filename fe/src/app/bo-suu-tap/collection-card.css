@@ -1,0 +1,618 @@
+/* Shared seasonal tokens, collection cards, and ambient particle layers.
+ * Used by both /bo-suu-tap pages and the homepage Seasonal Collections grid. */
+
+.colPage,
+[data-season="default"] {
+  --season-hero-bg: linear-gradient(128deg, #2721a8 0%, #3730d8 56%, #4b43e6 100%);
+  --season-kicker: #d6ef72;
+  --season-thread: #d6ef72;
+  --season-paper: #f3f2ed;
+  --season-card-mat: #f5f4ef;
+  --season-accent: #3730d8;
+  --season-wash: rgb(55 48 216 / 0.14);
+}
+
+[data-season="autumn-winter"] {
+  --season-hero-bg:
+    radial-gradient(64% 88% at 86% 16%, rgb(156 184 255 / 0.24) 0%, transparent 66%),
+    radial-gradient(52% 68% at 14% 92%, rgb(17 19 64 / 0.52) 0%, transparent 72%),
+    linear-gradient(128deg, #1a1a5e 0%, #2a2898 52%, #3940b8 100%);
+  --season-kicker: #c2dcff;
+  --season-thread: #b7d4ff;
+  --season-paper: #edf1f8;
+  --season-card-mat: #f0f3f8;
+  --season-accent: #2e42b8;
+  --season-wash: rgb(46 66 184 / 0.16);
+}
+
+/* Xuân Hè "Biển và nắng": deep sea blue under the copy, warming to sunlight at the top right. */
+[data-season="spring-summer"] {
+  --season-hero-bg:
+    radial-gradient(46% 64% at 94% 4%, rgb(255 206 112 / 0.5) 0%, rgb(255 178 92 / 0.18) 46%, transparent 72%),
+    radial-gradient(54% 72% at 10% 96%, rgb(4 30 74 / 0.5) 0%, transparent 72%),
+    linear-gradient(126deg, #0a3474 0%, #0d5390 50%, #13689c 100%);
+  --season-kicker: #ffe08a;
+  --season-thread: #d6ef72;
+  --season-paper: #f6f4eb;
+  --season-card-mat: #f6f4ec;
+  --season-accent: #0c6a9e;
+  --season-wash: rgb(255 206 112 / 0.2);
+}
+
+[data-season="lunar-new-year"] {
+  --season-hero-bg:
+    radial-gradient(60% 85% at 82% 18%, rgb(246 202 86 / 0.24) 0%, transparent 62%),
+    radial-gradient(56% 74% at 16% 86%, rgb(148 34 62 / 0.44) 0%, transparent 70%),
+    linear-gradient(130deg, #221c74 0%, #4b1e68 50%, #7d2549 100%);
+  --season-kicker: #f8d474;
+  --season-thread: #f6ca56;
+  --season-paper: #f6efe4;
+  --season-card-mat: #f5efe6;
+  --season-accent: #9b2646;
+  --season-wash: rgb(155 38 70 / 0.18);
+}
+
+[data-season="holiday"] {
+  --season-hero-bg:
+    radial-gradient(62% 84% at 84% 16%, rgb(232 243 139 / 0.22) 0%, transparent 64%),
+    radial-gradient(54% 70% at 12% 88%, rgb(125 84 232 / 0.34) 0%, transparent 70%),
+    linear-gradient(128deg, #181458 0%, #2c259c 50%, #4d35bf 100%);
+  --season-kicker: #e8f38b;
+  --season-thread: #e5d8ff;
+  --season-paper: #f2f0f8;
+  --season-card-mat: #f3f1f8;
+  --season-accent: #4c33bd;
+  --season-wash: rgb(76 51 189 / 0.17);
+}
+
+html[data-theme="dark"] .colPage,
+html[data-theme="dark"] [data-season="default"] {
+  --season-hero-bg: linear-gradient(128deg, #17145c 0%, #241f72 56%, #312c8e 100%);
+  --season-paper: #dfded8;
+  --season-card-mat: #dfded8;
+  --season-accent: #b4b0ff;
+}
+
+html[data-theme="dark"] [data-season="autumn-winter"] {
+  --season-hero-bg:
+    radial-gradient(64% 88% at 86% 16%, rgb(142 174 255 / 0.18) 0%, transparent 66%),
+    linear-gradient(128deg, #101240 0%, #1d1e68 54%, #2a338c 100%);
+  --season-paper: #dce2ed;
+  --season-card-mat: #dde2ec;
+  --season-accent: #9ec0ff;
+}
+
+html[data-theme="dark"] [data-season="spring-summer"] {
+  --season-hero-bg:
+    radial-gradient(46% 64% at 94% 4%, rgb(255 196 104 / 0.3) 0%, rgb(255 170 88 / 0.1) 46%, transparent 72%),
+    linear-gradient(126deg, #061f4c 0%, #0a3769 52%, #0f4f7f 100%);
+  --season-paper: #e4e0d5;
+  --season-card-mat: #e4e0d5;
+  --season-accent: #7fcdf0;
+}
+
+html[data-theme="dark"] [data-season="lunar-new-year"] {
+  --season-hero-bg:
+    radial-gradient(60% 85% at 82% 18%, rgb(246 202 86 / 0.19) 0%, transparent 62%),
+    linear-gradient(130deg, #16124d 0%, #37164d 52%, #591a36 100%);
+  --season-paper: #e3dcd0;
+  --season-card-mat: #e3dcd0;
+  --season-accent: #f4c668;
+}
+
+html[data-theme="dark"] [data-season="holiday"] {
+  --season-hero-bg:
+    radial-gradient(62% 84% at 84% 16%, rgb(232 243 139 / 0.16) 0%, transparent 64%),
+    linear-gradient(128deg, #110e3f 0%, #1f196e 52%, #372588 100%);
+  --season-paper: #dedce8;
+  --season-card-mat: #dedce8;
+  --season-accent: #cbbdff;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .colPage,
+  html:not([data-theme="light"]) [data-season="default"] {
+    --season-hero-bg: linear-gradient(128deg, #17145c 0%, #241f72 56%, #312c8e 100%);
+    --season-paper: #dfded8;
+    --season-card-mat: #dfded8;
+    --season-accent: #b4b0ff;
+  }
+
+  html:not([data-theme="light"]) [data-season="autumn-winter"] {
+    --season-hero-bg:
+      radial-gradient(64% 88% at 86% 16%, rgb(142 174 255 / 0.18) 0%, transparent 66%),
+      linear-gradient(128deg, #101240 0%, #1d1e68 54%, #2a338c 100%);
+    --season-paper: #dce2ed;
+    --season-card-mat: #dde2ec;
+    --season-accent: #9ec0ff;
+  }
+
+  html:not([data-theme="light"]) [data-season="spring-summer"] {
+    --season-hero-bg:
+      radial-gradient(46% 64% at 94% 4%, rgb(255 196 104 / 0.3) 0%, rgb(255 170 88 / 0.1) 46%, transparent 72%),
+      linear-gradient(126deg, #061f4c 0%, #0a3769 52%, #0f4f7f 100%);
+    --season-paper: #e4e0d5;
+    --season-card-mat: #e4e0d5;
+    --season-accent: #7fcdf0;
+  }
+
+  html:not([data-theme="light"]) [data-season="lunar-new-year"] {
+    --season-hero-bg:
+      radial-gradient(60% 85% at 82% 18%, rgb(246 202 86 / 0.19) 0%, transparent 62%),
+      linear-gradient(130deg, #16124d 0%, #37164d 52%, #591a36 100%);
+    --season-paper: #e3dcd0;
+    --season-card-mat: #e3dcd0;
+    --season-accent: #f4c668;
+  }
+
+  html:not([data-theme="light"]) [data-season="holiday"] {
+    --season-hero-bg:
+      radial-gradient(62% 84% at 84% 16%, rgb(232 243 139 / 0.16) 0%, transparent 64%),
+      linear-gradient(128deg, #110e3f 0%, #1f196e 52%, #372588 100%);
+    --season-paper: #dedce8;
+    --season-card-mat: #dedce8;
+    --season-accent: #cbbdff;
+  }
+}
+
+/* ---------- Collection card & mosaic ---------- */
+.colCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 100%;
+  border: 1px solid var(--st-line);
+  border-radius: 14px;
+  background: var(--st-surface);
+  color: inherit;
+  text-decoration: none;
+  overflow: hidden;
+  /* clip (not a scroll container) so the viewfinder corner below can stick under the header */
+  overflow: clip;
+  touch-action: manipulation;
+  transition:
+    border-color 200ms var(--ease-out),
+    transform 220ms var(--ease-out),
+    box-shadow 220ms var(--ease-out);
+}
+
+.colCard:focus-visible {
+  outline: 2px solid var(--st-focus);
+  outline-offset: 3px;
+}
+
+.colMosaicWrap {
+  --col-vf-top: 88px; /* sticky customer header height (.chHeader --ch-h) */
+  position: relative;
+  display: block;
+  overflow: hidden;
+  overflow: clip;
+  background: var(--season-paper);
+}
+
+.colMosaic {
+  display: grid;
+  grid-template-columns: 1.42fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 0;
+  aspect-ratio: 16 / 10;
+  background: var(--season-paper);
+}
+
+.colCard[data-media-mode="portrait"] .colMosaic {
+  gap: 1px;
+}
+
+.colTile {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: var(--season-paper);
+}
+
+.colTileHero[data-look="true"] {
+  background: color-mix(in srgb, var(--season-paper) 78%, var(--season-accent) 22%);
+}
+
+.colTile img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transition: transform 420ms var(--ease-out);
+}
+
+.colCard[data-media-mode="studio"] .colTile img {
+  object-fit: contain;
+  padding: 10px;
+  mix-blend-mode: multiply;
+}
+
+.colCard[data-media-mode="studio"] .colTileHero img {
+  padding: 14px;
+}
+
+.colCard[data-media-mode="studio"] .colTileHero[data-look="true"] img {
+  object-fit: cover;
+  object-position: var(--look-pos, 50% 45%);
+  padding: 0;
+  mix-blend-mode: normal;
+  transform: scale(1);
+}
+
+.colCard[data-media-mode="studio"] .colTileSub img {
+  padding: 0;
+  transform: scale(var(--col-cutout-scale, 0.94));
+}
+
+.colCard[data-media-mode="portrait"] .colTile img {
+  object-fit: cover;
+  object-position: 50% 18%;
+  transform: scale(1.07);
+}
+
+.colTileHero {
+  grid-row: 1 / span 2;
+}
+
+.colCardWash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(150deg, var(--season-wash) 0%, transparent 65%);
+  opacity: 0.45;
+  transition: opacity 220ms ease;
+}
+
+.colCardAmbient {
+  z-index: 2;
+}
+
+.colBody {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 20px 22px 22px;
+  flex: 1;
+}
+
+.colKicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--season-accent);
+}
+
+.colSeasonDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.colKickerSep {
+  opacity: 0.5;
+}
+
+.colName {
+  font-family: var(--font-editorial);
+  font-size: clamp(22px, 2.2vw, 30px);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.18;
+}
+
+.colDesc {
+  color: var(--st-ink-soft);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.colMeta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid color-mix(in srgb, var(--st-line) 75%, transparent);
+  color: var(--st-ink-soft);
+  font-size: 13px;
+}
+
+.colCount {
+  font-variant-numeric: tabular-nums;
+}
+
+.colCta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--season-accent);
+  font-weight: 600;
+}
+
+.colArrow {
+  display: inline-block;
+  transition: transform 200ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .colCard:hover {
+    border-color: color-mix(in srgb, var(--season-accent) 65%, var(--st-line));
+    transform: translateY(-2px);
+    box-shadow: 0 14px 32px rgb(16 18 40 / 0.1);
+  }
+  html[data-theme="dark"] .colCard:hover {
+    box-shadow: 0 16px 36px rgb(0 0 0 / 0.42);
+  }
+  .colCard:hover .colTile img {
+    transform: scale(1.035);
+  }
+  .colCard[data-media-mode="studio"]:hover .colTileHero[data-look="true"] img {
+    transform: scale(1.035);
+  }
+  .colCard[data-media-mode="studio"]:hover .colTileSub img {
+    transform: scale(calc(var(--col-cutout-scale, 0.94) * 1.035));
+  }
+  .colCard[data-media-mode="portrait"]:hover .colTile img {
+    transform: scale(1.105);
+  }
+  .colCard:hover .colCardWash {
+    opacity: 0.85;
+  }
+  .colCard:hover .colArrow {
+    transform: translateX(4px);
+  }
+}
+
+.colCard:active {
+  transform: scale(0.985);
+}
+
+.colSkel {
+  background: var(--st-select);
+  border-color: transparent;
+  min-height: 360px;
+  display: block;
+  border-radius: 14px;
+}
+
+/* Seasonal ornaments use the same SVGs in motion and at rest. */
+.colAmbient {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.colMosaicWrap[data-scene-season] {
+  isolation: isolate;
+}
+
+.colMosaicWrap[data-scene-season] .colTile img {
+  z-index: 1;
+}
+
+.colMosaicWrap[data-scene-season] .colCardWash {
+  z-index: 2;
+}
+
+.colMosaicWrap > .colSleighSky {
+  --col-sleigh-width: clamp(156px, 19vw, 224px);
+  --col-sleigh-top: 12%;
+  z-index: 0;
+  color: color-mix(in srgb, var(--season-accent) 35%, var(--st-brand));
+}
+
+.colSleighFlight {
+  position: absolute;
+  top: var(--col-sleigh-top);
+  inset-inline: 0;
+  opacity: 0.16;
+  transform: translateX(14%);
+}
+
+.colSleighFlight svg {
+  display: block;
+  width: var(--col-sleigh-width);
+  height: auto;
+}
+
+@media (max-width: 760px) {
+  .colCard[data-media-mode="studio"] .colTileHero[data-look="true"] img {
+    object-position: var(--look-pos-m, var(--look-pos, 50% 45%));
+  }
+  .colMosaicWrap > .colSleighSky {
+    --col-sleigh-width: clamp(132px, 42vw, 170px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .colSleighFlight {
+    animation: col-sleigh-cross 24s linear -8s infinite paused;
+  }
+
+  html:not([data-motion="off"]) .colSleighSky[data-in-view] .colSleighFlight {
+    animation-play-state: running;
+  }
+}
+
+@keyframes col-sleigh-cross {
+  0% {
+    transform: translate(calc(-1 * var(--col-sleigh-width)), 4px);
+  }
+  38% {
+    transform: translate(calc(38% - var(--col-sleigh-width) * 0.62), -5px);
+  }
+  64% {
+    transform: translate(calc(64% - var(--col-sleigh-width) * 0.36), -3px);
+  }
+  100% {
+    transform: translate(100%, 5px);
+  }
+}
+
+.colParticle {
+  position: absolute;
+  color: #e9f1ff;
+  opacity: 0.34;
+  transform: rotate(var(--col-angle));
+}
+
+.colParticle:nth-child(3n) {
+  opacity: 0.23;
+}
+
+.colParticle:nth-child(3n + 2) {
+  --col-drift-x: -17px;
+  --col-turn: -20deg;
+  opacity: 0.5;
+}
+
+.colParticle svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.colAmbient[data-variant="card"] .colParticle { color: #5266a9; }
+.colParticle svg[data-motif="star"] { color: #f8e7ad; }
+.colMotifOak { fill: #f0ad79; stroke: #9c512b; stroke-width: 0.8; }
+.colMotifLeaf { fill: #d6eaa5; stroke: #647f43; stroke-width: 0.8; }
+.colMotifPetal { fill: #ffdddf; }
+.colMotifFold { fill: #da8b9b; }
+.colMotifBlossom { fill: #ffdc7d; stroke: #b47936; stroke-width: 0.6; }
+.colMotifMai { fill: #f8d474; stroke: #b47936; stroke-width: 0.6; }
+.colMotifStamens { fill: none; stroke: #945227; stroke-width: 1.3; stroke-linecap: round; }
+.colMotifVein { fill: none; stroke: #5b382a; stroke-width: 1.05; stroke-linecap: round; opacity: 0.62; }
+
+@media (width > 760px) {
+  .colParticle:nth-child(3n) svg {
+    filter: blur(0.45px);
+  }
+}
+
+@media (max-width: 760px) {
+  .colParticle:nth-child(n + 6) {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .colParticle {
+    animation: col-particle-drift calc(9s + var(--col-index) * 1.2s) ease-in-out
+      calc(var(--col-index) * -1.7s) infinite alternate;
+  }
+}
+
+@keyframes col-particle-drift {
+  from {
+    transform: translate(0, 0) rotate(var(--col-angle));
+  }
+  to {
+    transform: translate(var(--col-drift-x, 12px), 18px)
+      rotate(calc(var(--col-angle) + var(--col-turn, 26deg)));
+  }
+}
+
+@keyframes col-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .colCard,
+  .colTile img,
+  .colCardWash,
+  .colArrow {
+    transition: opacity 150ms ease, color 150ms ease, border-color 150ms ease !important;
+  }
+}
+
+html[data-motion="off"] .colCard,
+html[data-motion="off"] .colTile img,
+html[data-motion="off"] .colCardWash,
+html[data-motion="off"] .colArrow {
+  transition: opacity 150ms ease, color 150ms ease, border-color 150ms ease !important;
+}
+
+
+/* ---------- Viewfinder corners (hover/focus, echoes the hero corner motif) ---------- */
+.colMosaicWrap::before,
+.colMosaicWrap::after {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  width: 20px;
+  height: 20px;
+  border: 0 solid var(--season-accent);
+  border-radius: 3px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms var(--ease-out), transform 260ms var(--ease-out);
+}
+.colMosaicWrap::before {
+  top: 12px;
+  left: 12px;
+  border-top-width: 2px;
+  border-left-width: 2px;
+  transform: translate(6px, 6px);
+}
+/* Keep the top-left corner inside the visible part of the frame: when the card top is
+   tucked under the sticky header, the corner sticks just below the header instead of
+   hiding behind it. Zero net height (negative margin-bottom) so the mosaic does not move. */
+@supports (overflow: clip) {
+  .colMosaicWrap::before {
+    position: sticky;
+    display: block;
+    box-sizing: content-box;
+    top: var(--col-vf-top);
+    margin: 0 0 -22px 12px; /* 20px box + 2px top border */
+    translate: 0 12px;
+  }
+}
+@media (max-width: 760px) {
+  .colMosaicWrap {
+    --col-vf-top: 72px;
+  }
+}
+.colMosaicWrap::after {
+  right: 12px;
+  bottom: 12px;
+  border-right-width: 2px;
+  border-bottom-width: 2px;
+  transform: translate(-6px, -6px);
+}
+@media (hover: hover) and (pointer: fine) {
+  .colCard:hover .colMosaicWrap::before,
+  .colCard:hover .colMosaicWrap::after {
+    opacity: 0.85;
+    transform: none;
+  }
+}
+.colCard:focus-visible .colMosaicWrap::before,
+.colCard:focus-visible .colMosaicWrap::after {
+  opacity: 0.85;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .colMosaicWrap::before,
+  .colMosaicWrap::after { transition: opacity 150ms ease !important; transform: none !important; }
+}
+html[data-motion="off"] .colMosaicWrap::before,
+html[data-motion="off"] .colMosaicWrap::after { transition: opacity 150ms ease !important; transform: none !important; }

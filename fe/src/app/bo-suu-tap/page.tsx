@@ -1,14 +1,18 @@
-import { Suspense } from "react";
-import { CatalogListing, type ListingVariant } from "../nam/catalog-listing";
+import { redirect } from "next/navigation";
+import { getT } from "@/i18n/server";
+import { CollectionsIndex } from "./collections-index";
 
-export const metadata = { title: "Bộ sưu tập | FaSearch" };
+export async function generateMetadata() {
+  const t = await getT();
+  return { title: t("Bộ sưu tập | FaSearch") };
+}
 
-const variant: ListingVariant = { shell: "/bo-suu-tap", title: "Bộ sưu tập theo thương hiệu", note: "Sản phẩm được nhóm theo thương hiệu thật trong cửa hàng. Chọn một thương hiệu để xem bộ sưu tập của hãng.", brandLinks: true };
-
-export default function Page() {
-  return (
-    <Suspense fallback={<p>Đang tải…</p>}>
-      <CatalogListing variant={variant} />
-    </Suspense>
-  );
+export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const params = await searchParams;
+  const legacy = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (typeof value === "string") legacy.set(key, value);
+  }
+  if (legacy.size > 0) redirect(`/bo-suu-tap/thuong-hieu?${legacy.toString()}`);
+  return <CollectionsIndex />;
 }

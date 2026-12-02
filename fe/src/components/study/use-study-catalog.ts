@@ -119,7 +119,7 @@ export function useStudyCatalog(direction: "a" | "b") {
       .then((result) => { if (reqId.current === my) setSettled({ key: queryKey, data: result }); })
       .catch((err) => {
         if (c.signal.aborted || reqId.current !== my) return;
-        setSettled({ key: queryKey, error: err instanceof CatalogError ? err.message : "Không kết nối được máy chủ danh mục. Thử lại." });
+        setSettled({ key: queryKey, error: err instanceof CatalogError ? err.message : "Mạng đang chập chờn. Thử lại nhé." });
       });
     return () => c.abort();
   }, [filters, page, retry, queryKey]);

@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/provider";
 
 import { useEffect, useRef, useState } from "react";
 import { probeLogoKind } from "@/lib/logo-alpha";
@@ -33,6 +34,7 @@ const BRANDS: Brand[] = [
 ];
 
 export function BrandStrip({ motionEnabled }: { motionEnabled: boolean }) {
+  const t = useT();
   // R4-I: dải logo lấy theo bộ thương hiệu canonical của BE (cùng nguồn với filter),
   // không tự bịa mark. Hãng chưa có asset đã kiểm định → chỉ hiện chữ.
   const [beItems, setBeItems] = useState<BrandItem[] | null>(null);
@@ -180,7 +182,7 @@ export function BrandStrip({ motionEnabled }: { motionEnabled: boolean }) {
   return (
     <section className="hmBrands" id="thuong-hieu" aria-labelledby="hm-brands-title" ref={rootRef}>
       <div className="hmBrandsHead">
-        <h2 className="hmBrandsTitle" id="hm-brands-title">Cảm hứng từ các thương hiệu thời trang</h2>
+        <h2 className="hmBrandsTitle" id="hm-brands-title">{t("Cảm hứng từ các thương hiệu thời trang")}</h2>
         {/* R3: bỏ nút "Tạm dừng" độc lập. Dải tự dừng khi hover/focus/ẩn tab/ngoài
             khung nhìn; tắt hẳn bằng "Giao diện → chuyển động" trong menu theme. */}
       </div>
@@ -189,7 +191,7 @@ export function BrandStrip({ motionEnabled }: { motionEnabled: boolean }) {
         <div
           className="hmBrandsViewport"
           data-paused={running ? "false" : "true"}
-          aria-label="Dải logo thương hiệu"
+          aria-label={t("Dải logo thương hiệu")}
           onMouseEnter={() => setHoverPaused(true)}
           onMouseLeave={() => setHoverPaused(false)}
           onFocusCapture={() => setFocusWithin(true)}

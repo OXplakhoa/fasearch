@@ -1,12 +1,27 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  normalizePublicOffer,
   normalizeOffers,
+  normalizePublicOffer,
   offerDiscountLabel,
   offerValidityLabel,
 } from "../src/lib/offers.ts";
-import { isMotionEnabled, normalizeMotionPreference, readMotionPreference } from "../src/lib/home-motion.ts";
+import {
+  isMotionEnabled,
+  normalizeMotionPreference,
+  readMotionPreference,
+  writeMotionPreference,
+} from "../src/lib/home-motion.ts";
+import {
+  THEME_CHOICES,
+  THEME_CHOICE_LABELS,
+  THEME_STORAGE_KEY,
+  normalizeThemeChoice,
+  readStoredTheme,
+  resolveTheme,
+  themeBootScript,
+  writeStoredTheme,
+} from "../src/lib/theme.ts";
 
 describe("public offers contract", () => {
   it("keeps only offers with the fields the BE contract actually returns", () => {
@@ -22,7 +37,6 @@ describe("public offers contract", () => {
     });
     assert.ok(offer);
     assert.equal(offer.code, "WELCOME2026");
-    // No fabricated min/cap or saved state.
     assert.equal("minOrder" in offer, false);
     assert.equal("maxDiscount" in offer, false);
   });
@@ -37,11 +51,12 @@ describe("public offers contract", () => {
     assert.equal(result.offers.length, 1);
   });
 
-  it("labels discounts and validity only from returned data", () => {
+  it("labels discounts (including FREE_SHIP) and validity only from returned data", () => {
     const percent = normalizePublicOffer({ campaignId: 1, title: "A", code: "A1", discountType: "PHAN_TRAM", discountValue: 10 });
     const amount = normalizePublicOffer({ campaignId: 2, title: "B", code: "B1", discountType: "SO_TIEN", discountValue: 25000 });
     assert.equal(offerDiscountLabel(percent), "Giảm 10%");
     assert.match(offerDiscountLabel(amount), /25\.000/);
+    assert.equal(offerDiscountLabel({ discountType: "FREE_SHIP", discountValue: 1 }), "Miễn phí giao hàng");
     assert.equal(offerValidityLabel(percent), null);
     assert.match(offerValidityLabel(normalizePublicOffer({ campaignId: 3, title: "C", code: "C1", discountValue: 1, endAt: "2026-12-02T04:26:53" })), /^Đến /);
   });
@@ -62,86 +77,57 @@ describe("home motion preference", () => {
     assert.equal(readMotionPreference({ getItem: () => "off" }), "off");
     assert.equal(readMotionPreference({ getItem: () => { throw new Error("blocked"); } }), "auto");
   });
+
+  it("keeps the selected preference when storage writes fail", () => {
+    const blocked = { setItem: () => { throw new Error("blocked"); }, getItem: () => "auto" };
+    writeMotionPreference("off", blocked);
+    assert.equal(readMotionPreference(blocked), "off");
+    writeMotionPreference("auto", blocked);
+    assert.equal(readMotionPreference(blocked), "auto");
+    writeMotionPreference("auto", { setItem() {} });
+  });
 });
 
-// Consolidated from fe/tests/studio-theme.test.mjs; audit 2026-11-07.
-{
-// Run: node --test tests/home-benefits.test.mjs (from fe/)
-//
-// Chặn hồi quy cho lớp theme search-studio (P1): lựa chọn thiết bị, script boot
-// không flash, và việc ba bề mặt pilot thực sự dùng theme + control giao diện.
-const { describe, it } = await import("node:test");
-const { default: assert } = await import("node:assert/strict");
-
-const { THEME_CHOICE_LABELS, THEME_CHOICES, THEME_STORAGE_KEY, normalizeThemeChoice, readStoredTheme, resolveTheme, themeBootScript, writeStoredTheme } = await import("../src/lib/theme.ts");
-
-describe("lựa chọn giao diện của thiết bị", () => {
-  it("mặc định là 'system' (theo hệ điều hành)", () => {
+describe("studio theme choice & boot script", () => {
+  it("defaults to system and preserves valid choices", () => {
     assert.equal(normalizeThemeChoice(undefined), "system");
     assert.equal(normalizeThemeChoice(null), "system");
     assert.equal(normalizeThemeChoice(""), "system");
     assert.equal(normalizeThemeChoice("neon"), "system");
     assert.equal(readStoredTheme(null), "system");
-  });
-
-  it("giữ lựa chọn hợp lệ", () => {
     assert.equal(normalizeThemeChoice("light"), "light");
     assert.equal(normalizeThemeChoice("dark"), "dark");
     assert.equal(normalizeThemeChoice("system"), "system");
   });
 
-  it("đọc lựa chọn đã lưu; storage bị chặn thì không ném", () => {
-    const store = { getItem: () => "dark" };
-    assert.equal(readStoredTheme(store), "dark");
-    const blocked = {
-      getItem() {
-        throw new Error("blocked");
-      },
-    };
-    assert.equal(readStoredTheme(blocked), "system");
-  });
+  it("reads/writes stored theme safely when storage is blocked", () => {
+    assert.equal(readStoredTheme({ getItem: () => "dark" }), "dark");
+    assert.equal(readStoredTheme({ getItem() { throw new Error("blocked"); } }), "system");
 
-  it("ghi lựa chọn; storage bị chặn thì trả false", () => {
     const seen = [];
     assert.equal(writeStoredTheme("dark", { setItem: (k, v) => seen.push([k, v]) }), true);
     assert.deepEqual(seen, [[THEME_STORAGE_KEY, "dark"]]);
-    assert.equal(writeStoredTheme("light", {
-      setItem() {
-        throw new Error("blocked");
-      },
-    }), false);
+    assert.equal(writeStoredTheme("light", { setItem() { throw new Error("blocked"); } }), false);
   });
 
-  it("theme hiệu dụng theo lựa chọn + trạng thái OS", () => {
+  it("resolves theme from choice + OS state and exposes Vietnamese labels", () => {
     assert.equal(resolveTheme("light", true), "light");
     assert.equal(resolveTheme("dark", false), "dark");
     assert.equal(resolveTheme("system", true), "dark");
     assert.equal(resolveTheme("system", false), "light");
-  });
-
-  it("đủ ba lựa chọn và nhãn tiếng Việt", () => {
     assert.deepEqual(THEME_CHOICES, ["system", "light", "dark"]);
     assert.equal(THEME_CHOICE_LABELS.system, "Theo thiết bị");
     assert.equal(THEME_CHOICE_LABELS.light, "Sáng");
     assert.equal(THEME_CHOICE_LABELS.dark, "Tối");
   });
-});
 
-describe("script boot (không flash sai màu)", () => {
-  it("đọc localStorage + OS rồi đặt data-theme trước khi vẽ", () => {
+  it("boot script sets data-theme before paint without embedding secrets", () => {
     const js = themeBootScript();
-    assert.ok(js.includes(THEME_STORAGE_KEY), "phải đọc khoá lưu lựa chọn");
-    assert.ok(js.includes('setAttribute("data-theme"'), "phải đặt data-theme");
-    assert.ok(js.includes('setAttribute("data-theme-choice"'), "phải giữ lựa chọn của người dùng");
-    assert.ok(js.includes("prefers-color-scheme: dark"), "mặc định phải theo hệ điều hành");
-    assert.ok(js.includes("try{"), "lỗi storage/matchMedia không được làm hỏng trang");
-  });
-
-  it("không nhúng mật khẩu hay dữ liệu nhạy cảm", () => {
-    const js = themeBootScript();
+    assert.ok(js.includes(THEME_STORAGE_KEY));
+    assert.ok(js.includes('setAttribute("data-theme"'));
+    assert.ok(js.includes('setAttribute("data-theme-choice"'));
+    assert.ok(js.includes("prefers-color-scheme: dark"));
+    assert.ok(js.includes("try{"));
     assert.doesNotMatch(js, /password|token|secret/i);
   });
 });
-
-
-}

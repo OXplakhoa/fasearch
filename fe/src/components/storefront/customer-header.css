@@ -21,11 +21,11 @@
 
 .chHeaderInner {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(auto, 1fr) auto minmax(auto, 1fr);
   align-items: center;
-  gap: 20px;
+  gap: 18px;
   height: 100%;
-  padding: var(--ch-pad-y) clamp(20px, 4.5vw, 68px);
+  padding: var(--ch-pad-y) clamp(20px, 3.2vw, 52px);
   transition: padding 220ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
@@ -51,34 +51,33 @@
 }
 
 /* Ẩn bằng opacity để control vẫn tab tới được (giữ khả năng truy cập bàn phím);
-   `:focus-within` kéo cả cụm trở lại ngay khi có tiêu điểm. */
-.chHeader[data-compact="true"]:not([data-menu-open="true"]):not(:focus-within) .chLeft,
-.chHeader[data-compact="true"]:not([data-menu-open="true"]):not(:focus-within) .chRight {
+   `:focus-within` kéo cả cụm trở lại ngay khi có tiêu điểm (trừ khi đang cuộn bằng con trỏ). */
+.chHeader[data-compact="true"]:not([data-menu-open="true"]):is([data-pointer-scroll="true"], :not(:focus-within)) .chLeft,
+.chHeader[data-compact="true"]:not([data-menu-open="true"]):is([data-pointer-scroll="true"], :not(:focus-within)) .chRight {
   opacity: 0;
   transform: translateY(-4px);
   pointer-events: none;
 }
-.chHeader[data-compact="true"]:focus-within .chLeft,
-.chHeader[data-compact="true"]:focus-within .chRight,
-.chHeader[data-compact="true"]:focus-within .chWord {
+.chHeader[data-compact="true"]:not([data-pointer-scroll="true"]):focus-within .chLeft,
+.chHeader[data-compact="true"]:not([data-pointer-scroll="true"]):focus-within .chRight,
+.chHeader[data-compact="true"]:not([data-pointer-scroll="true"]):focus-within .chWord {
   opacity: 1;
   visibility: visible;
   transform: none;
   pointer-events: auto;
 }
-.chHeader[data-compact="true"]:focus-within .chWord { opacity: 1; transform: none; }
 
-.chHeader[data-compact="true"]:not([data-menu-open="true"]):not(:focus-within) .chWord {
+.chHeader[data-compact="true"]:not([data-menu-open="true"]):is([data-pointer-scroll="true"], :not(:focus-within)) .chWord {
   opacity: 0;
   transform: translate3d(-6px, 0, 0) scale(0.98);
   pointer-events: none;
 }
 /* dịch cả cụm brand sang trái đúng nửa wordmark → shirt mark vào giữa viewport */
-.chHeader[data-compact="true"]:not([data-menu-open="true"]):not(:focus-within) .chBrand {
+.chHeader[data-compact="true"]:not([data-menu-open="true"]):is([data-pointer-scroll="true"], :not(:focus-within)) .chBrand {
   transform: translate3d(var(--chWordShift, 0px), 0, 0);
 }
 .chHeader .chBrand { transition: transform 400ms cubic-bezier(0.23, 1, 0.32, 1); }
-.chHeader[data-compact="true"]:focus-within .chBrand { transform: none; }
+.chHeader[data-compact="true"]:not([data-pointer-scroll="true"]):focus-within .chBrand { transform: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .chHeader .chLeft, .chHeader .chRight, .chHeader .chWord { transition: none; }
@@ -87,6 +86,8 @@
 .chLeft { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .chRight { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
 .chNavAccount { display: flex; align-items: center; gap: 14px; }
+.chNavRight { display: flex; align-items: center; gap: 18px; }
+.chRightSep { width: 1px; height: 18px; background: var(--st-line); flex: 0 0 auto; margin-inline: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
   .chHeader, .chHeaderInner { transition: none; }
@@ -155,10 +156,11 @@ html[data-theme="dark"] .chHeader {
 .chNav {
   display: flex;
   align-items: center;
-  gap: 29px;
+  gap: 22px;
 }
 
-.chNav a {
+.chNav > a,
+.chNavSplit > a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -169,7 +171,8 @@ html[data-theme="dark"] .chHeader {
   white-space: nowrap;
 }
 
-.chNav a[aria-current="page"] {
+.chNav > a[aria-current="page"],
+.chNavSplit > a[aria-current="page"] {
   color: var(--st-ink);
   text-decoration: underline;
   text-decoration-color: var(--st-brand-text);
@@ -233,6 +236,37 @@ html[data-theme="dark"] .chHeader {
   font-variant-numeric: tabular-nums;
 }
 
+/* Giỏ vừa tăng: số nảy lên rồi về (transform) và nền lóe màu thương hiệu
+   (màu). Hiếm gặp (mỗi lần thêm vào giỏ), không đổi kích thước layout. */
+.chCartCount[data-bump] {
+  animation: ch-cart-bump 420ms var(--ease-out) both, ch-cart-flash 900ms var(--ease-out) both;
+}
+@keyframes ch-cart-bump {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.32) translateY(-1px); }
+  100% { transform: scale(1); }
+}
+@keyframes ch-cart-flash {
+  0%, 25% { background-color: var(--st-brand, #3730d8); color: #fff; }
+  100% { background-color: var(--st-select); }
+}
+/* Giảm chuyển động: bỏ nảy, giữ lóe màu để vẫn thấy giỏ đã đổi. */
+@media (prefers-reduced-motion: reduce) {
+  .chCartCount[data-bump] { animation: ch-cart-flash 900ms ease-out both !important; }
+}
+html[data-motion="off"] .chCartCount[data-bump] { animation: ch-cart-flash 900ms ease-out both !important; }
+/* Fly-to-cart (lib/fly-to-cart.ts): header thu gọn (mobile, đang cuộn) hiện lại cụm
+   giỏ trong lúc ảnh bay để có chỗ đáp, rồi tự ẩn lại theo transition sẵn có. */
+.chHeader[data-compact="true"] .chRight:has(.chCart[data-flight]) {
+  opacity: 1 !important;
+  transform: none !important;
+}
+/* Fly-to-cart (lib/fly-to-cart.ts): số nảy + lóe màu đúng lúc ảnh đáp vào giỏ. */
+.chCart[data-flight] .chCartCount[data-bump] {
+  animation-delay: var(--fa-land, 0ms), var(--fa-land, 0ms);
+  animation-fill-mode: none, none;
+}
+
 .chMobile {
   position: relative;
   display: none;
@@ -262,11 +296,17 @@ html[data-theme="dark"] .chHeader {
   position: absolute;
   z-index: 30;
   top: calc(100% + 8px);
-  right: 0;
+  left: 0;
+  right: auto;
   display: grid;
-  width: 190px;
-  padding: 6px;
-  border-radius: 8px;
+  gap: 2px;
+  width: min(358px, calc(100vw - 32px));
+  max-height: calc(100dvh - var(--ch-h, 72px) - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px;
+  border: 1px solid var(--st-line);
+  border-radius: 14px;
   background: var(--st-raised);
   box-shadow: var(--ch-shadow);
 }
@@ -290,8 +330,33 @@ html[data-theme="dark"] .chHeader {
   align-items: center;
 }
 
+.chOffersLabel {
+  display: inline-block;
+  position: relative;
+}
+
+.chOffers[data-live="true"] {
+  color: var(--st-brand-text);
+}
+
+.chOffers[data-live="true"] .chOffersLabel {
+  padding-inline-end: 12px;
+}
+
+.chOffersDot {
+  position: absolute;
+  inset-inline-end: 1px;
+  inset-block-start: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--st-citron, #d6ef72);
+  box-shadow: 0 0 0 1px var(--st-ink-soft);
+}
+
 @media (hover: hover) and (pointer: fine) {
-  .chNav a:hover {
+  .chNav > a:hover,
+  .chNavSplit > a:hover {
     color: var(--st-ink);
     text-decoration: underline;
   }
@@ -308,18 +373,63 @@ html[data-theme="dark"] .chHeader {
   transform: scale(0.985);
 }
 
-/* CF-04: dưới ~1060px thanh điều hướng đầy đủ (4 mục, gap 29px) chạm vào
-   brand căn giữa (đo được -3.41px tại 1024, -59px tại 901). Hai bước, không
-   đổi thiết kế: (1) siết gap/cỡ chữ vừa phải trong dải hẹp, (2) dùng
-   hamburger sẵn có khi vẫn không đủ chỗ thay vì ép chữ. */
-@media (max-width: 1100px) and (min-width: 991px) {
-  .chHeaderInner { padding-inline: 20px; gap: 12px; }
-  .chHeader .chNav { gap: 18px; }
-  .chHeader .chNav a { font-size: 13px; }
-  .chHeader .chRight { gap: 8px; }
+/* Cân bằng header desktop: khoảng cách từ mỗi cụm tới logo >= 40px ở mọi bề rộng,
+   gap/padding co giãn bằng clamp; pill tìm kiếm thu về icon (header-search.css) và
+   "Tìm bằng AI" về icon-only (có title) khi chật. Không ẩn mục điều hướng nào.
+   1101–1199px dùng menu mobile để cụm phải không sát logo. */
+@media (min-width: 1200px) {
+  .chHeaderInner { padding-inline: clamp(16px, 2.2vw, 44px); gap: clamp(24px, 2.4vw, 48px); }
+  .chHeader .chNav { gap: clamp(12px, 1.2vw, 22px); }
+  .chHeader .chNavRight { gap: clamp(10px, 1vw, 16px); }
+  .chHeader .chLeft, .chHeader .chRight { gap: clamp(6px, 0.55vw, 10px); }
 }
 
-@media (max-width: 990px) {
+/* Hai cụm bên không được tràn vào logo: min-content làm sàn cho cột, phần dư
+   (nhãn tài khoản) co bằng ellipsis ở các bề rộng hẹp bên dưới. */
+@media (min-width: 1200px) {
+  .chHeader .chLeft, .chHeader .chRight { min-width: min-content; }
+}
+
+@media (max-width: 1440px) and (min-width: 1200px) {
+  .chHeader .chAccountLabel { max-width: 10ch; }
+}
+
+@media (max-width: 1400px) and (min-width: 1200px) {
+  .chHeader .chNav > a,
+  .chHeader .chNavSplit > a,
+  .chHeader .chNavBtn { font-size: 13px; }
+  .chHeader .chAccountLabel { max-width: 9ch; }
+}
+
+@media (max-width: 1319px) and (min-width: 1260px) {
+  .chHeader .chAccountLabel { max-width: 6ch; }
+  .chHeader .chNavRight { gap: 8px; }
+}
+
+@media (max-width: 1259px) and (min-width: 1200px) {
+  .chHeaderInner { padding-inline: 20px; gap: 40px; }
+  .chHeader .chRightSep { display: none; }
+  .chHeader .chNav { gap: 12px; }
+  .chHeader .chNavRight { gap: 8px; }
+  .chHeader .chAccountLabel { max-width: 5ch; }
+}
+
+@media (max-width: 1259px) and (min-width: 1200px) {
+  .chHeader .chNavLeft .chAi { gap: 0; padding-inline: 8px; }
+  .chHeader .chNavLeft .chAiLabel { display: none; }
+  .chHeader .chNavLeft .chAiIcon { margin-right: 0; width: 20px; height: 20px; }
+  .chHeader .chNavLeft .chAiIcon svg { width: 20px; height: 20px; }
+}
+
+.chAccountLabel {
+  display: block;
+  max-width: 12ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1199px) {
   /* Mobile: hamburger trái, brand giữa, giỏ hàng phải; tài khoản vào menu. */
   .chNav {
     display: none;
@@ -327,7 +437,9 @@ html[data-theme="dark"] .chHeader {
   .chMobile {
     display: block;
   }
-  .chNavAccount {
+  .chNavAccount,
+  .chNavRight,
+  .chRightSep {
     display: none;
   }
   .chRight {
@@ -356,10 +468,19 @@ html[data-theme="dark"] .chHeader {
   }
 }
 
+@media (max-width: 580px) {
+  .chCartLabel {
+    display: none;
+  }
+}
+
 @media (max-width: 480px) {
   .chHeaderInner {
     gap: 6px;
     padding-inline: 16px;
+  }
+  .chLeft {
+    gap: 6px;
   }
   .chBrand {
     gap: 8px;
@@ -374,9 +495,6 @@ html[data-theme="dark"] .chHeader {
   .chCart {
     gap: 4px;
     padding-inline: 6px;
-  }
-  .chCartLabel {
-    display: none;
   }
   .chCartCount {
     min-width: 18px;
@@ -425,9 +543,24 @@ html[data-theme="dark"] .chHeader {
 }
 .chAuthBack:hover { color: var(--st-ink); text-decoration: underline; }
 .chAuthBack svg { display: block; flex: 0 0 auto; }
+.chAuthHeader { gap: 12px; }
+.chAuthBack { white-space: nowrap; }
 @media (max-width: 480px) {
   .chAuthBack { font-size: 12px; }
   .chAuthBack svg { width: 14px; height: 14px; }
+}
+/* Giữ nhãn "Trang chủ" ở 390px nhờ nút ngôn ngữ gọn; chỉ ẩn dưới 340px để không chật màn rất nhỏ. */
+@media (max-width: 340px) {
+  .chAuthBack { min-width: 40px; }
+  .chAuthBack svg { width: 18px; height: 18px; }
+  .chAuthBackLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /* Customer-only theme picker: 40px icon trigger + small popover. */
@@ -464,6 +597,23 @@ html[data-theme="dark"] .chHeader {
 .chThemeBtn:focus-visible {
   outline: 2px solid var(--st-focus, var(--st-brand));
   outline-offset: 2px;
+}
+
+/* Theme toggle circular reveal (customer-theme-menu.tsx): only while the class
+   is set; the clip-path circle is driven by WAAPI on ::view-transition-new(root). */
+html.fa-theme-vt::view-transition-old(root),
+html.fa-theme-vt::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html.fa-theme-vt::view-transition-new(root) {
+  z-index: 2;
+}
+/* One frame without transitions while the theme attribute flips (see swapTheme). */
+html.fa-theme-swap.fa-theme-swap *,
+html.fa-theme-swap.fa-theme-swap *::before,
+html.fa-theme-swap.fa-theme-swap *::after {
+  transition: none !important;
 }
 
 .chThemeIcon {
@@ -595,3 +745,59 @@ html[data-theme="dark"] .chHeader {
 @media (max-width: 480px) {
   .chAuthHeader { padding-inline: 16px; }
 }
+
+/* Both language variants of the cart content share one grid cell: link width =
+   the longer one, contents end-aligned (spare space lands left of the bag). */
+:where(.chStable) { display: inline-grid; justify-items: end; }
+.chStable > * { grid-area: 1 / 1; }
+.chStableGhost { visibility: hidden; user-select: none; pointer-events: none; }
+.chCartInner { display: inline-flex; align-items: center; gap: 7px; }
+@media (max-width: 480px) { .chCartInner { gap: 4px; } }
+
+.chDemoBadge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--st-select);
+  border: 1px solid var(--st-line);
+  color: var(--st-brand-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.chDemoToast {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: var(--st-surface, #ffffff);
+  color: var(--st-ink, #1b2030);
+  border: 1px solid var(--st-line, #d7dce5);
+  box-shadow: 0 12px 32px rgba(15, 20, 35, 0.18);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.chDemoToastClose {
+  border: 0;
+  background: transparent;
+  color: var(--st-ink-soft, #5b6475);
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) { html:not([data-motion="off"]) .chThemeIcon { transition: transform 160ms ease; } html:not([data-motion="off"]) .chThemeBtn:active .chThemeIcon { transform: rotate(12deg); } }

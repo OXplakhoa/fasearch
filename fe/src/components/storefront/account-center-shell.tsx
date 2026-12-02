@@ -1,4 +1,7 @@
 "use client";
+import { currentCustomerLoginHref } from "@/lib/customer-auth-return";
+import { CustomerAuthLink } from "@/components/customer-auth/customer-auth-link";
+import { useT } from "@/i18n/provider";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -19,7 +22,7 @@ export const ACCOUNT_NAV: Array<{ href: string; label: string; icon: UiIcon }> =
   { href: "/don-hang", label: "Đơn hàng", icon: "bag" },
   { href: "/yeu-thich", label: "Sản phẩm yêu thích", icon: "heart" },
   { href: "/lich-su-ai", label: "Lịch sử tìm kiếm AI", icon: "camera" },
-  { href: "/voucher", label: "Voucher & ưu đãi", icon: "ticket" },
+  { href: "/voucher", label: "Voucher của tôi", icon: "ticket" },
   { href: "/tai-khoan/diem-thuong", label: "Điểm thưởng & hạng", icon: "spark" },
   { href: "/tai-khoan/thong-tin", label: "Thông tin cá nhân", icon: "user" },
   { href: "/tai-khoan/bao-mat", label: "Bảo mật", icon: "shield" },
@@ -45,6 +48,7 @@ export function AccountCenterShell({
   /** Trang công khai (ví dụ danh sách ưu đãi) vẫn xem được khi chưa đăng nhập. */
   allowGuest?: boolean;
 }) {
+  const t = useT();
   const router = useRouter();
   const pathname = usePathname();
   const [profile, setProfile] = useState<AuthIdentity | null>(null);
@@ -65,7 +69,7 @@ export function AccountCenterShell({
         if (!live) return;
         setState("signedout");
         if (!allowGuest && error instanceof AuthApiError && error.status === 401) {
-          router.replace(`/dang-nhap?next=${encodeURIComponent(pathname)}`);
+          router.replace(currentCustomerLoginHref());
         }
       });
     return () => {
@@ -73,7 +77,7 @@ export function AccountCenterShell({
     };
   }, [router, pathname, allowGuest]);
 
-  const displayName = profile?.username || "Tài khoản";
+  const displayName = profile?.username || t("Tài khoản");
 
   return (
     <StorefrontShell active="/tai-khoan" themed palette="customer" header="customer" footer="none">
@@ -81,25 +85,25 @@ export function AccountCenterShell({
           (hồ sơ, yêu thích, lịch sử, voucher) nhận token/lưới chuẩn. */}
       <div className="acctPage">
         <div className="acct-content">
-          <nav className="sfCrumbs" aria-label="Đường dẫn">
-            <Link href="/">Trang chủ</Link>
+          <nav className="sfCrumbs" aria-label={t("Đường dẫn")}>
+            <Link href="/">{t("Trang chủ")}</Link>
             <span aria-hidden="true">›</span>
             {title === "Tài khoản của tôi" ? (
-              <span aria-current="page">{title}</span>
+              <span aria-current="page">{t.text(title)}</span>
             ) : (
               <>
-                <Link href="/tai-khoan">Tài khoản của tôi</Link>
+                <Link href="/tai-khoan">{t("Tài khoản của tôi")}</Link>
                 <span aria-hidden="true">›</span>
-                <span aria-current="page">{title}</span>
+                <span aria-current="page">{t.text(title)}</span>
               </>
             )}
           </nav>
           <div className="acct-head">
-            {kicker ? <p className="hmKicker">{kicker}</p> : null}
-            <h1>{title}</h1>
+            {kicker ? <p className="hmKicker">{t.text(kicker)}</p> : null}
+            <h1>{t.text(title)}</h1>
           </div>
           <div className="acct-layout">
-            <aside className="acct-nav-wrap" aria-label="Tài khoản của tôi">
+            <aside className="acct-nav-wrap" aria-label={t("Tài khoản của tôi")}>
               {state === "ready" && profile ? (
                 <div className="acct-identity">
                   <strong>{displayName}</strong>
@@ -107,13 +111,13 @@ export function AccountCenterShell({
                   {profile.username && profile.username !== displayName ? <span>{profile.username}</span> : null}
                 </div>
               ) : (
-                <p className="acct-note">{state === "loading" ? "Đang tải…" : "Chưa đăng nhập"}</p>
+                <p className="acct-note">{state === "loading" ? t("Đang tải…") : t("Chưa đăng nhập")}</p>
               )}
-              <nav className="acct-nav" aria-label="Quản lý tài khoản">
+              <nav className="acct-nav" aria-label={t("Quản lý tài khoản")}>
               {ACCOUNT_NAV.map((item) => (
                 <Link key={item.href} href={item.href} aria-current={active === item.href ? "page" : undefined}>
                   <Icon name={item.icon} size={18} />
-                  <span style={{ flex: 1 }}>{item.label}</span>
+                  <span style={{ flex: 1 }}>{t.text(item.label)}</span>
                 </Link>
               ))}
               </nav>
@@ -126,7 +130,7 @@ export function AccountCenterShell({
                   setBusy(true);
                   try {
                     await authLogout();
-                    router.replace("/dang-nhap");
+                    router.replace(currentCustomerLoginHref());
                     router.refresh();
                   } catch {
                     setBusy(false);
@@ -134,12 +138,11 @@ export function AccountCenterShell({
                 }}
               >
                 <Icon name="logout" size={18} />
-                {busy ? "Đang đăng xuất…" : "Đăng xuất tài khoản"}
+                {busy ? t("Đang đăng xuất…") : t("Đăng xuất tài khoản")}
               </button>
               ) : (
-                <Link className="acct-logout" href={`/dang-nhap?next=${encodeURIComponent(pathname)}`}>
-                  Đăng nhập để dùng ưu đãi của bạn
-                </Link>
+                <CustomerAuthLink className="acct-logout">
+                  {t("Đăng nhập để dùng ưu đãi của bạn")}</CustomerAuthLink>
               )}
             </aside>
             <div className="acct-main">{children}</div>

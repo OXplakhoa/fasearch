@@ -1,0 +1,139 @@
+/* Public offers: Black Friday band, limited-time deals and open voucher codes. No account chrome. */
+.ofPage { min-width: 0; overflow-x: clip; background: var(--st-canvas); color: var(--st-ink); }
+.ofPage .ofWrap { width: min(1180px, 100%); margin: 0 auto; padding: clamp(24px, 3vw, 44px) clamp(16px, 4.5vw, 48px) 88px; }
+.ofHead { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 8px; }
+.ofKicker { flex-basis: 100%; margin: 0; color: var(--st-brand-text); font-size: 12.5px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+.ofHead h1 { margin: 0; font-size: clamp(30px, 4vw, 46px); font-weight: 600; letter-spacing: -0.04em; }
+.ofMine { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; color: var(--st-brand-text); font-size: 14px; font-weight: 600; text-decoration: none; }
+.ofPage .ofTeaser { width: 100%; margin: 20px 0 8px; }
+.ofWrap[data-campaign-pending="true"] > .ofSection { visibility: hidden; }
+.ofSection { padding-top: clamp(28px, 4vw, 48px); }
+.ofSectionHead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.ofSectionHead h2 { margin: 0; font-size: clamp(20px, 2.4vw, 26px); font-weight: 600; letter-spacing: -0.03em; }
+.ofSeeAll { color: var(--st-brand-text); font-size: 14px; font-weight: 600; text-decoration: none; }
+@media (hover: hover) and (pointer: fine) {
+  .ofMine:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .ofSeeAll:hover { text-decoration: underline; text-underline-offset: 4px; }
+}
+.ofPage .ofDeals { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 26px 18px; }
+
+.ofCodes { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.ofCode {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 24px;
+  flex-wrap: wrap;
+  padding: 18px 22px 18px 26px;
+  border: 1px solid var(--st-line);
+  border-radius: 16px;
+  background: var(--st-surface);
+}
+.ofCode::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 4px; border-radius: 0 4px 4px 0; background: linear-gradient(var(--st-brand), #d6ef72); }
+.ofSkel { min-height: 98px; background: linear-gradient(90deg, var(--st-select), var(--st-surface), var(--st-select)); background-size: 200% 100%; }
+@media (prefers-reduced-motion: no-preference) { html:not([data-motion="off"]) .ofSkel { animation: of-shimmer 1.4s linear infinite; } }
+@keyframes of-shimmer { to { background-position: -200% 0; } }
+.ofCodeMain { display: grid; gap: 4px; min-width: 0; }
+.ofCodeValue { color: var(--st-brand-text); font-size: 12.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.ofCodeTitle { font-size: 17px; font-weight: 600; }
+.ofCodeCond { color: var(--st-ink-soft); font-size: 13.5px; line-height: 1.5; }
+.ofCodeMeta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 6px; color: var(--st-ink-soft); font-size: 13px; }
+.ofCodeMeta code { padding: 3px 10px; border: 1px dashed var(--st-control-border); border-radius: 6px; background: var(--st-select); color: var(--st-ink); font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 13px; letter-spacing: 0.05em; }
+.ofCodeActions { display: flex; gap: 8px; flex-wrap: wrap; }
+.ofBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--st-brand);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--st-brand-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 160ms, color 160ms, transform 120ms;
+}
+.ofBtn:active { transform: scale(0.97); }
+.ofBtn--solid { background: var(--st-brand); color: #fff; }
+@media (hover: hover) and (pointer: fine) {
+  .ofBtn:hover { background: color-mix(in srgb, var(--st-brand) 10%, transparent); }
+  .ofBtn--solid:hover { background: var(--st-brand-hover); }
+}
+.ofBtn:focus-visible, .ofLinkBtn:focus-visible { outline: 2px solid var(--st-focus); outline-offset: 2px; }
+.ofLinkBtn { padding: 8px 4px; border: 0; background: none; color: var(--st-ink-soft); font: inherit; font-size: 14px; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.ofState { display: grid; justify-items: start; gap: 10px; margin: 0; padding: 20px 22px; border: 1px solid var(--st-line); border-radius: 14px; background: var(--st-surface); color: var(--st-ink-soft); font-size: 14.5px; }
+.ofSignin { display: grid; gap: 6px; margin-top: 14px; padding: 18px 22px; border: 1px solid color-mix(in srgb, var(--st-brand) 38%, var(--st-line)); border-radius: 16px; background: color-mix(in srgb, var(--st-brand) 6%, var(--st-surface)); }
+.ofSignin p { margin: 0; }
+.ofSigninSub { color: var(--st-ink-soft); font-size: 13.5px; }
+.ofSigninActions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+@media (prefers-reduced-motion: no-preference) { html:not([data-motion="off"]) .ofSignin { animation: of-pop 260ms cubic-bezier(0.22, 1, 0.36, 1); } }
+@keyframes of-pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+.ofForm { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; }
+.ofField { display: grid; gap: 6px; min-width: min(340px, 100%); }
+.ofField span { color: var(--st-ink-soft); font-size: 12.5px; }
+.ofField input { min-height: 46px; padding: 0 14px; border: 1px solid var(--st-control-border); border-radius: 10px; background: var(--st-surface); color: var(--st-ink); font: inherit; }
+.ofIssue { margin: 10px 0 0; color: var(--st-err-text); font-size: 13.5px; }
+
+@media (max-width: 900px) { .ofPage .ofDeals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 12px; } }
+@media (max-width: 560px) {
+  .ofMine { margin-left: 0; }
+  .ofCode { padding: 16px 16px 16px 20px; }
+  .ofCodeActions { width: 100%; }
+  .ofCodeActions .ofBtn { flex: 1 1 0; padding: 0 12px; }
+  .ofForm .ofBtn { width: 100%; }
+}
+
+/* Black Friday deal cards: inventory-slot frame matching the campaign band */
+.ofPage { --of-frame: #0e0f0a; }
+html[data-theme="dark"] .ofPage { --of-frame: #d6ef72; }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .ofPage { --of-frame: #d6ef72; } }
+.ofPage .ofDeals { gap: 28px 24px; padding: 0 3px; }
+.ofDeals .cat-product-card {
+  padding: 8px 8px 12px;
+  background: var(--st-surface);
+  box-shadow: 2px 0 0 0 var(--of-frame), -2px 0 0 0 var(--of-frame), 0 2px 0 0 var(--of-frame), 0 -2px 0 0 var(--of-frame), 6px 6px 0 0 color-mix(in srgb, var(--of-frame) 18%, transparent);
+}
+.ofDeals .cat-product-photo, .ofDeals .cat-product-photo img { border-radius: 0; }
+.ofDeals .cat-product-info { padding: 0 4px; }
+
+.ofLoadingStatus { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.ofLoadingTeaser {
+  border-radius: 16px;
+  background: var(--st-surface);
+  box-shadow: inset 0 0 0 1px var(--st-line);
+}
+.ofLoadingText span, .ofLoadingPodium span, .ofLoadingCardText span {
+  display: block;
+  border-radius: 8px;
+  background: var(--st-select);
+}
+.ofLoadingKicker { width: 150px; height: 22px; }
+.ofLoadingTitle { width: 90%; height: calc(17.8 * var(--bfpx)); }
+.ofLoadingChips { display: flex; flex-wrap: wrap; gap: 8px 16px; width: 100%; }
+.ofLoadingChips span { width: min(164px, 100%); height: 44px; }
+.ofLoadingClock { display: flex; gap: 8px; width: 100%; }
+.ofLoadingClock span { width: min(64px, 21%); height: 64px; }
+.ofLoadingAction { width: 166px; height: 56px; }
+.ofLoadingPodium span { padding-bottom: 108px; }
+.ofLoadingPodium span:nth-child(2) { padding-bottom: 130px; }
+.ofLoadingPodium span:nth-child(3) { padding-bottom: 94px; }
+.ofLoadingPodium span::before { display: block; aspect-ratio: 4 / 5; content: ""; }
+.ofLoading .ofLoadingPhoto { aspect-ratio: 4 / 5; }
+.ofLoadingCardText { display: grid; gap: 8px; padding: 12px 4px 4px; }
+.ofLoadingCardText span { width: 72%; height: 16px; }
+.ofLoadingCardText span:last-child { width: 36%; }
+.ofLoadingCode { min-height: 98px; }
+@media (max-width: 480px) {
+  .ofLoadingKicker { height: 20px; }
+  .ofLoadingAction { width: calc(100% - 6px); }
+  .ofLoadingPodium span { padding-bottom: 57px; }
+  .ofLoadingPodium span:nth-child(2) { padding-bottom: 73px; }
+  .ofLoadingPodium span:nth-child(3) { padding-bottom: 45px; }
+}

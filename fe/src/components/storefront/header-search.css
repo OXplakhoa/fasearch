@@ -1,0 +1,1073 @@
+/* Header product search: compact desktop pill / mobile icon trigger,
+ * desktop drop overlay & mobile full-screen sheet.
+ * Composite-only motion (opacity/transform), strong ease-out, hover-gated,
+ * reduced-motion & data-motion="off" safe, light + dark themed via .hmPalette. */
+
+/* ---------- Header Trigger ---------- */
+.chSearchBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 9px 0 11px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-surface);
+  color: var(--st-ink-soft);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.chSearchBtn:active {
+  transform: scale(0.97);
+}
+
+.chSearchBtn:focus-visible {
+  outline: 2px solid var(--st-focus, var(--st-brand));
+  outline-offset: 2px;
+}
+
+.chSearchBtn[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--st-brand) 48%, var(--st-line));
+  color: var(--st-ink);
+  background: var(--st-select);
+}
+
+.chSearchBtnIcon {
+  display: block;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+  color: var(--st-ink);
+}
+
+.chSearchBtnLabel {
+  color: var(--st-ink-soft);
+  font-weight: 500;
+}
+
+.chSearchKbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--st-line);
+  border-radius: 5px;
+  background: var(--st-canvas);
+  color: var(--st-ink-soft);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chSearchBtn:hover {
+    background: var(--st-select);
+    border-color: color-mix(in srgb, var(--st-brand) 36%, var(--st-line));
+    color: var(--st-ink);
+  }
+  .chSearchBtn:hover .chSearchBtnLabel {
+    color: var(--st-ink);
+  }
+}
+
+/* Narrow desktop & mobile: collapse cleanly to 40x40 icon button matching .chThemeBtn. */
+@media (max-width: 1679px) {
+  .chSearchBtn {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    gap: 0;
+  }
+  .chSearchBtnLabel,
+  .chSearchKbd {
+    display: none;
+  }
+  .chSearchBtnIcon {
+    width: 19px;
+    height: 19px;
+  }
+}
+
+/* ---------- Portal Root & Backdrop ---------- */
+.chSearchPortal {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(18px, 7vh, 68px) 16px 24px;
+  box-sizing: border-box;
+}
+
+.chSearchBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: rgb(16 18 20 / 0.34);
+  backdrop-filter: blur(3px);
+  opacity: 1;
+  transition: opacity 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+@starting-style {
+  .chSearchBackdrop {
+    opacity: 0;
+  }
+}
+
+html[data-theme="dark"] .chSearchBackdrop {
+  background: rgb(0 0 0 / 0.62);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .chSearchBackdrop {
+    background: rgb(0 0 0 / 0.62);
+  }
+}
+
+/* ---------- Search Panel (Desktop Overlay) ---------- */
+.chSearchPanel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: min(700px, 100%);
+  max-height: min(84dvh, 710px);
+  overflow: hidden;
+  border: 1px solid var(--st-line);
+  border-radius: 18px;
+  background: var(--st-raised, var(--st-surface));
+  color: var(--st-ink);
+  box-shadow:
+    0 24px 64px rgb(16 18 20 / 0.2),
+    0 4px 14px rgb(16 18 20 / 0.08);
+  transform-origin: top center;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+    transform 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+@starting-style {
+  .chSearchPanel {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.985);
+  }
+}
+
+.chSearchPanel[data-instant="true"],
+.chSearchBackdrop[data-instant="true"] {
+  transition-duration: 0ms;
+}
+
+html[data-theme="dark"] .chSearchPanel {
+  box-shadow:
+    0 28px 72px rgb(0 0 0 / 0.66),
+    0 0 0 1px rgb(255 255 255 / 0.07);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .chSearchPanel {
+    box-shadow:
+      0 28px 72px rgb(0 0 0 / 0.66),
+      0 0 0 1px rgb(255 255 255 / 0.07);
+  }
+}
+
+/* Subtle FaSearch signature indigo + citron top hairline */
+.chSearchAccent {
+  height: 3px;
+  flex: 0 0 auto;
+  background: linear-gradient(90deg, var(--st-brand) 0%, var(--st-brand) 68%, var(--st-citron) 100%);
+}
+
+/* ---------- Input Form Bar ---------- */
+.chSearchForm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px 12px 16px;
+  border-bottom: 1px solid var(--st-line-soft, var(--st-line));
+  background: var(--st-raised, var(--st-surface));
+  flex: 0 0 auto;
+}
+
+.chSearchFieldWrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 6px 0 12px;
+  border: 1.5px solid var(--st-line);
+  border-radius: 12px;
+  background: var(--st-canvas);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.chSearchFieldWrap:focus-within {
+  border-color: var(--st-brand);
+  background: var(--st-surface);
+}
+
+.chSearchLeadIcon {
+  width: 19px;
+  height: 19px;
+  flex: 0 0 auto;
+  color: var(--st-ink-soft);
+  transition: color 140ms ease;
+}
+
+.chSearchFieldWrap:focus-within .chSearchLeadIcon {
+  color: var(--st-brand-text);
+}
+
+.chSearchInput {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--st-ink);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.35;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.chSearchInput::placeholder {
+  color: var(--st-ink-soft);
+  opacity: 0.82;
+}
+
+.chSearchInput::-webkit-search-cancel-button,
+.chSearchInput::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.chSearchClearBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--st-ink-soft);
+  cursor: pointer;
+  flex: 0 0 auto;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color 140ms ease, color 140ms ease, transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.chSearchClearBtn:active {
+  transform: scale(0.94);
+}
+
+.chSearchClearBtn:focus-visible {
+  outline: 2px solid var(--st-focus, var(--st-brand));
+  outline-offset: 1px;
+}
+
+.chSearchSubmitBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--st-brand);
+  color: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: 0 0 auto;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color 140ms ease, transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.chSearchSubmitBtn:active {
+  transform: scale(0.97);
+}
+
+.chSearchSubmitBtn:focus-visible {
+  outline: 2px solid var(--st-focus, var(--st-brand));
+  outline-offset: 2px;
+}
+
+.chSearchCloseBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--st-ink-soft);
+  cursor: pointer;
+  flex: 0 0 auto;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color 140ms ease, color 140ms ease, transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.chSearchCloseBtn:active {
+  transform: scale(0.95);
+}
+
+.chSearchCloseBtn:focus-visible {
+  outline: 2px solid var(--st-focus, var(--st-brand));
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chSearchClearBtn:hover,
+  .chSearchCloseBtn:hover {
+    background: var(--st-select);
+    color: var(--st-ink);
+  }
+  .chSearchSubmitBtn:hover {
+    background: var(--st-brand-hover, #2d27bc);
+  }
+}
+
+/* ---------- Scrollable Body ---------- */
+.chSearchBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 14px 18px 16px;
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+
+.chSearchSection {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.chSearchSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.chSearchKicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--st-ink-soft);
+}
+
+.chSearchClearAll {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--st-brand-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color 140ms ease, transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.chSearchClearAll:active {
+  transform: scale(0.97);
+}
+
+.chSearchClearAll:focus-visible {
+  outline: 2px solid var(--st-focus, var(--st-brand));
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chSearchClearAll:hover {
+    background: var(--st-select);
+  }
+}
+
+/* ---------- Recent Searches ---------- */
+.chSearchRecentList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chSearchRecentItem {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid var(--st-line);
+  border-radius: 999px;
+  background: var(--st-canvas);
+  overflow: hidden;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.chSearchRecentItem[data-active="true"] {
+  border-color: var(--st-brand);
+  background: var(--st-select);
+}
+
+.chSearchRecentLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  max-width: 240px;
+  padding: 6px 4px 6px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--st-ink);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.chSearchRecentLink > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chSearchRecentLink:focus-visible {
+  outline: 2px solid var(--st-focus, var(--st-brand));
+  outline-offset: -2px;
+  border-radius: 999px 0 0 999px;
+}
+
+.chSearchClockIcon {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  color: var(--st-ink-soft);
+}
+
+.chSearchRecentRemove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 38px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--st-ink-soft);
+  cursor: pointer;
+  flex: 0 0 auto;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: color 140ms ease;
+}
+
+.chSearchRecentRemove:focus-visible {
+  outline: 2px solid var(--st-focus, var(--st-brand));
+  outline-offset: -2px;
+  border-radius: 0 999px 999px 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chSearchRecentItem:hover {
+    border-color: color-mix(in srgb, var(--st-brand) 42%, var(--st-line));
+    background: var(--st-select);
+  }
+  .chSearchRecentRemove:hover {
+    color: var(--st-ink);
+  }
+}
+
+/* ---------- Quick Category Links ---------- */
+.chSearchCatGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 600px) {
+  .chSearchCatGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.chSearchCatLink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--st-line-soft, var(--st-line));
+  border-radius: 11px;
+  background: var(--st-surface);
+  color: var(--st-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.chSearchCatLink:active {
+  transform: scale(0.98);
+}
+
+.chSearchCatLink:focus-visible {
+  outline: 2px solid var(--st-focus, var(--st-brand));
+  outline-offset: 2px;
+}
+
+.chSearchCatLink[data-active="true"] {
+  background: var(--st-select);
+  border-color: var(--st-brand);
+  color: var(--st-brand-text);
+}
+
+.chSearchCatName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chSearchCatArrow {
+  flex: 0 0 auto;
+  color: var(--st-ink-soft);
+  font-size: 13px;
+  transition: transform 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), color 160ms ease;
+}
+
+.chSearchCatLink[data-active="true"] .chSearchCatArrow {
+  color: var(--st-brand-text);
+  transform: translateX(2px);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chSearchCatLink:hover {
+    background: var(--st-select);
+    border-color: color-mix(in srgb, var(--st-brand) 38%, var(--st-line));
+  }
+  .chSearchCatLink:hover .chSearchCatArrow {
+    color: var(--st-brand-text);
+    transform: translateX(2px);
+  }
+}
+
+/* ---------- Live Product Suggestions ---------- */
+.chSearchSuggestList {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chSearchSuggestRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--st-ink);
+  text-decoration: none;
+  touch-action: manipulation;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.chSearchSuggestRow:active {
+  transform: scale(0.99);
+}
+
+.chSearchSuggestRow:focus-visible {
+  outline: 2px solid var(--st-focus, var(--st-brand));
+  outline-offset: 2px;
+}
+
+.chSearchSuggestRow[data-active="true"] {
+  background: var(--st-select);
+  border-color: color-mix(in srgb, var(--st-brand) 48%, var(--st-line));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chSearchSuggestRow:hover {
+    background: var(--st-select);
+    border-color: var(--st-line-soft, var(--st-line));
+  }
+}
+
+.chSearchThumb {
+  width: 44px;
+  height: 54px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex: 0 0 auto;
+  background: var(--st-select);
+  border: 1px solid var(--st-line-soft, var(--st-line));
+}
+
+.chSearchThumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.chSearchSuggestCopy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.chSearchSuggestBrand {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--st-ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chSearchSuggestName {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--st-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chSearchSuggestPrice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.chSearchPriceNow {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--st-ink);
+}
+
+.chSearchPriceSale {
+  color: var(--st-brand-text);
+}
+
+.chSearchPriceOld {
+  font-size: 11.5px;
+  color: var(--st-ink-soft);
+  text-decoration: line-through;
+}
+
+.chSearchAllRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--st-brand) 28%, var(--st-line));
+  border-radius: 11px;
+  background: var(--st-select);
+  color: var(--st-brand-text);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  touch-action: manipulation;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.chSearchAllRow:active {
+  transform: scale(0.99);
+}
+
+.chSearchAllRow[data-active="true"] {
+  border-color: var(--st-brand);
+  box-shadow: inset 0 0 0 1px var(--st-brand);
+}
+
+.chSearchAllRowText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chSearchAllCount {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+  flex: 0 0 auto;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chSearchAllRow:hover {
+    border-color: var(--st-brand);
+  }
+}
+
+.chSearchEmpty {
+  margin: 4px 0 0;
+  padding: 14px 12px;
+  border: 1px dashed var(--st-line);
+  border-radius: 12px;
+  font-size: 13.5px;
+  color: var(--st-ink-soft);
+  text-align: center;
+}
+
+/* Skeletons */
+.chSearchSkelRow {
+  pointer-events: none;
+}
+
+.chSearchSkelLine {
+  display: block;
+  height: 12px;
+  width: 72%;
+  border-radius: 5px;
+  background: var(--st-select);
+}
+
+.chSearchSkelShort {
+  width: 38%;
+  height: 9px;
+  margin-bottom: 4px;
+}
+
+.chSearchSkelPrice {
+  display: block;
+  width: 68px;
+  height: 12px;
+  border-radius: 5px;
+  background: var(--st-select);
+}
+
+/* ---------- AI Shortcut Footer ---------- */
+.chSearchFoot {
+  flex: 0 0 auto;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--st-line-soft, var(--st-line));
+  background: var(--st-canvas);
+}
+
+.chSearchAiLink {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 9px 14px;
+  border: 1px solid color-mix(in srgb, var(--st-brand) 26%, var(--st-line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--st-brand) 6%, var(--st-surface));
+  color: var(--st-ink);
+  text-decoration: none;
+  touch-action: manipulation;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+html[data-theme="dark"] .chSearchAiLink {
+  background: color-mix(in srgb, var(--st-brand) 16%, var(--st-surface));
+  border-color: color-mix(in srgb, var(--st-brand-text) 32%, var(--st-line));
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .chSearchAiLink {
+    background: color-mix(in srgb, var(--st-brand) 16%, var(--st-surface));
+    border-color: color-mix(in srgb, var(--st-brand-text) 32%, var(--st-line));
+  }
+}
+
+.chSearchAiLink:active {
+  transform: scale(0.99);
+}
+
+.chSearchAiLink:focus-visible {
+  outline: 2px solid var(--st-focus, var(--st-brand));
+  outline-offset: 2px;
+}
+
+.chSearchAiLink[data-active="true"] {
+  border-color: var(--st-brand);
+  background: color-mix(in srgb, var(--st-brand) 12%, var(--st-surface));
+}
+
+.chSearchAiBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--st-brand);
+  color: #ffffff;
+  flex: 0 0 auto;
+}
+
+.chSearchAiBadge svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.chSearchAiCopy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.chSearchAiTitle {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--st-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chSearchAiSub {
+  font-size: 12px;
+  color: var(--st-ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chSearchAiArrow {
+  flex: 0 0 auto;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--st-brand-text);
+  transition: transform 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chSearchAiLink:hover {
+    border-color: var(--st-brand);
+    background: color-mix(in srgb, var(--st-brand) 11%, var(--st-surface));
+  }
+  .chSearchAiLink:hover .chSearchAiArrow {
+    transform: translateX(3px);
+  }
+}
+
+.chSearchHints {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  margin-top: 9px;
+  font-size: 11.5px;
+  color: var(--st-ink-soft);
+}
+
+.chSearchHintPair {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.chSearchHintKey {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 19px;
+  padding: 0 5px;
+  border: 1px solid var(--st-line);
+  border-radius: 4px;
+  background: var(--st-surface);
+  color: var(--st-ink-soft);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+/* ---------- Mobile Full-Screen Sheet (<=760px) ---------- */
+@media (max-width: 760px) {
+  .chSearchPortal {
+    padding: 0;
+  }
+
+  .chSearchBackdrop {
+    display: none;
+  }
+
+  .chSearchPanel {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    transform-origin: bottom center;
+    transition:
+      opacity 190ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)),
+      transform 220ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1));
+  }
+
+  @starting-style {
+    .chSearchPanel {
+      opacity: 0;
+      transform: translate3d(0, 18px, 0);
+    }
+  }
+
+  .chSearchForm {
+    padding:
+      calc(10px + env(safe-area-inset-top, 0px))
+      calc(12px + env(safe-area-inset-right, 0px))
+      10px
+      calc(14px + env(safe-area-inset-left, 0px));
+  }
+
+  .chSearchBody {
+    padding:
+      14px
+      calc(14px + env(safe-area-inset-right, 0px))
+      18px
+      calc(14px + env(safe-area-inset-left, 0px));
+  }
+
+  .chSearchRecentLink {
+    min-height: 44px;
+  }
+
+  .chSearchRecentRemove {
+    width: 40px;
+    height: 44px;
+  }
+
+  .chSearchFoot {
+    padding:
+      10px
+      calc(14px + env(safe-area-inset-right, 0px))
+      calc(12px + env(safe-area-inset-bottom, 0px))
+      calc(14px + env(safe-area-inset-left, 0px));
+  }
+
+  .chSearchHints {
+    display: none;
+  }
+}
+
+/* ---------- Reduced Motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .chSearchBtn,
+  .chSearchBackdrop,
+  .chSearchPanel,
+  .chSearchClearBtn,
+  .chSearchSubmitBtn,
+  .chSearchCloseBtn,
+  .chSearchClearAll,
+  .chSearchCatLink,
+  .chSearchCatArrow,
+  .chSearchSuggestRow,
+  .chSearchAllRow,
+  .chSearchAiLink,
+  .chSearchAiArrow {
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
+}
+
+html[data-motion="off"] .chSearchBtn,
+html[data-motion="off"] .chSearchBackdrop,
+html[data-motion="off"] .chSearchPanel,
+html[data-motion="off"] .chSearchClearBtn,
+html[data-motion="off"] .chSearchSubmitBtn,
+html[data-motion="off"] .chSearchCloseBtn,
+html[data-motion="off"] .chSearchClearAll,
+html[data-motion="off"] .chSearchCatLink,
+html[data-motion="off"] .chSearchCatArrow,
+html[data-motion="off"] .chSearchSuggestRow,
+html[data-motion="off"] .chSearchAllRow,
+html[data-motion="off"] .chSearchAiLink,
+html[data-motion="off"] .chSearchAiArrow {
+  transition-duration: 0.01ms !important;
+  transform: none !important;
+}

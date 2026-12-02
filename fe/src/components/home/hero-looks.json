@@ -1,0 +1,110 @@
+{
+  "generatedAt": "2026-11-26",
+  "pipeline": "CLIP + Qdrant /api/search/image (filtered ACTIVE + PUBLISHED + in-stock)",
+  "slides": {
+    "photo": {
+      "image": "/home/slide-a.webp",
+      "items": [
+        {
+          "productId": 798,
+          "score": 0.8374,
+          "crop": "denim_jacket",
+          "region": { "x": 0.55, "y": 0.18, "w": 0.18, "h": 0.58 },
+          "role": "outerwear"
+        },
+        {
+          "productId": 2610,
+          "score": 0.7666,
+          "crop": "right50",
+          "region": { "x": 0.50, "y": 0.0, "w": 0.50, "h": 1.0 },
+          "role": "bottom"
+        },
+        {
+          "productId": 4260,
+          "score": 0.6993,
+          "crop": "model_outfit",
+          "region": { "x": 0.73, "y": 0.22, "w": 0.24, "h": 0.78 },
+          "role": "accessory"
+        }
+      ]
+    },
+    "welcome": {
+      "image": "/home/slide-b.webp",
+      "items": [
+        {
+          "productId": 941,
+          "score": 0.7072,
+          "crop": "blue_shirt_right_side",
+          "region": { "x": 0.67, "y": 0.32, "w": 0.17, "h": 0.45 },
+          "role": "top"
+        },
+        {
+          "productId": 939,
+          "score": 0.7570,
+          "crop": "outfit_torso_down",
+          "region": { "x": 0.55, "y": 0.31, "w": 0.33, "h": 0.69 },
+          "role": "bottom"
+        },
+        {
+          "productId": 2042,
+          "score": 0.7193,
+          "crop": "outfit_torso_down",
+          "region": { "x": 0.55, "y": 0.31, "w": 0.33, "h": 0.69 },
+          "role": "bag"
+        }
+      ]
+    },
+    "new": {
+      "image": "/home/slide-c.webp",
+      "items": [
+        {
+          "productId": 2577,
+          "score": 0.8265,
+          "crop": "blue_knit_tight",
+          "region": { "x": 0.65, "y": 0.18, "w": 0.17, "h": 0.28 },
+          "role": "top"
+        },
+        {
+          "productId": 2530,
+          "score": 0.8383,
+          "crop": "right42",
+          "region": { "x": 0.58, "y": 0.0, "w": 0.30, "h": 1.0 },
+          "role": "bottom"
+        },
+        {
+          "productId": 2034,
+          "score": 0.6479,
+          "crop": "white_sneakers_tight",
+          "region": { "x": 0.70, "y": 0.87, "w": 0.09, "h": 0.12 },
+          "role": "shoes"
+        }
+      ]
+    },
+    "season": {
+      "image": "/home/slide-d.webp",
+      "items": [
+        {
+          "productId": 193,
+          "score": 0.8135,
+          "crop": "woman_coat",
+          "region": { "x": 0.49, "y": 0.34, "w": 0.28, "h": 0.66 },
+          "role": "outerwear"
+        },
+        {
+          "productId": 4185,
+          "score": 0.7223,
+          "crop": "man_bomber_hoodie",
+          "region": { "x": 0.74, "y": 0.24, "w": 0.24, "h": 0.50 },
+          "role": "top"
+        },
+        {
+          "productId": 4262,
+          "score": 0.7478,
+          "crop": "man_full_no_head",
+          "region": { "x": 0.73, "y": 0.21, "w": 0.26, "h": 0.79 },
+          "role": "bag"
+        }
+      ]
+    }
+  }
+}

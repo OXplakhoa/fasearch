@@ -208,6 +208,8 @@
 
 .sfMain {
   min-height: 60vh;
+  /* Keep the footer below the fold while client-fetched pages load, so it does not jump (CLS). */
+  min-height: calc(100svh - 72px);
 }
 
 /* Footer */

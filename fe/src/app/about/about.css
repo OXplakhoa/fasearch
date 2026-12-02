@@ -1,0 +1,246 @@
+/* /about — editorial two-column page in the storefront language: --st-* tokens
+   (light/dark come from .hmPalette), thin rules, numbered uppercase labels and
+   the top-left/bottom-right corner brackets used by the hero price tag. */
+
+.abPage {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: clamp(40px, 6vw, 112px);
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: clamp(48px, 9vh, 104px) 20px clamp(24px, 4vh, 48px);
+  color: var(--st-ink);
+}
+
+.abHead { min-width: 0; }
+
+.abTitle {
+  margin: 0;
+  font-size: clamp(40px, 5vw, 68px);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.abMeta {
+  margin: 28px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--st-line);
+  max-width: 340px;
+  color: var(--st-ink-soft);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.abBody {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  min-width: 0;
+  max-width: 66ch;
+  padding-top: 8px;
+}
+
+.abBody > p {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.7;
+}
+
+/* ---- Try it: the one highlighted block ---- */
+.abTry {
+  --ab-c: var(--st-brand-text);
+  --ab-k: 14px;
+  position: relative;
+  margin-top: 24px;
+  padding: 26px clamp(18px, 3vw, 30px) 10px;
+  border: 1px solid var(--st-line);
+  background:
+    linear-gradient(var(--ab-c), var(--ab-c)) left top / var(--ab-k) 2px no-repeat,
+    linear-gradient(var(--ab-c), var(--ab-c)) left top / 2px var(--ab-k) no-repeat,
+    linear-gradient(var(--ab-c), var(--ab-c)) right bottom / var(--ab-k) 2px no-repeat,
+    linear-gradient(var(--ab-c), var(--ab-c)) right bottom / 2px var(--ab-k) no-repeat,
+    color-mix(in srgb, var(--ab-c) 5%, var(--st-surface));
+  background-origin: border-box;
+}
+
+.abTry h2 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.abRole {
+  display: grid;
+  gap: 12px;
+  padding: 18px 0;
+}
+.abRole + .abRole { border-top: 1px solid var(--st-line); }
+
+.abLabel {
+  margin: 0;
+  color: var(--st-brand-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.abLabel span { font-variant-numeric: tabular-nums; }
+
+.abCreds { display: grid; gap: 8px; margin: 0; }
+.abCreds > div {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.abCreds dt { color: var(--st-ink-soft); font-size: 13px; }
+.abCreds dd, .abCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+}
+
+.abTry code {
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 14px;
+  color: var(--st-ink);
+  overflow-wrap: anywhere;
+}
+.abCreds code { min-width: 14ch; }
+.abCard code { font-size: 15px; letter-spacing: 0.02em; }
+
+.abCopy {
+  display: inline-grid;
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--st-line);
+  border-radius: 6px;
+  background: var(--st-surface);
+  color: var(--st-ink-soft);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease, transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.abCopy > span {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: opacity 150ms ease;
+}
+.abCopyDone { opacity: 0; color: var(--st-ok-text); }
+.abCopy[data-copied="true"] { border-color: var(--st-ok-border); }
+.abCopy[data-copied="true"] .abCopyIdle { opacity: 0; }
+.abCopy[data-copied="true"] .abCopyDone { opacity: 1; }
+.abCopy:active { transform: scale(0.96); }
+.abCopy:focus-visible { outline: 2px solid var(--st-focus); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .abCopy:hover { color: var(--st-ink); border-color: var(--st-control-border); }
+}
+
+.abActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 22px;
+  margin-top: 2px;
+}
+
+/* Lime CTA, same box as the storefront's 44px buttons. */
+.abCta {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 10px;
+  background: var(--st-citron);
+  color: var(--st-citron-ink);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), filter 150ms ease;
+}
+.abCta:active { transform: scale(0.97); }
+@media (hover: hover) and (pointer: fine) { .abCta:hover { filter: brightness(0.95); } }
+
+.abLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--st-brand-text);
+  font-size: 13.5px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.abLink > span:first-child { text-decoration: underline; text-underline-offset: 4px; }
+
+.abCta:focus-visible, .abLink:focus-visible, .abSource a:focus-visible {
+  outline: 2px solid var(--st-focus);
+  outline-offset: 3px;
+}
+
+.abSource {
+  margin-top: 12px !important;
+  padding-top: 16px;
+  border-top: 1px solid var(--st-line);
+  color: var(--st-ink-soft);
+  font-size: 13.5px !important;
+}
+.abSource a {
+  color: var(--st-ink);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+}
+.abSource a:hover { color: var(--st-brand-text); }
+
+.abSr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- Entrance: once, on load; opacity + transform only ---- */
+@keyframes abRise {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to { opacity: 1; transform: none; }
+}
+.abIn {
+  animation: abRise 380ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation-delay: calc(var(--i, 0) * 60ms + 40ms);
+}
+@media (prefers-reduced-motion: reduce) {
+  .abIn { animation: none; }
+  .abCopy, .abCta { transition: color 150ms ease, border-color 150ms ease; }
+  .abCopy:active, .abCta:active { transform: none; }
+}
+html[data-motion="off"] .abIn { animation: none !important; }
+html[data-motion="off"] .abCopy:active,
+html[data-motion="off"] .abCta:active { transform: none; }
+
+@media (max-width: 860px) {
+  .abPage { grid-template-columns: minmax(0, 1fr); gap: 32px; padding-top: 40px; }
+  .abMeta { margin-top: 18px; }
+  .abBody { padding-top: 0; }
+}
+
+@media (max-width: 480px) {
+  .abPage { padding-inline: 16px; }
+  .abBody > p { font-size: 16px; }
+  .abTry { padding-inline: 16px; }
+  .abCreds > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .abCreds dt { font-size: 12px; }
+}

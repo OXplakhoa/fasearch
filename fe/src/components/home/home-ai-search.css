@@ -1,0 +1,1026 @@
+/* Homepage "Tìm bằng AI" editorial spread + inline results tray.
+ * Inherits `.hmHome` theme tokens (`--hm-panel`, `--hm-brand`, `--hm-citron`, `--hm-surface`, `--hm-line`, `--hm-text`, `--hm-muted`).
+ */
+
+.hmHome > .hmAi {
+  padding-top: clamp(28px, 3.6vw, 44px);
+}
+
+.hmAiSrOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.hmAiSpread {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 18px;
+  align-items: stretch;
+  min-height: 368px;
+}
+
+/* ---------- Left column: Ultramarine Indigo studio ---------- */
+
+.hmAiStage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  padding: clamp(24px, 3vw, 34px);
+  border-radius: 18px;
+  background: var(--hm-panel, #3730d8);
+  color: #ffffff;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.hmAiMotif {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 0;
+  width: 48px;
+  height: 48px;
+  color: #ffffff;
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.hmAiMotif svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.hmAiStageHead {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 8px;
+  padding-right: 40px;
+}
+
+.hmAiTitle {
+  margin: 0;
+  color: #ffffff;
+  font-size: clamp(28px, 3.2vw, 40px);
+  font-weight: 700;
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.hmAiLede {
+  margin: 0;
+  max-width: 44ch;
+  color: rgb(255 255 255 / 0.86);
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+/* Text input + citron CTA */
+
+.hmAiTextForm {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.hmAiInputWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.hmAiInput {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 11px 38px 11px 15px;
+  border: 1px solid rgb(255 255 255 / 0.72);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.11);
+  color: #ffffff;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.4;
+  transition: border-color 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), background-color 160ms ease;
+}
+
+.hmAiInput::placeholder {
+  color: rgb(255 255 255 / 0.72);
+  opacity: 1;
+}
+
+.hmAiInput:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+  border-color: #ffffff;
+  background: rgb(255 255 255 / 0.16);
+}
+
+.hmAiClearBtn {
+  position: absolute;
+  right: 8px;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.18);
+  color: #ffffff;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hmAiClearBtn:hover {
+    background: rgb(255 255 255 / 0.3);
+  }
+}
+
+.hmAiClearBtn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.hmAiSubmit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  min-width: 132px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--hm-citron, #d6ef72);
+  color: var(--hm-citron-ink, #252b0c);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), background-color 160ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hmAiSubmit:not(:disabled):hover {
+    background: #c8e35f;
+  }
+}
+
+.hmAiSubmit:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+.hmAiSubmit:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
+}
+
+.hmAiSubmit:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.hmAiSubmit[data-busy="true"]:disabled {
+  opacity: 1;
+  cursor: progress;
+  background: var(--hm-citron, #d6ef72);
+}
+
+.hmAiDivider {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  color: rgb(255 255 255 / 0.72);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.hmAiDivider span {
+  height: 1px;
+  background: rgb(255 255 255 / 0.24);
+}
+
+.hmAiDivider b {
+  font-weight: 600;
+}
+
+/* Drop / tap / paste zone */
+
+.hmAiDropZone {
+  position: relative;
+  z-index: 1;
+}
+
+.hmAiDropLabel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 76px;
+  padding: 14px 18px;
+  border: 1.5px dashed rgb(255 255 255 / 0.6);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.08);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hmAiDropLabel:hover {
+    border-color: var(--hm-citron, #d6ef72);
+    background: rgb(255 255 255 / 0.14);
+  }
+}
+
+.hmAiDropZone[data-drag="true"] .hmAiDropLabel {
+  border-style: solid;
+  border-color: var(--hm-citron, #d6ef72);
+  background: rgb(214 239 114 / 0.16);
+}
+
+.hmAiDropLabel:focus-within,
+.hmAiDropZone:focus-within .hmAiDropLabel {
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
+}
+
+.hmAiDropIcon {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 0.14);
+  color: var(--hm-citron, #d6ef72);
+}
+
+.hmAiDropMobile {
+  display: none;
+}
+
+.hmAiRefCard {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 76px;
+  padding: 9px 12px;
+  border: 1px solid rgb(255 255 255 / 0.45);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.1);
+}
+
+.hmAiRefCard .reference-thumb-wrap,
+.hmAiRefCard .reference-thumb-fail {
+  grid-area: auto;
+}
+
+.hmAiRefMeta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hmAiRefName {
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmAiRefState {
+  color: rgb(255 255 255 / 0.78);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmAiRefActions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.hmAiMiniBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 11px;
+  border: 1px solid rgb(255 255 255 / 0.5);
+  border-radius: 8px;
+  background: transparent;
+  color: #ffffff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, transform 150ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hmAiMiniBtn:hover {
+    background: rgb(255 255 255 / 0.14);
+  }
+}
+
+.hmAiMiniBtn:active {
+  transform: scale(0.97);
+}
+
+.hmAiMiniBtn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.hmAiFieldError {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  color: #ffd7db;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* ---------- Right column: Editorial starter gallery ---------- */
+
+.hmAiStarters {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+  overflow: hidden;
+  padding: clamp(20px, 2.4vw, 26px);
+  border: 1px solid var(--hm-line, #dedfd7);
+  border-radius: 18px;
+  background: var(--hm-surface, #ffffff);
+}
+
+.hmAiStartersHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hmAiStartersLabel {
+  color: var(--hm-muted, #5f655c);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hmAiStudioLink {
+  color: var(--hm-brand-text, #3730d8);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hmAiStudioLink:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.hmAiStudioLink:focus-visible {
+  outline: 2px solid var(--hm-focus, #3730d8);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.hmAiPhotoGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hmAiPhotoGrid > li {
+  min-width: 0;
+}
+
+.hmAiPhotoCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding: 6px 6px 9px;
+  border: 1px solid var(--hm-line, #dedfd7);
+  border-radius: 12px;
+  background: var(--hm-surface, #ffffff);
+  color: var(--hm-text, #1b1c1a);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), transform 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hmAiPhotoCard:hover {
+    border-color: var(--hm-brand, #3730d8);
+  }
+  .hmAiPhotoCard:hover .hmAiPhotoMedia img {
+    transform: scale(1.04);
+  }
+}
+
+.hmAiPhotoCard:active {
+  transform: scale(0.97);
+}
+
+.hmAiPhotoCard[aria-pressed="true"] {
+  border-color: var(--hm-brand, #3730d8);
+  box-shadow: inset 0 0 0 1px var(--hm-brand, #3730d8);
+}
+
+.hmAiPhotoCard:focus-visible {
+  outline: 2px solid var(--hm-focus, #3730d8);
+  outline-offset: 2px;
+}
+
+.hmAiPhotoMedia {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #f6f5f0;
+}
+
+html[data-theme="dark"] .hmAiPhotoMedia {
+  background: #e8e7e2;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .hmAiPhotoMedia {
+    background: #e8e7e2;
+  }
+}
+
+.hmAiPhotoMedia img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 6px;
+  object-fit: contain;
+  object-position: center;
+  mix-blend-mode: multiply;
+  transition: transform 360ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.hmAiPhotoCaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.hmAiPhotoCaption span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmAiPhotoCaption svg {
+  flex-shrink: 0;
+  color: var(--hm-muted, #5f655c);
+}
+
+.hmAiPromptChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hmAiChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 13px;
+  border: 1px solid var(--hm-line, #dedfd7);
+  border-radius: 999px;
+  background: var(--hm-subtle, #f1f0ea);
+  color: var(--hm-text, #1b1c1a);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease, transform 150ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.hmAiChip svg {
+  flex-shrink: 0;
+  color: var(--hm-brand-text, #3730d8);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hmAiChip:hover {
+    border-color: var(--hm-brand, #3730d8);
+    color: var(--hm-brand-text, #3730d8);
+  }
+}
+
+.hmAiChip:active {
+  transform: scale(0.97);
+}
+
+.hmAiChip[aria-pressed="true"] {
+  border-color: var(--hm-brand, #3730d8);
+  background: var(--hm-brand, #3730d8);
+  color: #ffffff;
+}
+
+.hmAiChip[aria-pressed="true"] svg {
+  color: var(--hm-citron, #d6ef72);
+}
+
+.hmAiChip:focus-visible {
+  outline: 2px solid var(--hm-focus, #3730d8);
+  outline-offset: 2px;
+}
+
+/* ---------- Lazy-load zero-CLS static shell placeholders ---------- */
+
+.hmAiShellBody {
+  display: grid;
+  gap: 16px;
+}
+
+.hmAiShellRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px;
+  gap: 10px;
+}
+
+.hmAiShellInput {
+  height: 48px;
+  border-radius: 10px;
+  border: 1px solid rgb(255 255 255 / 0.45);
+  background: rgb(255 255 255 / 0.1);
+}
+
+.hmAiShellBtn {
+  height: 48px;
+  border-radius: 10px;
+  background: var(--hm-citron, #d6ef72);
+  opacity: 0.9;
+}
+
+.hmAiShellDivider {
+  height: 16px;
+}
+
+.hmAiShellDrop {
+  height: 76px;
+  border: 1.5px dashed rgb(255 255 255 / 0.45);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.06);
+}
+
+.hmAiShellCard {
+  display: block;
+  aspect-ratio: 4 / 5.7;
+  border-radius: 12px;
+  background: var(--hm-subtle, #f1f0ea);
+}
+
+.hmAiShellChip {
+  display: inline-block;
+  width: 148px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--hm-subtle, #f1f0ea);
+}
+
+/* ---------- Inline results tray (rendered only when active) ---------- */
+
+.hmAiResults {
+  margin-top: 22px;
+  padding-top: 22px;
+  border-top: 1px solid var(--hm-line, #dedfd7);
+}
+
+.hmAiResultsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  min-height: 40px;
+  margin-bottom: 16px;
+}
+
+.hmAiResultsTitleGroup {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.hmAiResultsTitle {
+  margin: 0;
+  color: var(--hm-text, #1b1c1a);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.hmAiResultsQuery {
+  color: var(--hm-muted, #5f655c);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.hmAiResultsCount {
+  color: var(--hm-muted, #5f655c);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.hmAiResultsTools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.hmAiAllLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--hm-brand, #3730d8);
+  border-radius: 999px;
+  background: var(--hm-brand, #3730d8);
+  color: #ffffff;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 150ms ease, transform 150ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hmAiAllLink:hover {
+    background: var(--hm-brand-hover, #2d27bc);
+  }
+}
+
+.hmAiAllLink:active {
+  transform: scale(0.97);
+}
+
+.hmAiAllLink:focus-visible {
+  outline: 2px solid var(--hm-focus, #3730d8);
+  outline-offset: 2px;
+}
+
+.hmAiCloseBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--hm-line, #dedfd7);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--hm-muted, #5f655c);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hmAiCloseBtn:hover {
+    border-color: var(--hm-text, #1b1c1a);
+    color: var(--hm-text, #1b1c1a);
+  }
+}
+
+.hmAiCloseBtn:focus-visible {
+  outline: 2px solid var(--hm-focus, #3730d8);
+  outline-offset: 2px;
+}
+
+/* Match ProductCard media framing to Home showcase grids */
+.hmAiResultsGrid .pCardMedia {
+  background: #f6f5f0;
+}
+
+.hmAiResultsGrid .pCardMedia img {
+  object-fit: contain;
+  object-position: center;
+  background: transparent;
+  mix-blend-mode: multiply;
+}
+
+.hmAiResultsGrid .pCardMedia:not(:has(img)) {
+  background: var(--hm-media, #f1f0ea);
+}
+
+html[data-theme="dark"] .hmAiResultsGrid .pCardMedia {
+  background: #e8e7e2;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .hmAiResultsGrid .pCardMedia {
+    background: #e8e7e2;
+  }
+}
+
+.hmAiEmpty {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 24px;
+  border: 1px dashed var(--hm-line, #dedfd7);
+  border-radius: 14px;
+  background: var(--hm-surface, #ffffff);
+  color: var(--hm-muted, #5f655c);
+  font-size: 14px;
+}
+
+.hmAiEmpty strong {
+  color: var(--hm-text, #1b1c1a);
+  font-size: 16px;
+}
+
+.hmAiEmpty p {
+  margin: 0;
+}
+
+.hmAiRetryBtn {
+  min-height: 40px;
+  margin-top: 4px;
+  padding: 0 14px;
+  border: 1px solid var(--hm-line, #dedfd7);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--hm-text, #1b1c1a);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hmAiAlert {
+  gap: 10px;
+}
+
+.hmAiAlert:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.hmAiAlert:focus-visible {
+  outline: 2px solid var(--hm-focus, #3730d8);
+  outline-offset: 2px;
+}
+
+.hmAiAlertActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 960px) {
+  .hmAiSpread {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .hmAiStage {
+    padding: 22px 18px;
+    border-radius: 16px;
+  }
+
+  .hmAiStarters {
+    padding: 18px;
+    border-radius: 16px;
+  }
+
+  .hmAiTextForm {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hmAiSubmit {
+    width: 100%;
+    min-height: 46px;
+  }
+
+  .hmAiShellRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hmAiDropDesktop {
+    display: none;
+  }
+
+  .hmAiDropMobile {
+    display: inline;
+  }
+
+  .hmAiDropLabel {
+    justify-content: flex-start;
+    min-height: 62px;
+    padding: 12px 14px;
+  }
+
+  .hmAiRefCard {
+    grid-template-columns: 52px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+  }
+
+  .hmAiRefActions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  .hmAiPhotoGrid {
+    gap: 8px;
+  }
+
+  .hmAiPhotoCard {
+    padding: 5px 5px 8px;
+    border-radius: 10px;
+  }
+
+  .hmAiPhotoCaption {
+    font-size: 11.5px;
+  }
+
+  .hmAiChip {
+    min-height: 40px;
+    font-size: 12.5px;
+    padding: 7px 11px;
+  }
+
+  .hmAiResultsGrid > .pCard:nth-child(n + 5) {
+    display: none;
+  }
+
+  .hmAiResultsTools {
+    width: 100%;
+  }
+
+  .hmAiAllLink {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+
+  .hmAiCloseBtn {
+    min-height: 44px;
+  }
+}
+
+/* ---------- Reduced motion / motion off ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .hmAiInput,
+  .hmAiClearBtn,
+  .hmAiSubmit,
+  .hmAiDropLabel,
+  .hmAiMiniBtn,
+  .hmAiPhotoCard,
+  .hmAiPhotoMedia img,
+  .hmAiChip,
+  .hmAiAllLink,
+  .hmAiCloseBtn {
+    transition: none;
+  }
+  .hmAiSubmit:not(:disabled):active,
+  .hmAiMiniBtn:active,
+  .hmAiPhotoCard:active,
+  .hmAiChip:active,
+  .hmAiAllLink:active {
+    transform: none;
+  }
+}
+
+html[data-motion="off"] .hmAiInput,
+html[data-motion="off"] .hmAiClearBtn,
+html[data-motion="off"] .hmAiSubmit,
+html[data-motion="off"] .hmAiDropLabel,
+html[data-motion="off"] .hmAiMiniBtn,
+html[data-motion="off"] .hmAiPhotoCard,
+html[data-motion="off"] .hmAiPhotoMedia img,
+html[data-motion="off"] .hmAiChip,
+html[data-motion="off"] .hmAiAllLink,
+html[data-motion="off"] .hmAiCloseBtn {
+  transition: none;
+}
+
+html[data-motion="off"] .hmAiSubmit:not(:disabled):active,
+html[data-motion="off"] .hmAiMiniBtn:active,
+html[data-motion="off"] .hmAiPhotoCard:active,
+html[data-motion="off"] .hmAiChip:active,
+html[data-motion="off"] .hmAiAllLink:active {
+  transform: none;
+}
+
+.hmAiResultStatus {
+  display: inline-grid;
+  white-space: nowrap;
+}
+.hmAiResultStatus > span { grid-area: 1 / 1; }
+.hmAiResultsTools[data-refining="true"] .hmAiAllLink { visibility: hidden; }
+
+/* Scroll-linked arrival (lane animperf): the hero's viewfinder hands off to the
+   AI stage — the stage rises into place and its corner motif lands from large
+   to its resting 48px corner as the section enters. View timeline, compositor
+   only; static fallback where unsupported, reduced or motion off. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .hmHome[data-motion-on="true"] > .hmAi {
+      view-timeline: --hm-ai-entry block;
+    }
+    .hmHome[data-motion-on="true"] > .hmAi .hmAiStage {
+      animation: hm-ai-stage-in linear both;
+      animation-timeline: --hm-ai-entry;
+      animation-range: entry 0% entry 55%;
+    }
+    .hmHome[data-motion-on="true"] > .hmAi .hmAiStarters {
+      animation: hm-ai-stage-in linear both;
+      animation-timeline: --hm-ai-entry;
+      animation-range: entry 12% entry 68%;
+    }
+    .hmHome[data-motion-on="true"] > .hmAi .hmAiMotif {
+      transform-origin: 100% 0;
+      animation: hm-ai-motif-land linear both;
+      animation-timeline: --hm-ai-entry;
+      animation-range: entry 20% entry 80%;
+    }
+  }
+}
+@keyframes hm-ai-stage-in {
+  from { opacity: 0.3; transform: translate3d(0, 44px, 0); }
+}
+@keyframes hm-ai-motif-land {
+  from { opacity: 0; transform: scale(2.6); }
+}
+html[data-motion="off"] .hmAi :is(.hmAiStage, .hmAiStarters, .hmAiMotif) {
+  animation: none !important;
+}

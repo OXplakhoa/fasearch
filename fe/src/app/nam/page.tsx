@@ -1,12 +1,11 @@
-import { Suspense } from "react";
+import { getT } from "@/i18n/server";
 import { CatalogListing } from "./catalog-listing";
 
-export const metadata = { title: "Sản phẩm | FaSearch" };
+export async function generateMetadata() {
+  const t = await getT();
+ return { title: t("Sản phẩm | FaSearch") };
+}
 
 export default function Page() {
-  return (
-    <Suspense fallback={<p>Đang tải…</p>}>
-      <CatalogListing />
-    </Suspense>
-  );
+  return <CatalogListing />;
 }

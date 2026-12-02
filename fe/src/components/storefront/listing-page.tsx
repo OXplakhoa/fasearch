@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/provider";
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -98,6 +99,7 @@ export function ListingPage({
   /** Bề mặt pilot search-studio: bộ lọc thu gọn trên điện thoại (P1). */
   themed?: boolean;
 }) {
+  const t = useT();
   const [sort, setSort] = useState("match");
   const [size, setSize] = useState("");
   const [color, setColor] = useState("");
@@ -167,10 +169,10 @@ export function ListingPage({
     if (catName) parts.push(catName);
     if (price) parts.push(priceLabel(price));
     if (activeKichCo) parts.push(`Size ${activeKichCo}`);
-    if (activeMauSac) parts.push(`Màu ${activeMauSac}`);
+    if (activeMauSac) parts.push(t("Màu {0}", [activeMauSac]));
     if (!activeKichCo && size) parts.push(`Size ${size}`);
-    if (!activeMauSac && color) parts.push(`Màu ${COLORS.find((c) => c.hex === color)?.label ?? ""}`);
-    return parts.length > 0 ? parts.join(" · ") : "Chưa lọc";
+    if (!activeMauSac && color) parts.push(t("Màu {0}", [COLORS.find((c) => c.hex === color)?.label ?? ""]));
+    return parts.length > 0 ? parts.join(" · ") : t("Chưa lọc");
   })();
 
   function apply() {
@@ -187,27 +189,26 @@ export function ListingPage({
 
   return (
     <div className="pgWrap">
-      <nav className="pgCrumbs" aria-label="Đường dẫn">
+      <nav className="pgCrumbs" aria-label={t("Đường dẫn")}>
         {crumbs.map((c, i) => (
-          <span key={c.label} style={{ display: "contents" }}>
+          <span key={t.text(c.label)} style={{ display: "contents" }}>
             {i > 0 ? <span aria-hidden="true">›</span> : null}
-            {c.href ? <Link href={c.href}>{c.label}</Link> : <span aria-current="page">{c.label}</span>}
+            {c.href ? <Link href={c.href}>{t.text(c.label)}</Link> : <span aria-current="page">{t.text(c.label)}</span>}
           </span>
         ))}
       </nav>
       <h1 className="pgTitle">
-        {title} <span className="pgCount">{totalLabel}</span>
+        {t.text(title)} <span className="pgCount">{totalLabel}</span>
       </h1>
-      <p className="pgSub">{sub}</p>
+      <p className="pgSub">{t.text(sub)}</p>
       {lead}
       <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-        {tags.map((t) => (
-          <span key={t} className="pgChip" style={{ padding: "6px 13px" }}>{t}</span>
+        {tags.map((tag) => (
+          <span key={tag} className="pgChip" style={{ padding: "6px 13px" }}>{t.text(tag)}</span>
         ))}
         {aiCta ? (
           <Link href="/tim-kiem-ai" className="pgChip">
-            <Icon name="camera" size={15} /> Tìm mẫu bằng ảnh chụp
-          </Link>
+            <Icon name="camera" size={15} /> {t("Tìm mẫu bằng ảnh chụp")}</Link>
         ) : null}
       </div>
 
@@ -228,7 +229,7 @@ export function ListingPage({
               }
             }}
           >
-            <span>Bộ lọc</span>
+            <span>{t("Bộ lọc")}</span>
             <span className="stFiltersSummary">{activeFilterSummary}</span>
           </button>
         ) : null}
@@ -237,11 +238,11 @@ export function ListingPage({
           id={themed ? "studio-listing-filters" : undefined}
           className={themed ? "pgSide stFiltersPanel" : "pgSide"}
           data-open={themed ? String(filtersOpen) : undefined}
-          aria-label="Bộ lọc"
+          aria-label={t("Bộ lọc")}
         >
-          <h3>Danh mục sản phẩm</h3>
+          <h3>{t("Danh mục sản phẩm")}</h3>
           {categories.length === 0 ? (
-            <p className="mpMuted">Đang tải danh mục…</p>
+            <p className="mpMuted">{t("Đang tải danh mục…")}</p>
           ) : (
             categories.map((c) => (
               <label className="pgCheck" key={c.id}>
@@ -252,112 +253,109 @@ export function ListingPage({
           )}
           {cat ? (
             <button type="button" className="pgChip" style={{ marginTop: 6 }} onClick={() => setCat("")}>
-              Bỏ chọn danh mục <Icon name="x" size={13} />
+              {t("Bỏ chọn danh mục")}{" "}<Icon name="x" size={13} />
             </button>
           ) : null}
-          <h3>Khoảng giá</h3>
+          <h3>{t("Khoảng giá")}</h3>
           {PRICES.map((p) => (
             <label className="pgCheck" key={p.v}>
               <input type="radio" name="gia" checked={price === p.v} onChange={() => setPrice(p.v)} />
-              {p.label}
+              {t.text(p.label)}
             </label>
           ))}
-          <h3>Kích thước (Size)</h3>
+          <h3>{t("Kích thước (Size)")}</h3>
           {mode === "server" ? (
             <>
-              <div className="pgSizes" role="group" aria-label="Kích thước từ máy chủ">
-                {serverKichCo.length === 0 ? <span className="mpMuted">Không có lựa chọn nào.</span> : null}
+              <div className="pgSizes" role="group" aria-label={t("Kích thước")}>
+                {serverKichCo.length === 0 ? <span className="mpMuted">{t("Không có lựa chọn nào.")}</span> : null}
                 {serverKichCo.map((v) => (
                   <button key={v} type="button" className="pgSize" aria-pressed={activeKichCo === v} onClick={() => onFilter?.({ kichCo: activeKichCo === v ? "" : v })}>
                     {v}
                   </button>
                 ))}
               </div>
-              <h3>Màu sắc</h3>
-              <div className="pgSizes" role="group" aria-label="Màu sắc từ máy chủ">
-                {dedupeFacetValues(serverMauSac).length === 0 ? <span className="mpMuted">Không có lựa chọn nào.</span> : null}
+              <h3>{t("Màu sắc")}</h3>
+              <div className="pgSizes" role="group" aria-label={t("Màu sắc")}>
+                {dedupeFacetValues(serverMauSac).length === 0 ? <span className="mpMuted">{t("Không có lựa chọn nào.")}</span> : null}
                 {dedupeFacetValues(serverMauSac).map((v) => (
                   <button key={v} type="button" className="pgSize" style={{ minWidth: 0 }} aria-pressed={activeMauSac === v} onClick={() => onFilter?.({ mauSac: activeMauSac === v ? "" : v })}>
                     {v}
                   </button>
                 ))}
               </div>
-              {facetsTruncated ? <p className="mpMuted" style={{ fontSize: 12 }}>Danh sách lựa chọn đã rút gọn (quá 200 giá trị).</p> : null}
-              <p className="mpMuted" style={{ fontSize: 12, marginTop: 8 }}>Size/màu/danh mục/giá lọc toàn shop qua máy chủ.</p>
+              {facetsTruncated ? <p className="mpMuted" style={{ fontSize: 12 }}>{t("Danh sách lựa chọn đã rút gọn (quá 200 giá trị).")}</p> : null}
             </>
           ) : (
             <>
-              <div className="pgSizes" role="group" aria-label="Kích thước">
+              <div className="pgSizes" role="group" aria-label={t("Kích thước")}>
                 {SIZES.map((s) => (
                   <button key={s} type="button" className="pgSize" aria-pressed={size === s} onClick={() => setSize(size === s ? "" : s)}>
                     {s}
                   </button>
                 ))}
               </div>
-              <h3>Màu sắc</h3>
-              <div className="pgSizes" role="group" aria-label="Màu sắc">
+              <h3>{t("Màu sắc")}</h3>
+              <div className="pgSizes" role="group" aria-label={t("Màu sắc")}>
                 {COLORS.map((c) => (
-                  <button key={c.hex} type="button" className="pgSwatch" style={{ background: c.hex }} aria-label={`Màu ${c.label}`} aria-pressed={color === c.hex} onClick={() => setColor(color === c.hex ? "" : c.hex)} />
+                  <button key={c.hex} type="button" className="pgSwatch" style={{ background: c.hex }} aria-label={t("Màu {0}", [c.label])} aria-pressed={color === c.hex} onClick={() => setColor(color === c.hex ? "" : c.hex)} />
                 ))}
               </div>
-              <p className="mpMuted" style={{ fontSize: 12, marginTop: 8 }}>Danh mục và giá lọc cho toàn shop. Lọc size/màu áp dụng cho sản phẩm đang hiển thị.</p>
+              <p className="mpMuted" style={{ fontSize: 12, marginTop: 8 }}>{t("Danh mục và giá lọc cho toàn shop. Lọc size/màu áp dụng cho sản phẩm đang hiển thị.")}</p>
             </>
           )}
-          <button className="pgApply" type="button" onClick={apply}>Áp dụng bộ lọc</button>
+          <button className="pgApply" type="button" onClick={apply}>{t("Áp dụng bộ lọc")}</button>
           <button type="button" className="pgChip" style={{ marginTop: 8, width: "100%", justifyContent: "center" }} onClick={clearAll}>
-            Xóa tất cả bộ lọc
-          </button>
+            {t("Xóa tất cả bộ lọc")}</button>
         </aside>
 
         <div>
           <div className="pgToolbar">
-            <div className="pgChips" aria-label="Đang lọc">
-              {catName ? <span className="pgChip">{catName} <button type="button" aria-label="Xóa lọc danh mục" onClick={() => { setCat(""); onFilter?.({ maDanhMuc: "", price }); }}><Icon name="x" size={13} /></button></span> : null}
-              {price ? <span className="pgChip">{priceLabel(price)} <button type="button" aria-label="Xóa lọc giá" onClick={() => { setPrice(""); onFilter?.({ maDanhMuc: cat, price: "" }); }}><Icon name="x" size={13} /></button></span> : null}
+            <div className="pgChips" aria-label={t("Đang lọc")}>
+              {catName ? <span className="pgChip">{catName} <button type="button" aria-label={t("Xóa lọc danh mục")} onClick={() => { setCat(""); onFilter?.({ maDanhMuc: "", price }); }}><Icon name="x" size={13} /></button></span> : null}
+              {price ? <span className="pgChip">{t.text(priceLabel(price))} <button type="button" aria-label={t("Xóa lọc giá")} onClick={() => { setPrice(""); onFilter?.({ maDanhMuc: cat, price: "" }); }}><Icon name="x" size={13} /></button></span> : null}
               {mode === "server" ? (
                 <>
-                  {activeKichCo ? <span className="pgChip">Size: {activeKichCo} <button type="button" aria-label="Xóa lọc size" onClick={() => onFilter?.({ kichCo: "" })}><Icon name="x" size={13} /></button></span> : null}
-                  {activeMauSac ? <span className="pgChip">Màu: {activeMauSac} <button type="button" aria-label="Xóa lọc màu" onClick={() => onFilter?.({ mauSac: "" })}><Icon name="x" size={13} /></button></span> : null}
+                  {activeKichCo ? <span className="pgChip">Size: {activeKichCo} <button type="button" aria-label={t("Xóa lọc size")} onClick={() => onFilter?.({ kichCo: "" })}><Icon name="x" size={13} /></button></span> : null}
+                  {activeMauSac ? <span className="pgChip">{t("Màu:")}{" "}{activeMauSac} <button type="button" aria-label={t("Xóa lọc màu")} onClick={() => onFilter?.({ mauSac: "" })}><Icon name="x" size={13} /></button></span> : null}
                 </>
               ) : (
                 <>
-                  {size ? <span className="pgChip">Size: {size} <button type="button" aria-label="Xóa lọc size" onClick={() => setSize("")}><Icon name="x" size={13} /></button></span> : null}
-                  {color ? <span className="pgChip">Màu: {COLORS.find((c) => c.hex === color)?.label} <button type="button" aria-label="Xóa lọc màu" onClick={() => setColor("")}><Icon name="x" size={13} /></button></span> : null}
+                  {size ? <span className="pgChip">Size: {size} <button type="button" aria-label={t("Xóa lọc size")} onClick={() => setSize("")}><Icon name="x" size={13} /></button></span> : null}
+                  {color ? <span className="pgChip">{t("Màu:")}{" "}{t.text(COLORS.find((c) => c.hex === color)?.label)} <button type="button" aria-label={t("Xóa lọc màu")} onClick={() => setColor("")}><Icon name="x" size={13} /></button></span> : null}
                 </>
               )}
-              {!catName && !price && !size && !color ? <span className="mpMuted">Chưa lọc — đang hiện toàn bộ.</span> : null}
+              {!catName && !price && !size && !color ? <span className="mpMuted">{t("Chưa lọc — đang hiện toàn bộ.")}</span> : null}
             </div>
             <label className="pgSort">
-              Sắp xếp:
-              {mode === "server" ? (
-                <select value={activeSapXep || "id-asc"} onChange={(e) => onFilter?.({ sapXep: e.target.value })} aria-label="Sắp xếp toàn shop">
-                  <option value="id-asc">Thứ tự mặc định</option>
-                  <option value="price-asc">Giá tăng dần</option>
-                  <option value="price-desc">Giá giảm dần</option>
-                  <option value="name-asc">Tên A–Z</option>
+              {t("Sắp xếp:")}{mode === "server" ? (
+                <select value={activeSapXep || "id-asc"} onChange={(e) => onFilter?.({ sapXep: e.target.value })} aria-label={t("Sắp xếp toàn shop")}>
+                  <option value="id-asc">{t("Thứ tự mặc định")}</option>
+                  <option value="price-asc">{t("Giá tăng dần")}</option>
+                  <option value="price-desc">{t("Giá giảm dần")}</option>
+                  <option value="name-asc">{t("Tên A–Z")}</option>
                 </select>
               ) : (
-                <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sắp xếp trong trang">
-                  <option value="match">Thứ tự mặc định</option>
-                  <option value="price-asc">Giá tăng dần</option>
-                  <option value="price-desc">Giá giảm dần</option>
-                  <option value="name">Tên A–Z</option>
+                <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t("Sắp xếp trong trang")}>
+                  <option value="match">{t("Thứ tự mặc định")}</option>
+                  <option value="price-asc">{t("Giá tăng dần")}</option>
+                  <option value="price-desc">{t("Giá giảm dần")}</option>
+                  <option value="name">{t("Tên A–Z")}</option>
                 </select>
               )}
             </label>
           </div>
           {loading ? (
-            <p className="pgState" role="status"><strong>Đang tải sản phẩm…</strong>Vui lòng chờ trong giây lát.</p>
+            <p className="pgState" role="status"><strong>{t("Đang tải sản phẩm…")}</strong>{t("Vui lòng chờ trong giây lát.")}</p>
           ) : error ? (
             <div className="pgState" role="alert">
-              <strong>Không tải được sản phẩm</strong>
-              <span>{error} Bộ lọc giữ nguyên — bấm thử lại.</span>
+              <strong>{t("Không tải được sản phẩm")}</strong>
+              <span>{t.text(error)} {" "}{t("Bộ lọc giữ nguyên — bấm thử lại.")}</span>
               {onRetry ? (
-                <button type="button" className="pgApply" style={{ width: "auto", padding: "8px 16px", marginTop: 8 }} onClick={onRetry}>Thử lại</button>
+                <button type="button" className="pgApply" style={{ width: "auto", padding: "8px 16px", marginTop: 8 }} onClick={onRetry}>{t("Thử lại")}</button>
               ) : null}
             </div>
           ) : cards.length === 0 ? (
-            <p className="pgState"><strong>Không có sản phẩm phù hợp</strong>Thử nới bộ lọc hoặc xem toàn bộ danh sách.</p>
+            <p className="pgState"><strong>{t("Không có sản phẩm phù hợp")}</strong>{t("Thử nới bộ lọc hoặc xem toàn bộ danh sách.")}</p>
           ) : (
             <div className="pgGrid">
               {cards.map((p) => (
@@ -368,13 +366,12 @@ export function ListingPage({
           {paging && paging.total > 0 ? (
             <div>
               <p className="mpMuted" style={{ textAlign: "center", marginTop: 18 }}>
-                Đang hiển thị {products.length} trên {paging.total} sản phẩm
-              </p>
+                {t("Đang hiển thị")}{" "}{products.length} {" "}{t("trên")}{" "}{paging.total} {t.count("sản phẩm", paging.total)}</p>
               {paging.totalPages > 1 ? (
-                <nav className="pgPager" aria-label="Phân trang">
-                  <button type="button" className="pgApply" style={{ width: "auto", padding: "8px 16px" }} disabled={paging.page === 0} onClick={() => paging.onPage(paging.page - 1)}>‹ Trang trước</button>
-                  <span aria-current="page" style={{ fontWeight: 800 }}>Trang {paging.page + 1}/{paging.totalPages}</span>
-                  <button type="button" className="pgApply" style={{ width: "auto", padding: "8px 16px" }} disabled={paging.page + 1 >= paging.totalPages} onClick={() => paging.onPage(paging.page + 1)}>Trang tiếp ›</button>
+                <nav className="pgPager" aria-label={t("Phân trang")}>
+                  <button type="button" className="pgApply" style={{ width: "auto", padding: "8px 16px" }} disabled={paging.page === 0} onClick={() => paging.onPage(paging.page - 1)}>{t("‹ Trang trước")}</button>
+                  <span aria-current="page" style={{ fontWeight: 800 }}>{t("Trang")} {paging.page + 1}/{paging.totalPages}</span>
+                  <button type="button" className="pgApply" style={{ width: "auto", padding: "8px 16px" }} disabled={paging.page + 1 >= paging.totalPages} onClick={() => paging.onPage(paging.page + 1)}>{t("Trang tiếp ›")}</button>
                 </nav>
               ) : null}
             </div>
@@ -382,10 +379,10 @@ export function ListingPage({
           <div className="pgState" style={{ marginTop: 18, display: "flex", gap: 14, alignItems: "center", textAlign: "left" }}>
             <Icon name="camera" size={30} />
             <div style={{ flex: 1 }}>
-              <strong>Chưa tìm thấy mẫu áo ưng ý?</strong>
-              <p style={{ fontSize: 13 }}>Tải ảnh mẫu bạn chụp — AI tìm ảnh gần giống trong bộ dữ liệu đã duyệt (kết quả là ảnh tập dữ liệu, chưa phải mã sản phẩm bán được).</p>
+              <strong>{t("Chưa tìm thấy mẫu áo ưng ý?")}</strong>
+              <p style={{ fontSize: 13 }}>{t("Tải ảnh món bạn thích, AI gợi ý những mẫu gần giống.")}</p>
             </div>
-            <Link href="/tim-kiem-ai" className="hmCta hmCtaPrimary" style={{ padding: "10px 18px", fontSize: 13 }}>Tải ảnh lên ngay</Link>
+            <Link href="/tim-kiem-ai" className="hmCta hmCtaPrimary" style={{ padding: "10px 18px", fontSize: 13 }}>{t("Tải ảnh lên ngay")}</Link>
           </div>
         </div>
       </div>

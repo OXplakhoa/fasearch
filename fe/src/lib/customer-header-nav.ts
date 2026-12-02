@@ -1,3 +1,4 @@
+import { customerAuthHref } from "./customer-auth-return.ts";
 import type { AuthIdentity } from "./customer-auth-client";
 
 export type CustomerHeaderAuthState =
@@ -15,6 +16,7 @@ export interface HeaderAccountNavModel {
   showAdminEntry: boolean;
   status: "loading" | "guest" | "forbidden" | "error" | "authenticated";
   isGuest: boolean;
+  isDemo: boolean;
 }
 
 /**
@@ -24,8 +26,9 @@ export interface HeaderAccountNavModel {
  */
 export function resolveHeaderAccountNav(
   state: CustomerHeaderAuthState,
-  destination: string = "/tai-khoan"
+  returnTo = "/"
 ): HeaderAccountNavModel {
+  const destination = "/tai-khoan";
   switch (state.status) {
     case "loading":
       return {
@@ -36,16 +39,18 @@ export function resolveHeaderAccountNav(
         showAdminEntry: false,
         status: "loading",
         isGuest: false,
+        isDemo: false,
       };
     case "guest":
       return {
         label: "Đăng nhập",
-        href: `/dang-nhap?next=${encodeURIComponent(destination)}`,
+        href: customerAuthHref(returnTo),
         ariaLabel: "Đăng nhập vào tài khoản",
         title: "Đăng nhập",
         showAdminEntry: false,
         status: "guest",
         isGuest: true,
+        isDemo: false,
       };
     case "forbidden":
       // 403: user is authenticated but not permitted / role mismatch.
@@ -58,6 +63,7 @@ export function resolveHeaderAccountNav(
         showAdminEntry: false,
         status: "forbidden",
         isGuest: false,
+        isDemo: false,
       };
     case "error":
       // 500 / network error: transient failure.
@@ -70,6 +76,7 @@ export function resolveHeaderAccountNav(
         showAdminEntry: false,
         status: "error",
         isGuest: false,
+        isDemo: false,
       };
     case "authenticated":
       return {
@@ -80,6 +87,7 @@ export function resolveHeaderAccountNav(
         showAdminEntry: state.identity.role === "ADMIN" || state.identity.role === "STAFF",
         status: "authenticated",
         isGuest: false,
+        isDemo: Boolean(state.identity.isDemo),
       };
   }
 }

@@ -1,19 +1,23 @@
 "use client";
+import { useT } from "@/i18n/provider";
 
 import Link from "next/link";
+import { CustomerAuthLink } from "@/components/customer-auth/customer-auth-link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Icon } from "@/components/ui/icon";
 import { readOwnIdentity, type AccountIdentity } from "@/components/account/account-session";
 
-export function cartKey() {
-  return "fasearch-cart-v1";
+import { LOCAL_CART_KEYS, type LocalCartMode } from "@/lib/customer-cart-mode";
+
+export function cartKey(mode: LocalCartMode = "guest") {
+  return LOCAL_CART_KEYS[mode];
 }
 
 export type CartItem = { id: number; name: string; price: number; image?: string; qty: number; meta?: string; skuId?: number; color?: string; size?: string };
 
-export function readCart(): CartItem[] {
+export function readCart(mode: LocalCartMode = "guest"): CartItem[] {
   try {
-    const raw = localStorage.getItem(cartKey());
+    const raw = localStorage.getItem(cartKey(mode));
     const parsed = raw ? (JSON.parse(raw) as CartItem[]) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -21,9 +25,9 @@ export function readCart(): CartItem[] {
   }
 }
 
-export function writeCart(items: CartItem[]) {
-  localStorage.setItem(cartKey(), JSON.stringify(items));
-  cartCache = items;
+export function writeCart(items: CartItem[], mode: LocalCartMode = "guest") {
+  localStorage.setItem(cartKey(mode), JSON.stringify(items));
+  cartCache[mode] = items;
   window.dispatchEvent(new CustomEvent("fasearch-cart", { detail: items.length }));
 }
 
@@ -59,17 +63,18 @@ export function toggleFav(id: string): boolean {
 
 // Stable external-store snapshots: getSnapshot must return a cached
 // reference, otherwise useSyncExternalStore re-renders in an infinite loop.
-let cartCache: CartItem[] | null = null;
+const cartCache: Partial<Record<LocalCartMode, CartItem[]>> = {};
 const EMPTY_CART: CartItem[] = [];
 
-function cartSnapshot(): CartItem[] {
-  if (!cartCache) cartCache = readCart();
-  return cartCache;
-}
+const cartSnapshots = {
+  guest: () => cartCache.guest ??= readCart("guest"),
+  demo: () => cartCache.demo ??= readCart("demo"),
+};
 
 function subscribeCart(notify: () => void) {
   const onChange = () => {
-    cartCache = null;
+    delete cartCache.guest;
+    delete cartCache.demo;
     notify();
   };
   window.addEventListener("fasearch-cart", onChange);
@@ -80,8 +85,8 @@ function subscribeCart(notify: () => void) {
   };
 }
 
-export function useCart(): CartItem[] {
-  return useSyncExternalStore(subscribeCart, cartSnapshot, () => EMPTY_CART);
+export function useCart(mode: LocalCartMode = "guest"): CartItem[] {
+  return useSyncExternalStore(subscribeCart, cartSnapshots[mode], () => EMPTY_CART);
 }
 
 let favsCache: string[] | null = null;
@@ -114,7 +119,7 @@ export function useFavs(): string[] {
 export function CartCount() {
   const [count, setCount] = useState<number | null>(null);
   useEffect(() => {
-    const sync = () => setCount(readCart().reduce((n, i) => n + (i.qty || 0), 0));
+    const sync = () => setCount(readCart().length);
     sync();
     window.addEventListener("fasearch-cart", sync);
     window.addEventListener("storage", sync);
@@ -128,7 +133,8 @@ export function CartCount() {
 }
 
 export function HeaderAccount() {
-  const [me, setMe] = useState<AccountIdentity | null>(null);
+  const t = useT();
+  const [me, setMe] = useState<AccountIdentity | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
     readOwnIdentity()
@@ -140,12 +146,18 @@ export function HeaderAccount() {
       live = false;
     };
   }, []);
+  if (me === null) return (
+    <CustomerAuthLink className="sfAccountLink">
+      <span className="sfAvatar" aria-hidden="true"><Icon name="user" size={17} /></span>
+      <span>{t("Đăng nhập")}</span>
+    </CustomerAuthLink>
+  );
   return (
     <Link className="sfAccountLink" href="/tai-khoan">
       <span className="sfAvatar" aria-hidden="true">
         {me ? (me.username.slice(0, 1).toUpperCase()) : <Icon name="user" size={17} />}
       </span>
-      <span>{me ? me.username : "Tài Khoản"}</span>
+      <span>{me ? me.username : t("Tài Khoản")}</span>
     </Link>
   );
 }

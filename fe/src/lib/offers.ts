@@ -58,8 +58,8 @@ export function offerDiscountLabel(offer: PublicOffer): string {
 }
 
 /** "dd/MM/yyyy" từ chuỗi ISO BE trả về; không bịa ngày nếu thiếu. */
-export function offerValidityLabel(offer: PublicOffer): string | null {
+export function offerValidityLabel(offer: PublicOffer, locale = "vi-VN"): string | null {
   const end = offer.endAt ? new Date(offer.endAt) : null;
   if (!end || Number.isNaN(end.getTime())) return null;
-  return `Đến ${end.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" })}`;
+  return `Đến ${end.toLocaleDateString(locale, { day: "2-digit", month: "2-digit", year: "numeric" })}`;
 }

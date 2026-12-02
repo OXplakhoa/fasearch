@@ -16,6 +16,16 @@ import { useCallback, useSyncExternalStore } from "react";
  *   bởi `motionBootScript`) để CSS dừng transition/animation toàn trang.
  */
 
+
+/** window.localStorage itself can throw (storage blocked); never let that crash the page. */
+function motionStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 export type MotionPreference = "auto" | "off";
 
 export const MOTION_STORAGE_KEY = "fa-motion";
@@ -25,19 +35,27 @@ export function normalizeMotionPreference(value: unknown): MotionPreference {
   return value === "off" ? "off" : "auto";
 }
 
+let fallbackPreference: MotionPreference = "auto";
+let useFallback = false;
+
 export function readMotionPreference(storage?: Pick<Storage, "getItem"> | null): MotionPreference {
   try {
-    return normalizeMotionPreference(storage?.getItem(MOTION_STORAGE_KEY));
+    if (!storage || useFallback) return fallbackPreference;
+    return normalizeMotionPreference(storage.getItem(MOTION_STORAGE_KEY));
   } catch {
-    return "auto";
+    return fallbackPreference;
   }
 }
 
 export function writeMotionPreference(value: MotionPreference, storage?: Pick<Storage, "setItem"> | null): void {
+  fallbackPreference = value;
   try {
-    storage?.setItem(MOTION_STORAGE_KEY, value);
+    if (!storage) { useFallback = true; return; }
+    storage.setItem(MOTION_STORAGE_KEY, value);
+    useFallback = false;
   } catch {
-    // localStorage bị chặn: giữ mặc định, không làm hỏng trang.
+    useFallback = true;
+    // Keep the current tab preference in memory when storage is blocked.
   }
 }
 
@@ -57,7 +75,8 @@ function applyMotionAttribute(value: MotionPreference): void {
 function subscribePreference(onChange: () => void): () => void {
   const onStorage = (event: StorageEvent) => {
     if (event.key === null || event.key === MOTION_STORAGE_KEY) {
-      applyMotionAttribute(readMotionPreference(window.localStorage));
+      useFallback = false;
+      applyMotionAttribute(readMotionPreference(motionStorage()));
       onChange();
     }
   };
@@ -85,7 +104,7 @@ export function useHomeMotion(): {
   // client đọc giá trị thật mà không cần effect + setState.
   const preference = useSyncExternalStore<MotionPreference>(
     subscribePreference,
-    () => readMotionPreference(window.localStorage),
+    () => readMotionPreference(motionStorage()),
     () => "auto",
   );
   const prefersReduced = useSyncExternalStore(
@@ -95,7 +114,7 @@ export function useHomeMotion(): {
   );
 
   const setPreference = useCallback((next: MotionPreference) => {
-    writeMotionPreference(next, window.localStorage);
+    writeMotionPreference(next, motionStorage());
     applyMotionAttribute(next);
     window.dispatchEvent(new Event(MOTION_EVENT));
   }, []);

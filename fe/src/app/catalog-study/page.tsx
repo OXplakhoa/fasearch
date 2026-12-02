@@ -10,7 +10,7 @@ export const metadata = { title: "Nghiên cứu catalog A/B | FaSearch" };
 export default async function StudyPage({ searchParams }: { searchParams: Promise<{ direction?: string }> }) {
   const { direction } = await searchParams;
   return (
-    <StorefrontShell active="/nam" themed palette="customer" header="customer" footer="none">
+    <StorefrontShell active="/san-pham" themed palette="customer" header="customer" footer="none">
       <div className="stPage">
         <div className="st-toolbar" role="note" aria-label="Phạm vi nghiên cứu">
           <span className="st-toolbartag">Nghiên cứu thiết kế</span>

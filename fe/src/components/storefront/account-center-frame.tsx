@@ -1,4 +1,8 @@
 "use client";
+import { currentCustomerLoginHref } from "@/lib/customer-auth-return";
+import { CustomerAuthLink } from "@/components/customer-auth/customer-auth-link";
+import { useT } from "@/i18n/provider";
+import type { Translator } from "@/i18n/translate";
 
 // Persistent frame for /tai-khoan routes (mounted once by app/tai-khoan/layout.tsx).
 // Sidebar, header and identity survive client navigation between child routes —
@@ -8,7 +12,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import "@/components/customer-auth/auth.css";
 import { StorefrontShell } from "./storefront-shell";
@@ -24,23 +28,18 @@ const TITLES: Record<string, string> = {
   "/tai-khoan/dia-chi": "Địa chỉ nhận hàng",
 };
 
-function titleFor(pathname: string): string {
+function titleFor(pathname: string, t: Translator): string {
   if (TITLES[pathname]) return TITLES[pathname];
   const prefix = Object.keys(TITLES)
     .filter((key) => key !== "/tai-khoan" && pathname.startsWith(`${key}/`))
     .sort((a, b) => b.length - a.length)[0];
-  return prefix ? TITLES[prefix] : "Tài khoản của tôi";
+  return prefix ? TITLES[prefix] : t("Tài khoản của tôi");
 }
 
 export function AccountCenterFrame({ children }: { children: React.ReactNode }) {
+  const t = useT();
   const router = useRouter();
   const pathname = usePathname();
-  // Latest-pathname ref: the mount-once identity effect below reads it only
-  // when a 401 redirect is needed, so child navigations never re-fetch.
-  const pathnameRef = useRef(pathname);
-  useEffect(() => {
-    pathnameRef.current = pathname;
-  }, [pathname]);
   const [profile, setProfile] = useState<AuthIdentity | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "signedout">("loading");
   const [busy, setBusy] = useState(false);
@@ -58,7 +57,7 @@ export function AccountCenterFrame({ children }: { children: React.ReactNode }) 
         if (!live) return;
         setState("signedout");
         if (error instanceof AuthApiError && error.status === 401) {
-          router.replace(`/dang-nhap?next=${encodeURIComponent(pathnameRef.current || "/tai-khoan")}`);
+          router.replace(currentCustomerLoginHref());
         }
       });
     const onAuthChange = () => invalidateAccountIdentity();
@@ -71,44 +70,44 @@ export function AccountCenterFrame({ children }: { children: React.ReactNode }) 
   }, [router]);
 
   const active = pathname || "/tai-khoan";
-  const title = titleFor(active);
-  const displayName = profile?.username || "Tài khoản";
+  const title = titleFor(active, t);
+  const displayName = profile?.username || t("Tài khoản");
 
   return (
     <StorefrontShell active="/tai-khoan" themed palette="customer" header="customer" footer="none">
       <div className="acctPage">
         <div className="acct-content">
-          <nav className="sfCrumbs" aria-label="Đường dẫn">
-            <Link href="/">Trang chủ</Link>
+          <nav className="sfCrumbs" aria-label={t("Đường dẫn")}>
+            <Link href="/">{t("Trang chủ")}</Link>
             <span aria-hidden="true">›</span>
             {title === "Tài khoản của tôi" ? (
-              <span aria-current="page">{title}</span>
+              <span aria-current="page">{t.text(title)}</span>
             ) : (
               <>
-                <Link href="/tai-khoan">Tài khoản của tôi</Link>
+                <Link href="/tai-khoan">{t("Tài khoản của tôi")}</Link>
                 <span aria-hidden="true">›</span>
-                <span aria-current="page">{title}</span>
+                <span aria-current="page">{t.text(title)}</span>
               </>
             )}
           </nav>
           <div className="acct-head">
-            <h1>{title}</h1>
+            <h1>{t.text(title)}</h1>
           </div>
           <div className="acct-layout">
-            <aside className="acct-nav-wrap" aria-label="Tài khoản của tôi">
+            <aside className="acct-nav-wrap" aria-label={t("Tài khoản của tôi")}>
               {state === "ready" && profile ? (
                 <div className="acct-identity">
                   <strong>{displayName}</strong>
                   {profile.username && profile.username !== displayName ? <span>{profile.username}</span> : null}
                 </div>
               ) : (
-                <p className="acct-note">{state === "loading" ? "Đang tải…" : "Chưa đăng nhập"}</p>
+                <p className="acct-note">{state === "loading" ? t("Đang tải…") : t("Chưa đăng nhập")}</p>
               )}
-              <nav className="acct-nav" aria-label="Quản lý tài khoản">
+              <nav className="acct-nav" aria-label={t("Quản lý tài khoản")}>
                 {ACCOUNT_NAV.map((item) => (
                   <Link key={item.href} href={item.href} aria-current={active === item.href ? "page" : undefined}>
                     <Icon name={item.icon} size={18} />
-                    <span style={{ flex: 1 }}>{item.label}</span>
+                    <span style={{ flex: 1 }}>{t.text(item.label)}</span>
                   </Link>
                 ))}
               </nav>
@@ -122,7 +121,7 @@ export function AccountCenterFrame({ children }: { children: React.ReactNode }) 
                     try {
                       await authLogout();
                       invalidateAccountIdentity();
-                      router.replace("/dang-nhap");
+                      router.replace(currentCustomerLoginHref());
                       router.refresh();
                     } catch {
                       setBusy(false);
@@ -130,12 +129,11 @@ export function AccountCenterFrame({ children }: { children: React.ReactNode }) 
                   }}
                 >
                   <Icon name="logout" size={18} />
-                  {busy ? "Đang đăng xuất…" : "Đăng xuất tài khoản"}
+                  {busy ? t("Đang đăng xuất…") : t("Đăng xuất tài khoản")}
                 </button>
               ) : (
-                <Link className="acct-logout" href={`/dang-nhap?next=${encodeURIComponent(active)}`}>
-                  Đăng nhập để dùng ưu đãi của bạn
-                </Link>
+                <CustomerAuthLink className="acct-logout">
+                  {t("Đăng nhập để dùng ưu đãi của bạn")}</CustomerAuthLink>
               )}
             </aside>
             <div className="acct-main">{children}</div>
