@@ -286,6 +286,72 @@ class ProductReviewApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("Phản hồi cửa hàng: tạo/sửa/xóa, hiển thị công khai, quyền, ẩn đánh giá ẩn phản hồi, không lộ nhân viên")
+    void storeReplyLifecycle() throws Exception {
+        giveOrder(buyer, OrderStatus.COMPLETED);
+        long reviewId = call("POST", url(), review(4, "VUA", "Đẹp"), buyerToken).json().at("/result/id").asLong();
+        String reply = "/api/v1/admin/reviews/" + reviewId + "/reply";
+
+        Account demoStaff = accountRepository.saveAndFlush(Account.builder()
+                .username("rv-demo-" + uniq)
+                .password(passwordEncoder.encode("MatKhau123"))
+                .email("rv-demo-" + uniq + "@example.invalid")
+                .role(roleRepository.findByName(RoleType.STAFF).orElseThrow())
+                .status(AccountStatus.ACTIVE)
+                .isDeleted(false)
+                .isDemo(true)
+                .build());
+        String demoStaffToken = jwtProvider.generateToken(
+                demoStaff.getUsername(), "STAFF", demoStaff.getId(), demoStaff.getTokenVersion());
+
+        Resp demoPut = call("PUT", reply, "{\"body\":\"Cảm ơn bạn\"}", demoStaffToken);
+        assertThat(demoPut.status()).as(demoPut.body()).isEqualTo(403);
+        assertThat(demoPut.json().path("code").asInt()).isEqualTo(4601);
+        assertThat(demoPut.json().path("errorCode").asText()).isEqualTo("DEMO_READ_ONLY");
+
+        assertThat(call("PUT", reply, "{\"body\":\"Cảm ơn bạn\"}", buyerToken).status()).isEqualTo(403);
+        assertThat(call("PUT", reply, "{\"body\":\"Cảm ơn bạn\"}", null).status()).isEqualTo(401);
+        assertThat(call("PUT", reply, "{\"body\":\"   \"}", adminToken).status()).isEqualTo(400);
+        assertThat(call("PUT", reply, "{\"body\":\"" + "x".repeat(1001) + "\"}", adminToken).status()).isEqualTo(400);
+        assertThat(call("PUT", "/api/v1/admin/reviews/999999999/reply", "{\"body\":\"a\"}", adminToken).status()).isEqualTo(404);
+
+        Resp saved = call("PUT", reply, "{\"body\":\"Cảm ơn bạn\"}", adminToken);
+        assertThat(saved.status()).as(saved.body()).isEqualTo(200);
+        assertThat(saved.body()).doesNotContain("repliedBy").doesNotContain("admin\"");
+        JsonNode pub = call("GET", url(), null, null).json().at("/result/content/0");
+        assertThat(pub.get("replyBody").asText()).isEqualTo("Cảm ơn bạn");
+        assertThat(pub.has("repliedAt")).isTrue();
+        assertThat(pub.toString()).doesNotContain("repliedBy");
+        assertThat(jdbc.queryForObject("select count(*) from notification_signal where kind='REVIEW_REPLY' and object_id=?",
+                Long.class, reviewId)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("select count(*) from activity_log where object_type='REVIEW' and object_id=?",
+                Long.class, Long.toString(reviewId))).isGreaterThanOrEqualTo(1L);
+
+        assertThat(call("PUT", reply, "{\"body\":\"Đã cập nhật\"}", adminToken).status()).isEqualTo(200);
+        assertThat(call("GET", url(), null, null).json().at("/result/content/0/replyBody").asText()).isEqualTo("Đã cập nhật");
+        assertThat(jdbc.queryForObject("select count(*) from notification_signal where kind='REVIEW_REPLY' and object_id=?",
+                Long.class, reviewId)).as("editing a reply must not send another email").isEqualTo(1L);
+        assertThat(jdbc.queryForObject("select count(*) from activity_log where object_type='REVIEW' and object_id=? and (changes::text like '%Đã cập nhật%' or changes::text like '%Cảm ơn bạn%')",
+                Long.class, Long.toString(reviewId))).as("reply text never enters the audit log").isZero();
+
+        String vis = "/api/v1/admin/reviews/" + reviewId + "/visibility";
+        call("PATCH", vis, "{\"hidden\":true,\"reason\":\"Spam\"}", adminToken);
+        assertThat(call("GET", url(), null, null).json().at("/result/totalElements").asLong()).isZero();
+        assertThat(call("GET", url() + "/me", null, buyerToken).body()).doesNotContain("Đã cập nhật");
+        call("PATCH", vis, "{\"hidden\":false}", adminToken);
+
+        Resp demoDelete = call("DELETE", reply, null, demoStaffToken);
+        assertThat(demoDelete.status()).as(demoDelete.body()).isEqualTo(403);
+        assertThat(demoDelete.json().path("code").asInt()).isEqualTo(4601);
+        assertThat(demoDelete.json().path("errorCode").asText()).isEqualTo("DEMO_READ_ONLY");
+        assertThat(call("GET", url(), null, null).json().at("/result/content/0/replyBody").asText()).isEqualTo("Đã cập nhật");
+
+        Resp removed = call("DELETE", reply, null, adminToken);
+        assertThat(removed.status()).isEqualTo(200);
+        assertThat(call("GET", url(), null, null).json().at("/result/content/0").has("replyBody")).isFalse();
+    }
+
+    @Test
     @DisplayName("Đơn của sản phẩm khác không đủ điều kiện đánh giá sản phẩm này")
     void orderForOtherProductDoesNotQualify() throws Exception {
         giveOrder(buyer, OrderStatus.COMPLETED);

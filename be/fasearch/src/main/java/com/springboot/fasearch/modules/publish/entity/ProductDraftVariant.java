@@ -35,6 +35,9 @@ public class ProductDraftVariant {
     @JoinColumn(name = "ma_ban_nhap", nullable = false)
     private ProductDraft draft;
 
+    @Column(name = "snapshot_sku_id")
+    private Long snapshotSkuId;
+
     @Column(name = "mau_sac", length = 50)
     private String color;
 

@@ -2,9 +2,12 @@ package com.springboot.fasearch.modules.publish.entity;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.type.SqlTypes;
 
 import com.springboot.fasearch.common.enums.ProductStatus;
 import com.springboot.fasearch.modules.brand.entity.Brand;
@@ -46,6 +49,12 @@ public class ProductDraft {
     @JoinColumn(name = "ma_sp")
     private Product product;
 
+    @Column(name = "created_product_id")
+    private Long createdProductId;
+
+    @Column(name = "opening_stock_receipt_id")
+    private Long openingStockReceiptId;
+
     @Column(name = "ten_sp", length = 255)
     private String productName;
 
@@ -86,6 +95,10 @@ public class ProductDraft {
     @Column(name = "trang_thai_ban_nhap", length = 20, nullable = false)
     @Builder.Default
     private String draftState = "DRAFT";
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "variant_snapshot", columnDefinition = "jsonb", updatable = false)
+    private List<DraftSkuSnapshot> variantSnapshot;
 
     @Column(name = "nguon_url", columnDefinition = "TEXT")
     private String sourceUrl;

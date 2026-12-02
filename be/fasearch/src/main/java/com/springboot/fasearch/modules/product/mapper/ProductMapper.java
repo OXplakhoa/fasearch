@@ -63,6 +63,7 @@ public interface ProductMapper {
 
     @Mapping(source = "category.id", target = "categoryId")
     @Mapping(source = "category.categoryName", target = "categoryName")
+    @Mapping(source = "category.categoryNameEn", target = "categoryNameEn")
     @Mapping(source = "brand.id", target = "brandId")
     @Mapping(source = "brand.name", target = "brandName")
     @Mapping(source = "brand.slug", target = "brandSlug")
@@ -71,6 +72,7 @@ public interface ProductMapper {
 
     @Mapping(source = "category.id", target = "categoryId")
     @Mapping(source = "category.categoryName", target = "categoryName")
+    @Mapping(source = "category.categoryNameEn", target = "categoryNameEn")
     @Mapping(source = "brand.id", target = "brandId")
     @Mapping(source = "brand.name", target = "brandName")
     @Mapping(source = "brand.slug", target = "brandSlug")

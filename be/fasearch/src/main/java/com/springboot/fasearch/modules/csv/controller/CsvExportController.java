@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.springboot.fasearch.modules.inventory.repository.StockStatus;
 import com.springboot.fasearch.common.enums.OrderStatus;
 import com.springboot.fasearch.common.enums.ProductStatus;
 import com.springboot.fasearch.modules.csv.CsvExportPlan;
@@ -57,8 +58,10 @@ public class CsvExportController {
             HttpServletResponse response,
             @RequestParam(required = false) String sku,
             @RequestParam(required = false) String productName,
-            @RequestParam(required = false) String keyword) throws IOException {
-        write(response, csvExportService.prepareStock(sku, productName, keyword));
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) StockStatus status) throws IOException {
+        write(response, status == null ? csvExportService.prepareStock(sku, productName, keyword)
+                : csvExportService.prepareStock(sku, productName, keyword, status));
     }
 
     @GetMapping("/orders")
@@ -81,8 +84,9 @@ public class CsvExportController {
             HttpServletResponse response,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Long tierId,
-            @RequestParam(required = false) Long salesTierId) throws IOException {
-        write(response, csvExportService.prepareCustomers(keyword, tierId, salesTierId));
+            @RequestParam(required = false) Long salesTierId,
+            @RequestParam(required = false) com.springboot.fasearch.common.enums.AccountStatus accountStatus) throws IOException {
+        write(response, csvExportService.prepareCustomers(keyword, tierId, salesTierId, accountStatus));
     }
 
     private static void write(HttpServletResponse response, CsvExportPlan plan) throws IOException {

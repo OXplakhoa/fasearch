@@ -15,6 +15,7 @@ import com.springboot.fasearch.modules.search.dto.response.FavoriteRes;
 import com.springboot.fasearch.modules.search.entity.Favorite;
 import com.springboot.fasearch.modules.search.repository.FavoriteRepository;
 import com.springboot.fasearch.modules.search.service.interfaces.FavoriteService;
+import com.springboot.fasearch.security.SecurityUtils;
 
 import lombok.RequiredArgsConstructor;
 
@@ -80,6 +81,9 @@ public class FavoriteServiceImpl implements FavoriteService {
     @Override
     @Transactional(readOnly = true)
     public Page<FavoriteRes> list(String username, Pageable pageable) {
+        if (SecurityUtils.isDemoAccount()) {
+            return Page.empty(pageable);
+        }
         Account account = accountRepository.findByUsername(username)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
 

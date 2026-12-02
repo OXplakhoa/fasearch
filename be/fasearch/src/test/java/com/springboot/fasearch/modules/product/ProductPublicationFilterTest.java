@@ -1,6 +1,7 @@
 package com.springboot.fasearch.modules.product;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Optional;
@@ -47,6 +48,20 @@ import jakarta.persistence.criteria.Root;
 
 class ProductPublicationFilterTest {
 
+    @Test
+    void publicProductResponsesOmitSourceUrlAndHost() {
+        var product = Product.builder().id(50L).productName("Áo mẫu")
+                .sourceUrl("https://source.invalid/product").sourceHost("source.invalid").build();
+        var mapper = Mappers.getMapper(ProductMapper.class);
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (var response : List.of(mapper.toProductResponse(product), mapper.toProductDetailResponse(product))) {
+            var tree = json.valueToTree(response);
+            assertEquals(50L, tree.path("id").longValue());
+            assertFalse(tree.has("sourceUrl"));
+            assertFalse(tree.has("sourceHost"));
+        }
+    }
+
     @AfterEach
     void clearAuth() {
         SecurityContextHolder.clearContext();
@@ -57,7 +72,8 @@ class ProductPublicationFilterTest {
                 mock(InventoryRepository.class), mock(CategoryRepository.class),
                 mock(BrandRepository.class), mock(ProductMapper.class),
                 mock(com.springboot.fasearch.modules.trash.service.impl.DeleteGuards.class),
-                new com.springboot.fasearch.common.softdelete.SoftDeleteRecorder(mock(com.springboot.fasearch.modules.auth.repository.AccountRepository.class)));
+                new com.springboot.fasearch.common.softdelete.SoftDeleteRecorder(mock(com.springboot.fasearch.modules.auth.repository.AccountRepository.class)),
+                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class));
     }
 
     private void asAnonymous() {
@@ -226,7 +242,8 @@ class ProductPublicationFilterTest {
                 mock(InventoryRepository.class), mock(CategoryRepository.class),
                 mock(BrandRepository.class), mapper,
                 mock(com.springboot.fasearch.modules.trash.service.impl.DeleteGuards.class),
-                new com.springboot.fasearch.common.softdelete.SoftDeleteRecorder(mock(com.springboot.fasearch.modules.auth.repository.AccountRepository.class)));
+                new com.springboot.fasearch.common.softdelete.SoftDeleteRecorder(mock(com.springboot.fasearch.modules.auth.repository.AccountRepository.class)),
+                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class));
     }
 
     @Test
@@ -304,7 +321,8 @@ class ProductPublicationFilterTest {
                 mock(InventoryRepository.class), mock(CategoryRepository.class),
                 mock(BrandRepository.class), mock(ProductMapper.class),
                 mock(com.springboot.fasearch.modules.trash.service.impl.DeleteGuards.class),
-                new com.springboot.fasearch.common.softdelete.SoftDeleteRecorder(mock(com.springboot.fasearch.modules.auth.repository.AccountRepository.class)));
+                new com.springboot.fasearch.common.softdelete.SoftDeleteRecorder(mock(com.springboot.fasearch.modules.auth.repository.AccountRepository.class)),
+                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class));
         AppException error = assertThrows(AppException.class, () -> service.updateProduct(5L, new ProductUpdateReq()));
         assertEquals(ErrorCode.DATA_CONFLICT, error.getErrorCode());
         assertTrue(error.getMessage().startsWith("Sản phẩm đang xuất bản"));

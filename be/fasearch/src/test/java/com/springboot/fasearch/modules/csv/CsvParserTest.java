@@ -83,4 +83,65 @@ class CsvParserTest {
                 () -> CsvParser.parse("\uFEFF\r\n\r\n".getBytes(StandardCharsets.UTF_8)));
         assertTrue(failure.getMessage().contains("trống"));
     }
+
+    @Test
+    void detectsSemicolonDelimiterFromTheHeader() {
+        String text = "\uFEFFTên;Giá\r\n\"Áo; đẹp\";150000,5\r\n";
+        List<CsvParser.Row> rows = CsvParser.parse(text.getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(List.of("Tên", "Giá"), rows.get(0).values());
+        assertEquals(List.of("Áo; đẹp", "150000,5"), rows.get(1).values());
+    }
+
+    @Test
+    void skipsExcelSepHintAndHashGuidanceLinesButKeepsRecordNumbers() {
+        String text = "\uFEFFsep=;\r\nA;B\r\n# ghi chú, có dấu phẩy\r\n1;2\r\n";
+        List<CsvParser.Row> rows = CsvParser.parse(text.getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(2, rows.size());
+        assertEquals(List.of("A", "B"), rows.get(0).values());
+        assertEquals(List.of("1", "2"), rows.get(1).values());
+        assertEquals(3, rows.get(1).rowNumber());
+    }
+
+    @Test
+    void ourOwnCommaExportWithSepHintParsesBack() {
+        String text = "\uFEFFsep=,\r\nMã,Tên\r\n1,\"Áo, thun\"\r\n";
+        List<CsvParser.Row> rows = CsvParser.parse(text.getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(List.of("Mã", "Tên"), rows.get(0).values());
+        assertEquals(List.of("1", "Áo, thun"), rows.get(1).values());
+    }
+
+    @Test
+    void dataRowWhoseNameStartsWithHashIsKept() {
+        String text = "Tên;Danh mục;Giá\r\n#1 Áo thun;Áo thun;150000\r\n\"#Hashtag tee\";Áo thun;99000\r\n# chỉ là ghi chú\r\n";
+        List<CsvParser.Row> rows = CsvParser.parse(text.getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(3, rows.size());
+        assertEquals(List.of("#1 Áo thun", "Áo thun", "150000"), rows.get(1).values());
+        assertEquals("#Hashtag tee", rows.get(2).values().get(0));
+        assertEquals(3, rows.get(2).rowNumber());
+    }
+
+    @Test
+    void nonStandardSepHintFallsBackToAutoDetect() {
+        String spaced = "sep=; \r\nTên;Giá\r\nÁo, đẹp;1\r\n";
+        assertEquals(List.of("Tên", "Giá"), CsvParser.parse(spaced.getBytes(StandardCharsets.UTF_8)).get(0).values());
+        String tab = "sep=\t\r\nTên;Giá\r\nÁo;1\r\n";
+        assertEquals(List.of("Áo", "1"), CsvParser.parse(tab.getBytes(StandardCharsets.UTF_8)).get(1).values());
+    }
+
+    @Test
+    void ourSemicolonExportParsesBack() throws Exception {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        CsvWriter writer = new CsvWriter(out);
+        writer.row("Mã", "Tên");
+        writer.row(1, "Áo, thun; đẹp");
+        writer.flush();
+        List<CsvParser.Row> rows = CsvParser.parse(out.toByteArray());
+
+        assertEquals(List.of("Mã", "Tên"), rows.get(0).values());
+        assertEquals(List.of("1", "Áo, thun; đẹp"), rows.get(1).values());
+    }
 }

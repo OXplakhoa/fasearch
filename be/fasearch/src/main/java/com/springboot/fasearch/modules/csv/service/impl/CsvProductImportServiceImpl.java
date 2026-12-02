@@ -69,6 +69,19 @@ public class CsvProductImportServiceImpl implements CsvProductImportService {
     private static final Set<String> CSV_CONTENT_TYPES = Set.of(
             "text/csv", "application/csv", "application/vnd.ms-excel", "text/plain",
             "application/octet-stream");
+    /** Lines starting with "#" are ignored by the importer; they explain the file inside Excel. */
+    static final List<String> TEMPLATE_GUIDE = List.of(
+            "# Bắt buộc: Tên sản phẩm, Danh mục, Giá bán và ít nhất một trong Màu, Cỡ, Mã vạch. Các cột còn lại tùy chọn.",
+            "# Mỗi dòng là một SKU; các dòng cùng sản phẩm gộp thành một bản nháp. Danh mục và Thương hiệu phải có sẵn trong hệ thống.",
+            "# Xóa các dòng bắt đầu bằng # và các dòng ví dụ bên dưới trước khi nhập tệp của bạn.");
+    /** Real catalogue categories and brands, so an unedited example row would also validate. */
+    static final List<String[]> TEMPLATE_EXAMPLES = List.of(
+            new String[] {"[Ví dụ] Áo thun cổ tròn", "Áo thun", "Teelab", "VIDU-AT001", "Cotton", "Regular",
+                    "199000", "Trắng", "M", "VIDU-AT001-TR-M", "0"},
+            new String[] {"[Ví dụ] Áo thun cổ tròn", "Áo thun", "Teelab", "VIDU-AT001", "Cotton", "Regular",
+                    "199000", "Trắng", "L", "VIDU-AT001-TR-L", "10000"},
+            new String[] {"[Ví dụ] Quần jeans ống suông", "Quần jeans", "Davies", "VIDU-QJ001", "Denim", "Ống suông",
+                    "459000", "Xanh đậm", "30", "VIDU-QJ001-XD-30", "0"});
     private static final String CHECKSUM_PATTERN = "(?i)[0-9a-f]{64}";
 
     private final ProductRepository productRepository;
@@ -130,6 +143,12 @@ public class CsvProductImportServiceImpl implements CsvProductImportService {
         try {
             CsvWriter writer = new CsvWriter(output);
             writer.row((Object[]) CsvProductImportValidator.HEADERS.toArray(new String[0]));
+            for (String guide : TEMPLATE_GUIDE) {
+                writer.row(guide);
+            }
+            for (String[] example : TEMPLATE_EXAMPLES) {
+                writer.row((Object[]) example);
+            }
             writer.flush();
         } catch (IOException exception) {
             throw new AppException(ErrorCode.INTERNAL_SERVER_ERROR);

@@ -18,12 +18,13 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public class ProductRes {
+public class ProductRes implements com.springboot.fasearch.modules.sale.dto.SalePriced {
 
     private Long id;
     private String productName;
     private Long categoryId;
     private String categoryName;
+    private String categoryNameEn;
     private String material;
     private String style;
     private BigDecimal price;
@@ -36,10 +37,30 @@ public class ProductRes {
     private String brandLogoUrl;
     private String modelCode;
 
-    private String sourceHost;
-    private String sourceUrl;
     private String sourceBrand;
     private java.math.BigDecimal sourcePrice;
     private String sourceCurrency;
     private String curationClass;
+
+    /** Sale facts, present only while a live campaign discounts this product ({@code price} stays the regular price). */
+    private BigDecimal originalPrice;
+    private BigDecimal salePrice;
+    private Integer salePercent;
+    private java.time.OffsetDateTime saleEndsAt;
+    private Integer saleQuota;
+    private Integer saleRemaining;
+    private String saleCampaignSlug;
+    private Boolean saleSoldOut;
+
+    @Override
+    public void applySale(com.springboot.fasearch.modules.sale.dto.SaleView sale) {
+        this.originalPrice = sale.originalPrice();
+        this.salePrice = sale.salePrice();
+        this.salePercent = sale.percent();
+        this.saleEndsAt = sale.endsAt();
+        this.saleQuota = sale.quota();
+        this.saleRemaining = sale.remaining();
+        this.saleCampaignSlug = sale.campaignSlug();
+        this.saleSoldOut = sale.soldOut() ? Boolean.TRUE : null;
+    }
 }

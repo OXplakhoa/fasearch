@@ -61,6 +61,7 @@ public class ProductServiceImpl implements ProductService {
     private final ProductMapper productMapper;
     private final DeleteGuards deleteGuards;
     private final SoftDeleteRecorder softDeleteRecorder;
+    private final com.springboot.fasearch.modules.sale.service.SalePricingService salePricing;
 
     @Override
     @Transactional(readOnly = true)
@@ -80,6 +81,7 @@ public class ProductServiceImpl implements ProductService {
 
         Page<Product> page = productRepository.findAll(spec, pageable);
         Page<ProductRes> resPage = page.map(productMapper::toProductResponse);
+        salePricing.overlay(resPage.getContent(), false);
 
         return PageResponse.from(resPage);
     }
@@ -97,6 +99,7 @@ public class ProductServiceImpl implements ProductService {
         }
 
         ProductDetailRes res = productMapper.toProductDetailResponse(product);
+        salePricing.overlay(res);
         // Storefront chỉ cần số khả dụng theo size (không lộ physical/reserved/threshold).
         // Null khi chưa có dòng tồn kho: FE coi như chưa rõ và không hiện số.
         if (res.getVariants() != null && !res.getVariants().isEmpty()) {
@@ -130,8 +133,10 @@ public class ProductServiceImpl implements ProductService {
         // -1 không khớp id nào: thiếu danh mục/thương hiệu thì vế đó bị bỏ qua.
         Long categoryId = product.getCategory() == null ? -1L : product.getCategory().getId();
         Long brandId = product.getBrand() == null ? -1L : product.getBrand().getId();
-        return productRepository.findRelated(id, categoryId, brandId, org.springframework.data.domain.PageRequest.of(0, Math.max(1, Math.min(12, limit))))
+        java.util.List<ProductRes> related = productRepository.findRelated(id, categoryId, brandId, org.springframework.data.domain.PageRequest.of(0, Math.max(1, Math.min(12, limit))))
                 .stream().map(productMapper::toProductResponse).toList();
+        salePricing.overlay(related, false);
+        return related;
     }
 
     @Override

@@ -53,7 +53,8 @@ public class CategoryServiceImpl implements CategoryService {
             result.add(CategoryRes.builder()
                     .id(((Number) row[0]).longValue())
                     .categoryName((String) row[1])
-                    .productCount(((Number) row[2]).longValue())
+                    .categoryNameEn((String) row[2])
+                    .productCount(((Number) row[3]).longValue())
                     .build());
         }
         return result;
@@ -70,6 +71,9 @@ public class CategoryServiceImpl implements CategoryService {
 
         Category category = categoryMapper.toCategory(req);
         category.setCategoryName(trimmedName);
+        if ("".equals(category.getCategoryNameEn())) {
+            category.setCategoryNameEn(null);
+        }
         category.setIsDeleted(false);
 
         Category saved = categoryRepository.save(category);
@@ -90,6 +94,10 @@ public class CategoryServiceImpl implements CategoryService {
         }
 
         category.setCategoryName(newName);
+        String nameEn = req.getCategoryNameEn();
+        if (nameEn != null) {
+            category.setCategoryNameEn(nameEn.isEmpty() ? null : nameEn);
+        }
         Category updated = categoryRepository.save(category);
         log.info("Updated category ID [{}] successfully", id);
 

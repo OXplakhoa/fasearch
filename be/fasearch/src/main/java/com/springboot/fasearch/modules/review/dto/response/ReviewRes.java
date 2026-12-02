@@ -28,4 +28,7 @@ public class ReviewRes {
     private Boolean hidden;
     private String hiddenReason;
     private String productName;
+    /** Phản hồi công khai của cửa hàng; không lộ nhân viên đã trả lời. */
+    private String replyBody;
+    private LocalDateTime repliedAt;
 }

@@ -38,6 +38,9 @@ public class Category implements SoftDeletable {
     @Column(name = "ten_danh_muc", length = 150, nullable = false)
     private String categoryName;
 
+    @Column(name = "ten_danh_muc_en", length = 255)
+    private String categoryNameEn;
+
     @Column(name = "da_xoa", nullable = false)
     @Builder.Default
     private Boolean isDeleted = false;

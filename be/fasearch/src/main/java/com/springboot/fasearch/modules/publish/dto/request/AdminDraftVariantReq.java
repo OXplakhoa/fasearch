@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
@@ -11,6 +12,9 @@ import lombok.Setter;
 @Getter
 @Setter
 public class AdminDraftVariantReq {
+    @Positive
+    private Long skuId;
+
     @Size(max = 50)
     private String color;
 

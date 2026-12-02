@@ -20,7 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.springboot.fasearch.common.enums.ProductStatus;
 import com.springboot.fasearch.exception.AppException;
-import com.springboot.fasearch.modules.order.repository.OrderDetailRepository;
+import com.springboot.fasearch.common.softdelete.SoftDeleteRecorder;
 import com.springboot.fasearch.modules.product.entity.Category;
 import com.springboot.fasearch.modules.product.entity.Product;
 import com.springboot.fasearch.modules.product.repository.CategoryRepository;
@@ -40,6 +40,7 @@ import com.springboot.fasearch.modules.publish.client.FashionAiPublishClient;
 import com.springboot.fasearch.modules.publish.service.impl.PublishServiceImpl;
 import com.springboot.fasearch.modules.brand.repository.BrandRepository;
 import com.springboot.fasearch.modules.inventory.repository.InventoryRepository;
+import com.springboot.fasearch.modules.inventory.service.interfaces.InventoryService;
 
 @ExtendWith(MockitoExtension.class)
 class PublishServiceTest {
@@ -49,7 +50,8 @@ class PublishServiceTest {
     @Mock private CategoryRepository categoryRepository;
     @Mock private BrandRepository brandRepository;
     @Mock private InventoryRepository inventoryRepository;
-    @Mock private OrderDetailRepository orderDetailRepository;
+    @Mock private InventoryService inventoryService;
+    @Mock private SoftDeleteRecorder softDeleteRecorder;
     @Mock private ProductDraftRepository draftRepository;
     @Mock private ProductDraftVariantRepository draftVariantRepository;
     @Mock private ProductAiSyncRepository aiSyncRepository;
@@ -62,7 +64,7 @@ class PublishServiceTest {
     @BeforeEach
     void setUp() {
         service = new PublishServiceImpl(productRepository, productVariantRepository, categoryRepository,
-                brandRepository, inventoryRepository, orderDetailRepository, draftRepository,
+                brandRepository, inventoryRepository, inventoryService, softDeleteRecorder, draftRepository,
                 draftVariantRepository, aiSyncRepository, aiPublishClient, eventPublisher);
         category = Category.builder().id(7L).categoryName("Ao Thun").build();
     }
@@ -110,7 +112,7 @@ class PublishServiceTest {
     void deleteDraftNeverTouchesPublishedProduct() {
         Product published = Product.builder().id(10L).build();
         ProductDraft draft = ProductDraft.builder().id(2L).version(1L).draftState("DRAFT").product(published).build();
-        when(draftRepository.findById(2L)).thenReturn(Optional.of(draft));
+        when(draftRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(draft));
         service.deleteDraft(2L);
         verify(productRepository, never()).save(any());
         verify(productRepository, never()).deleteById(any());
@@ -161,8 +163,8 @@ class PublishServiceTest {
                         .additionalPrice(BigDecimal.ZERO).build();
         when(productVariantRepository.findByProductId(30L)).thenReturn(List.of(sku));
         com.springboot.fasearch.modules.inventory.entity.Inventory stock =
-                com.springboot.fasearch.modules.inventory.entity.Inventory.builder().availableStock(9).build();
-        when(inventoryRepository.findByVariantId(301L)).thenReturn(Optional.of(stock));
+                com.springboot.fasearch.modules.inventory.entity.Inventory.builder().variant(sku).availableStock(9).build();
+        when(inventoryRepository.findByVariantIdIn(List.of(301L))).thenReturn(List.of(stock));
         when(draftRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(draftVariantRepository.findByDraft_Id(any())).thenReturn(List.of());
 
@@ -178,6 +180,8 @@ class PublishServiceTest {
         verify(draftVariantRepository).save(captor.capture());
         assertEquals("CU-001", captor.getValue().getBarcode());
         assertEquals(9, captor.getValue().getStock());
+        assertEquals(301L, captor.getValue().getSnapshotSkuId());
+        assertEquals(301L, res.getVariantSnapshot().getFirst().getSkuId());
         verify(productRepository, never()).save(any());
     }
 

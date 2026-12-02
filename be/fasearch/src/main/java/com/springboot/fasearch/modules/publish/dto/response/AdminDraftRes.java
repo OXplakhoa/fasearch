@@ -30,6 +30,7 @@ public class AdminDraftRes {
     private String imageUrl;
     private ProductStatus status;
     private List<AdminDraftVariantRes> variants;
+    private List<AdminDraftVariantRes> variantSnapshot;
     private String sourceUrl;
     private String sourceHash;
     private String sourceKind;

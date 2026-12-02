@@ -76,6 +76,16 @@ public class ProductReview {
     @JoinColumn(name = "hidden_by")
     private Account hiddenBy;
 
+    @Column(name = "reply_body", length = 1000)
+    private String replyBody;
+
+    @Column(name = "replied_at")
+    private LocalDateTime repliedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "replied_by")
+    private Account repliedBy;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

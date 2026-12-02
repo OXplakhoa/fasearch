@@ -24,6 +24,7 @@ import com.springboot.fasearch.modules.auth.entity.Account;
 import com.springboot.fasearch.modules.auth.repository.AccountRepository;
 import com.springboot.fasearch.modules.product.entity.Product;
 import com.springboot.fasearch.modules.product.repository.ProductRepository;
+import com.springboot.fasearch.modules.review.dto.request.ReviewReplyReq;
 import com.springboot.fasearch.modules.review.dto.request.ReviewUpsertReq;
 import com.springboot.fasearch.modules.review.dto.request.ReviewVisibilityReq;
 import com.springboot.fasearch.modules.review.dto.response.ReviewEligibilityRes;
@@ -35,6 +36,7 @@ import com.springboot.fasearch.modules.review.repository.ProductReviewRepository
 import com.springboot.fasearch.modules.review.service.interfaces.ReviewService;
 import com.springboot.fasearch.modules.user.entity.Customer;
 import com.springboot.fasearch.modules.user.repository.UserRepository;
+import com.springboot.fasearch.security.DemoPiiMasker;
 import com.springboot.fasearch.security.SecurityUtils;
 import com.springboot.fasearch.shared.PageResponse;
 
@@ -192,6 +194,36 @@ public class ReviewServiceImpl implements ReviewService {
         return toRes(saved, nameFor(saved.getAccount().getId()), true, true);
     }
 
+    @Override
+    @Transactional
+    public ReviewRes setReply(Long reviewId, ReviewReplyReq request) {
+        ProductReview review = reviewRepository.findById(reviewId)
+                .orElseThrow(() -> new AppException(ErrorCode.REVIEW_NOT_FOUND));
+        String body = clean(request.getBody());
+        if (body == null) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Nội dung phản hồi không được để trống");
+        }
+        if (!body.equals(review.getReplyBody())) {
+            review.setReplyBody(body);
+            review.setRepliedAt(java.time.LocalDateTime.now());
+            review.setRepliedBy(currentAccount());
+        }
+        ProductReview saved = reviewRepository.saveAndFlush(review);
+        return toRes(saved, nameFor(saved.getAccount().getId()), true, true);
+    }
+
+    @Override
+    @Transactional
+    public ReviewRes deleteReply(Long reviewId) {
+        ProductReview review = reviewRepository.findById(reviewId)
+                .orElseThrow(() -> new AppException(ErrorCode.REVIEW_NOT_FOUND));
+        review.setReplyBody(null);
+        review.setRepliedAt(null);
+        review.setRepliedBy(null);
+        ProductReview saved = reviewRepository.saveAndFlush(review);
+        return toRes(saved, nameFor(saved.getAccount().getId()), true, true);
+    }
+
     // ---- helpers -------------------------------------------------------------------------
 
     private Product requireProduct(Long productId) {
@@ -231,7 +263,7 @@ public class ReviewServiceImpl implements ReviewService {
     }
 
     private ReviewRes toRes(ProductReview r, String author, boolean withModeration, boolean withProduct) {
-        return ReviewRes.builder()
+        var response = ReviewRes.builder()
                 .id(r.getId())
                 .productId(r.getProduct().getId())
                 .rating(r.getRating())
@@ -244,8 +276,15 @@ public class ReviewServiceImpl implements ReviewService {
                 .updatedAt(r.getUpdatedAt())
                 .hidden(withModeration ? r.getHidden() : null)
                 .hiddenReason(withModeration ? r.getHiddenReason() : null)
-                .productName(withProduct ? r.getProduct().getProductName() : null)
-                .build();
+                .productName(withProduct ? r.getProduct().getProductName() : null);
+        // A hidden review keeps its reply hidden too, outside the moderation view.
+        if (r.getReplyBody() != null && (withProduct || !Boolean.TRUE.equals(r.getHidden()))) {
+            response.replyBody(r.getReplyBody()).repliedAt(r.getRepliedAt());
+        }
+        if (withProduct) {
+            DemoPiiMasker.maskAdminReview(response, Boolean.TRUE.equals(r.getHidden()));
+        }
+        return response.build();
     }
 
     private String nameFor(Long accountId) {

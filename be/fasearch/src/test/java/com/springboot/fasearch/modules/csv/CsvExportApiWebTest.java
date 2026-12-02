@@ -36,6 +36,7 @@ import com.springboot.fasearch.modules.auth.repository.AccountRepository;
 import com.springboot.fasearch.modules.csv.controller.CsvExportController;
 import com.springboot.fasearch.modules.csv.service.interfaces.CsvExportService;
 import com.springboot.fasearch.security.CustomAccessDeniedHandler;
+import com.springboot.fasearch.security.DemoReadOnlyFilter;
 import com.springboot.fasearch.security.JwtAuthenticationEntryPoint;
 import com.springboot.fasearch.security.JwtAuthenticationFilter;
 import com.springboot.fasearch.security.JwtProvider;
@@ -44,8 +45,8 @@ import com.springboot.fasearch.security.TestAuthorities;
 
 /** ADMIN and STAFF may export; CUSTOMER and anonymous never receive data. */
 @WebMvcTest(controllers = CsvExportController.class)
-@Import({ SecurityConfig.class, JwtAuthenticationFilter.class, JwtAuthenticationEntryPoint.class,
-        CustomAccessDeniedHandler.class, GlobalExceptionHandler.class })
+@Import({ SecurityConfig.class, JwtAuthenticationFilter.class, DemoReadOnlyFilter.class,
+        JwtAuthenticationEntryPoint.class, CustomAccessDeniedHandler.class, GlobalExceptionHandler.class })
 class CsvExportApiWebTest {
 
     private static final String[] URLS = {
@@ -69,7 +70,7 @@ class CsvExportApiWebTest {
         when(csvExportService.prepareProducts(any(), any(), any(), any(), any(), any(), any())).thenReturn(empty);
         when(csvExportService.prepareStock(any(), any(), any())).thenReturn(empty);
         when(csvExportService.prepareOrders(any(), any(), any(), any(), any(), any())).thenReturn(empty);
-        when(csvExportService.prepareCustomers(any(), any(), any())).thenReturn(empty);
+        when(csvExportService.prepareCustomers(any(), any(), any(), any())).thenReturn(empty);
     }
 
     private int status(String url, String role) throws Exception {
@@ -143,7 +144,7 @@ class CsvExportApiWebTest {
 
     @Test
     void capRefusalIsAClearApiErrorNotATruncatedFile() throws Exception {
-        when(csvExportService.prepareCustomers(any(), any(), any())).thenThrow(new AppException(
+        when(csvExportService.prepareCustomers(any(), any(), any(), any())).thenThrow(new AppException(
                 ErrorCode.INVALID_REQUEST,
                 "Tập dữ liệu có 50001 dòng, vượt giới hạn xuất 50000 dòng. Hãy thu hẹp bộ lọc rồi thử lại."));
 

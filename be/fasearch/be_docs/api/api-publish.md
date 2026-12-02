@@ -8,7 +8,7 @@ Module `publish` quản lý quy trình đưa sản phẩm lên cửa hàng theo 
 
 - **Endpoint:** `POST /api/v1/admin/products/drafts`
 - **Quyền hạn:** `hasAuthority('PERM_PRODUCT_EDIT')`
-- **Mô tả:** Tạo bản nháp sản phẩm mới, hoặc bản nháp chỉnh sửa của sản phẩm đã có khi gửi `productId` (mỗi sản phẩm chỉ có một bản nháp mở).
+- **Mô tả:** Tạo bản nháp sản phẩm mới, hoặc bản nháp chỉnh sửa của sản phẩm đã có khi gửi `productId` (mỗi sản phẩm chỉ có một bản nháp mở). Bản nháp liên kết ghi lại các SKU đang hoạt động lúc tạo.
 
 ### Request Body
 ```json
@@ -45,11 +45,12 @@ Module `publish` quản lý quy trình đưa sản phẩm lên cửa hàng theo 
 | `sourceUrl` | String | Không | URL nguồn |
 | `sourceHash` | String | Không | Nếu cung cấp phải gồm 64 ký tự hex |
 | `variants` | Array<AdminDraftVariantReq> | Không | Danh sách biến thể |
+| `variants[].skuId` | Long | Không | ID SKU trong bản chụp của bản nháp liên kết |
 | `variants[].color` | String | Không | Tối đa 50 ký tự; mỗi biến thể cần ít nhất một trong màu, cỡ hoặc mã vạch |
 | `variants[].size` | String | Không | Tối đa 50 ký tự |
 | `variants[].barcode` | String | Không | Tối đa 100 ký tự |
 | `variants[].additionalPrice` | BigDecimal | Không | Giá cộng thêm (`>= 0`) |
-| `variants[].stock` | Integer | Không | Tồn kho (`>= 0`) |
+| `variants[].stock` | Integer | Không | Tồn đầu kỳ (`>= 0`) khi tạo sản phẩm mới. SKU mới của bản nháp liên kết luôn bắt đầu với tồn bằng 0. |
 
 ### Response Thành công (HTTP 201 Created)
 ```json
@@ -108,6 +109,8 @@ Module `publish` quản lý quy trình đưa sản phẩm lên cửa hàng theo 
 - **Quyền hạn:** `hasAuthority('PERM_PRODUCT_EDIT')`
 - **Mô tả:** Cập nhật các trường được gửi lên của bản nháp (khóa lạc quan theo `expectedVersion`); `variants` gửi lên sẽ thay toàn bộ danh sách biến thể.
 
+Với bản nháp liên kết, gửi lại `variants[].skuId` cho các SKU có trong bản chụp. Khi thiếu ID, API tìm SKU trong bản chụp theo mã vạch hoặc theo màu và cỡ nếu SKU chưa có mã vạch. `variantSnapshot` trong phản hồi giữ danh sách ban đầu, kể cả các dòng đã bỏ. `variantSnapshot[].canHide` cho biết SKU chưa có dòng đơn hàng và chưa giữ chỗ tại thời điểm đọc. Bản nháp cũ có `variantSnapshot` bằng `null`.
+
 ### Path Params
 | Tham số | Kiểu dữ liệu | Bắt buộc | Mô tả |
 | :--- | :--- | :---: | :--- |
@@ -135,11 +138,12 @@ Module `publish` quản lý quy trình đưa sản phẩm lên cửa hàng theo 
 | `price` | BigDecimal | Không | Giá bán (`>= 0`) |
 | `imageUrl` | String | Không | Ảnh chính |
 | `variants` | Array<AdminDraftVariantReq> | Không | Danh sách thay thế toàn bộ biến thể |
+| `variants[].skuId` | Long | Không | ID SKU trong bản chụp của bản nháp liên kết |
 | `variants[].color` | String | Không | Tối đa 50 ký tự; cần ít nhất một trong màu, cỡ hoặc mã vạch |
 | `variants[].size` | String | Không | Tối đa 50 ký tự |
 | `variants[].barcode` | String | Không | Tối đa 100 ký tự |
 | `variants[].additionalPrice` | BigDecimal | Không | Giá cộng thêm (`>= 0`) |
-| `variants[].stock` | Integer | Không | Tồn kho (`>= 0`) |
+| `variants[].stock` | Integer | Không | Tồn đầu kỳ (`>= 0`) khi tạo sản phẩm mới. SKU mới của bản nháp liên kết luôn bắt đầu với tồn bằng 0. |
 
 ### Response Thành công (HTTP 200 OK)
 ```json
@@ -380,7 +384,15 @@ Nội dung nhị phân ảnh.
 
 - **Endpoint:** `POST /api/v1/admin/products/drafts/{draftId}/publish`
 - **Quyền hạn:** `hasAuthority('PERM_PRODUCT_PUBLISH')`
-- **Mô tả:** Tạo / cập nhật sản phẩm từ bản nháp và đưa vào hàng đợi đồng bộ AI. Bản nháp phải đủ tên, danh mục, giá, ảnh chính và ít nhất một SKU.
+- **Mô tả:** Tạo hoặc cập nhật sản phẩm từ bản nháp và đưa vào hàng đợi đồng bộ AI. Bản nháp cần tên, danh mục, giá và ảnh chính. Bản nháp tạo sản phẩm mới cần ít nhất một SKU.
+
+Khi tạo sản phẩm mới, hệ thống ghi một [phiếu nhập Tồn đầu kỳ](api-inventory.md#5-xem-danh-sách-phiếu-nhập-kho-fr-30) cho các SKU có `stock > 0`. Phiếu ở trạng thái `COMPLETED`, liên kết với sản phẩm và bản nháp, và có đơn giá nhập bằng 0 vì bản nháp chưa có trường giá nhập. SKU có `stock` bằng 0 hoặc bỏ trống bắt đầu với tồn bằng 0. Nếu tất cả SKU có tồn bằng 0, hệ thống bỏ qua bước tạo phiếu. Quy tắc này áp dụng cả với bản nháp từ CSV.
+
+Sản phẩm, SKU, phiếu, số dư tồn kho và trạng thái bản nháp được ghi trong cùng giao dịch. Nếu mất phản hồi, gửi lại cùng `expectedVersion` để nhận lại kết quả xuất bản ban đầu của sản phẩm mới. Gửi phiên bản khác cho bản nháp tạo sản phẩm đã xuất bản trả `409 DATA_CONFLICT`.
+
+Với bản nháp liên kết, hệ thống ẩn các SKU có trong bản chụp đã bị bỏ khỏi `variants` và giữ hồ sơ tồn kho, mã vạch và chứng từ. SKU đã có dòng đơn hàng hoặc còn giữ chỗ tiếp tục hoạt động. Hệ thống giữ các SKU được thêm sau khi tạo bản chụp. SKU mới bắt đầu với tồn bằng 0. Dùng phiếu nhập kho để tăng tồn. Bản nháp cũ chưa có bản chụp giữ các SKU bị bỏ khỏi danh sách.
+
+Việc xuất bản trả `409` khi SKU được tham chiếu đã ngừng hoạt động hoặc SKU mới trùng mã vạch hoặc tổ hợp màu và cỡ với SKU được giữ lại. Tài khoản demo nhận `403`.
 
 ### Path Params
 | Tham số | Kiểu dữ liệu | Bắt buộc | Mô tả |
@@ -418,6 +430,8 @@ Nội dung nhị phân ảnh.
 
 ### Response Lỗi thường gặp
 - **HTTP 400:** `INVALID_REQUEST` — Dữ liệu yêu cầu không hợp lệ.
+- **HTTP 400:** `INVALID_RECEIPT_ITEM` — Tổng số lượng tồn đầu kỳ vượt giới hạn của phiếu nhập.
+- **HTTP 403:** `DEMO_READ_ONLY` — Tài khoản demo chỉ xem.
 - **HTTP 404:** `RESOURCE_NOT_FOUND` — Không tìm thấy tài nguyên.
 - **HTTP 404:** `PRODUCT_NOT_FOUND` — Không tìm thấy sản phẩm.
 - **HTTP 409:** `DATA_CONFLICT` — Dữ liệu bị xung đột.
@@ -600,3 +614,7 @@ Nội dung nhị phân ảnh.
 - **HTTP 404:** `RESOURCE_NOT_FOUND` — Không tìm thấy tài nguyên.
 - **HTTP 409:** `DATA_CONFLICT` — Dữ liệu bị xung đột.
 - **HTTP 500:** `INTERNAL_SERVER_ERROR` — Đã xảy ra lỗi. Vui lòng thử lại sau.
+
+### Open drafts by product
+
+`GET /api/v1/admin/products/drafts?productId={id}&page=0&size=20` returns only open (`DRAFT`) drafts linked to that product, newest updated first. Without `productId`, the endpoint lists open drafts across the catalog. Review the returned version before publishing; `expectedVersion` must match the reviewed version. On a conflict, reload and review again.

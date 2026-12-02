@@ -26,11 +26,13 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor.SpecificationFluentQuery;
 
+import com.springboot.fasearch.common.enums.OrderStatus;
 import com.springboot.fasearch.common.enums.ProductStatus;
 import com.springboot.fasearch.exception.AppException;
 import com.springboot.fasearch.modules.csv.service.impl.CsvExportServiceImpl;
 import com.springboot.fasearch.modules.inventory.entity.Inventory;
 import com.springboot.fasearch.modules.inventory.repository.InventoryRepository;
+import com.springboot.fasearch.modules.order.entity.Order;
 import com.springboot.fasearch.modules.order.repository.OrderRepository;
 import com.springboot.fasearch.modules.payment.repository.InvoiceRepository;
 import com.springboot.fasearch.modules.product.entity.Product;
@@ -104,5 +106,39 @@ class CsvExportServiceTest {
                 .barcode("893850" + skuId).build();
         return Inventory.builder().id(id).variant(variant).physicalStock(10).reservedStock(2).availableStock(8)
                 .minThreshold(5).updatedAt(LocalDateTime.of(2026, 11, 7, 9, 30)).build();
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void prepareOrdersHandlesNullTierDiscountWithoutNpe() throws Exception {
+        Order order = Order.builder()
+                .id(77L)
+                .orderCode("DH-NULL-TIER")
+                .orderDate(LocalDateTime.of(2026, 11, 7, 10, 0))
+                .status(OrderStatus.PENDING)
+                .totalAmount(new BigDecimal("125000.00"))
+                .shippingFee(new BigDecimal("25000.00"))
+                .discountAmount(BigDecimal.ZERO)
+                .pointsDiscount(BigDecimal.ZERO)
+                .tierDiscount(null)
+                .build();
+        when(orderRepository.count(any(Specification.class))).thenReturn(1L);
+        SpecificationFluentQuery<Order> fluent = mock(SpecificationFluentQuery.class);
+        when(fluent.sortBy(any(Sort.class))).thenReturn(fluent);
+        when(fluent.limit(anyInt())).thenReturn(fluent);
+        when(fluent.all()).thenReturn(List.of(order));
+        when(orderRepository.findBy(any(Specification.class), any(Function.class)))
+                .thenAnswer(call -> ((Function) call.getArgument(1)).apply(fluent));
+        when(orderRepository.findExportRowsByIdIn(any())).thenReturn(List.of(order));
+        when(invoiceRepository.findByOrderIds(any())).thenReturn(List.of());
+        when(invoiceRepository.refundedByOrderIds(any())).thenReturn(List.of());
+
+        CsvExportPlan plan = service.prepareOrders(null, null, null, null, null, null);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        plan.content().writeTo(out);
+
+        String csv = new String(out.toByteArray(), StandardCharsets.UTF_8);
+        assertTrue(csv.contains("DH-NULL-TIER"));
+        assertTrue(csv.contains("100000"));
     }
 }

@@ -8,6 +8,8 @@ import lombok.Getter;
 @Getter
 @Builder
 public class AdminDraftVariantRes {
+    private Long skuId;
+    private Boolean canHide;
     private String color;
     private String size;
     private String barcode;

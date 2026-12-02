@@ -2,6 +2,8 @@
 
 Module `search` cung cấp các tính năng tìm kiếm thông minh ứng dụng Trí tuệ Nhân tạo (FastAPI + CLIP + Qdrant Vector Engine): tìm kiếm theo văn bản mô tả (Text-to-Image), tìm kiếm theo hình ảnh tải lên (Image-to-Image) và tìm kiếm kết hợp đa phương thức (Multimodal Search).
 
+> **Chế độ demo (`is_demo = true`):** Các endpoint `POST /api/v1/search/{text,image,multimodal}` nằm trong allowlist của `DemoReadOnlyFilter` và chịu giới hạn riêng theo IP (mặc định 30 lượt/giờ, 100 lượt/ngày). API đọc yêu thích trả danh sách rỗng. Thêm hoặc xóa yêu thích trả HTTP 403 `DEMO_READ_ONLY`.
+
 Toàn bộ API được phục vụ thông qua Spring Boot Backend đóng vai trò API Gateway kết nối tới Python AI Service (`http://localhost:8000`).
 
 ---
@@ -69,7 +71,10 @@ Các bước xử lý: lấy dư từ AI `min(24, 3 × limit)` (trần của AI 
 | `productId` | `Long` | Mã sản phẩm đang bán (`/san-pham/{productId}`) |
 | `productName` | `String` | Tên sản phẩm |
 | `brandName` | `String` | Thương hiệu (bỏ qua khi sản phẩm chưa gắn hãng) |
-| `price` | `BigDecimal` | Giá bán hiện hành |
+| `price` | `BigDecimal` | Giá thường |
+| `salePrice` | `BigDecimal` | Giá giảm nếu có giá khuyến mãi đang áp dụng |
+| `salePercent` | `Integer` | Phần trăm giảm, có cùng `salePrice` |
+| `saleEndsAt` | `String` | Thời điểm giá giảm hết hiệu lực ở dạng ISO 8601, có cùng `salePrice` |
 | `imageUrl` | `String` | Ảnh chính theo catalog `/api/v1/products/images/{file}` |
 | `colors` | `String[]` | Màu còn hàng (đã loại giá trị placeholder `Default Title`) |
 | `status` | `String` | `ACTIVE` |
@@ -78,6 +83,7 @@ Các bước xử lý: lấy dư từ AI `min(24, 3 × limit)` (trần của AI 
 
 ### Response Lỗi thường gặp
 - **HTTP 400:** Kiểm tra DTO thất bại: `code: 400`, `message: "Dữ liệu không hợp lệ."`, chi tiết nằm trong `errors` (query trống hoặc limit ngoài 1–24). Service cũng có thể ném `INVALID_REQUEST` (400, thông điệp chuẩn: "Dữ liệu yêu cầu không hợp lệ."); thông điệp thực tế cho query trống: "Nội dung tìm kiếm không được để trống".
+- **HTTP 429:** `GUEST_SEARCH_LIMIT` (code `4501`, thông điệp chuẩn: "Bạn đã hết lượt tìm AI cho khách. Đăng nhập để tìm tiếp") khi khách chưa đăng nhập vượt giới hạn tìm AI; kèm header `Retry-After` (giây). Xem mục "Giới hạn tìm AI cho khách".
 - **HTTP 503:** `AI_SERVICE_UNAVAILABLE` (503, thông điệp chuẩn: "Dịch vụ tìm kiếm AI hiện không khả dụng. Vui lòng thử lại sau"); client thay thông điệp bằng chi tiết lỗi hoặc lỗi kết nối.
 
 ---
@@ -136,6 +142,7 @@ Các bước xử lý: lấy dư từ AI `min(24, 3 × limit)` (trần của AI 
 ### Response Lỗi thường gặp
 - **HTTP 400:** `INVALID_REQUEST` (400, thông điệp chuẩn: "Dữ liệu yêu cầu không hợp lệ.") khi thiếu, rỗng, thiếu tên, quá 10MB hoặc không đọc được file; thông điệp thực tế mô tả nguyên nhân. `INVALID_IMAGE_FILE` (400): "Định dạng file ảnh không hợp lệ. Chỉ chấp nhận các file: .png, .jpg, .jpeg, .webp".
 - **HTTP 413:** Vượt giới hạn multipart cấu hình (mặc định 5MB/file, 6MB/request): "Tệp vượt quá 5MB. Chọn tệp nhỏ hơn rồi thử lại."
+- **HTTP 429:** `GUEST_SEARCH_LIMIT` (code `4501`, thông điệp chuẩn: "Bạn đã hết lượt tìm AI cho khách. Đăng nhập để tìm tiếp") khi khách chưa đăng nhập vượt giới hạn tìm AI; kèm header `Retry-After` (giây). Xem mục "Giới hạn tìm AI cho khách".
 - **HTTP 503:** `AI_SERVICE_UNAVAILABLE` (503, thông điệp chuẩn: "Dịch vụ tìm kiếm AI hiện không khả dụng. Vui lòng thử lại sau"); client thay bằng chi tiết lỗi hoặc lỗi kết nối.
 
 ---
@@ -198,7 +205,16 @@ $$\mathbf{v}_{\text{query}} = \alpha \cdot \mathbf{v}_{\text{text}} + (1 - \alph
 ### Response Lỗi thường gặp
 - **HTTP 400:** `INVALID_REQUEST` (400, thông điệp chuẩn: "Dữ liệu yêu cầu không hợp lệ.") khi thiếu ảnh hoặc mô tả, ảnh rỗng, thiếu tên, quá 10MB hoặc không đọc được; thông điệp thực tế mô tả nguyên nhân. `INVALID_IMAGE_FILE` (400): "Định dạng file ảnh không hợp lệ. Chỉ chấp nhận các file: .png, .jpg, .jpeg, .webp".
 - **HTTP 413:** Vượt giới hạn multipart cấu hình (mặc định 5MB/file, 6MB/request): "Tệp vượt quá 5MB. Chọn tệp nhỏ hơn rồi thử lại."
+- **HTTP 429:** `GUEST_SEARCH_LIMIT` (code `4501`, thông điệp chuẩn: "Bạn đã hết lượt tìm AI cho khách. Đăng nhập để tìm tiếp") khi khách chưa đăng nhập vượt giới hạn tìm AI; kèm header `Retry-After` (giây). Xem mục "Giới hạn tìm AI cho khách".
 - **HTTP 503:** `AI_SERVICE_UNAVAILABLE` (503, thông điệp chuẩn: "Dịch vụ tìm kiếm AI hiện không khả dụng. Vui lòng thử lại sau"); client thay bằng chi tiết lỗi hoặc lỗi kết nối.
+
+---
+
+## Giới hạn tìm AI cho khách
+
+Ba endpoint `POST /api/v1/search/text`, `/image`, `/multimodal` vẫn `PUBLIC`, nhưng khách chưa đăng nhập bị giới hạn theo IP: **10 lượt/giờ và 30 lượt/ngày** (cửa sổ trượt, cả ba endpoint dùng chung một bộ đếm; cấu hình `fasearch.search.guest-limit.per-hour` / `per-day`). Khách đã đăng nhập (Bearer JWT hợp lệ) không bị giới hạn. Vượt giới hạn trả HTTP 429, `code: 4501`, header `Retry-After` (giây) và `Cache-Control: no-store`. Lịch sử tìm kiếm của khách không được lưu phía server. Bộ đếm nằm trong bộ nhớ của instance (demo một instance).
+
+- **Xác định IP:** BFF chuyển `CF-Connecting-IP` từ Cloudflare qua loopback. Backend chỉ nhận header này hoặc phần tử cuối của `X-Forwarded-For` khi kết nối TCP đến từ loopback. Kết nối từ máy khác luôn dùng địa chỉ socket. IPv6 được gom theo prefix /64.
 
 ---
 

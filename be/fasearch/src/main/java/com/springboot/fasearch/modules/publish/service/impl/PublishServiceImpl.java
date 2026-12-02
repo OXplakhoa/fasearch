@@ -9,22 +9,29 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.springboot.fasearch.common.enums.ProductStatus;
+import com.springboot.fasearch.common.softdelete.SoftDeleteRecorder;
 import com.springboot.fasearch.exception.AppException;
 import com.springboot.fasearch.exception.ErrorCode;
 import com.springboot.fasearch.modules.brand.entity.Brand;
 import com.springboot.fasearch.modules.brand.repository.BrandRepository;
+import com.springboot.fasearch.modules.inventory.dto.request.ImportReceiptCreateReq;
+import com.springboot.fasearch.modules.inventory.dto.request.ImportReceiptItemReq;
 import com.springboot.fasearch.modules.inventory.entity.Inventory;
 import com.springboot.fasearch.modules.inventory.repository.InventoryRepository;
-import com.springboot.fasearch.modules.order.repository.OrderDetailRepository;
+import com.springboot.fasearch.modules.inventory.service.interfaces.InventoryService;
 import com.springboot.fasearch.modules.product.entity.Category;
 import com.springboot.fasearch.modules.product.entity.Product;
 import com.springboot.fasearch.modules.product.entity.ProductVariant;
@@ -39,6 +46,7 @@ import com.springboot.fasearch.modules.publish.dto.response.AdminDraftVariantRes
 import com.springboot.fasearch.modules.publish.dto.response.AiSyncRes;
 import com.springboot.fasearch.modules.publish.dto.response.PublishRes;
 import com.springboot.fasearch.modules.publish.entity.AiSyncStatus;
+import com.springboot.fasearch.modules.publish.entity.DraftSkuSnapshot;
 import com.springboot.fasearch.modules.publish.entity.ProductAiSync;
 import com.springboot.fasearch.modules.publish.entity.ProductDraft;
 import com.springboot.fasearch.modules.publish.entity.ProductDraftVariant;
@@ -62,7 +70,8 @@ public class PublishServiceImpl implements PublishService {
     private final CategoryRepository categoryRepository;
     private final BrandRepository brandRepository;
     private final InventoryRepository inventoryRepository;
-    private final OrderDetailRepository orderDetailRepository;
+    private final InventoryService inventoryService;
+    private final SoftDeleteRecorder softDeleteRecorder;
     private final ProductDraftRepository draftRepository;
     private final ProductDraftVariantRepository draftVariantRepository;
     private final ProductAiSyncRepository aiSyncRepository;
@@ -89,9 +98,15 @@ public class PublishServiceImpl implements PublishService {
         } else {
             validateNewDraft(request);
         }
-        validateDraftVariants(request.getVariants(),
-                published == null ? null : published.getId());
         ProductDraft draft = newDraft(request, published);
+        if (published != null) {
+            List<DraftSkuSnapshot> snapshot = snapshotVariants(published.getId());
+            draft.setVariantSnapshot(snapshot);
+            if (request.getVariants() == null || request.getVariants().isEmpty()) {
+                request.setVariants(snapshot.stream().map(PublishServiceImpl::seedVariant).toList());
+            }
+        }
+        validateDraftVariants(request.getVariants(), published == null ? null : published.getId());
         draft.setVersion(1L);
         draft.setDraftState("DRAFT");
         draft = draftRepository.save(draft);
@@ -133,14 +148,14 @@ public class PublishServiceImpl implements PublishService {
     public PageResponse<AdminDraftRes> listDrafts(Pageable pageable, Long productId) {
         Page<ProductDraft> page = productId == null
                 ? draftRepository.findByDraftState("DRAFT", pageable)
-                : draftRepository.findByProduct_IdOrderByUpdatedAtDesc(productId, pageable);
+                : draftRepository.findByProduct_IdAndDraftStateOrderByUpdatedAtDesc(productId, "DRAFT", pageable);
         return PageResponse.from(page.map(this::response));
     }
 
     @Override
     @Transactional
     public void deleteDraft(Long draftId) {
-        ProductDraft draft = draftRepository.findById(draftId)
+        ProductDraft draft = draftRepository.findByIdForUpdate(draftId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy Draft."));
         requireOpen(draft);
         draftVariantRepository.deleteByDraft_Id(draft.getId());
@@ -175,11 +190,18 @@ public class PublishServiceImpl implements PublishService {
     public PublishRes publishDraft(Long draftId, Long expectedVersion) {
         ProductDraft draft = draftRepository.findByIdForUpdate(draftId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy Draft."));
+        if ("PUBLISHED".equals(draft.getDraftState()) && draft.getCreatedProductId() != null) {
+            if (expectedVersion != null && expectedVersion == draft.getVersion() - 1) {
+                return publishResponse(draft.getCreatedProductId(), 1L);
+            }
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Draft đã được xuất bản ở phiên bản khác.");
+        }
         requireOpen(draft);
         if (!draft.getVersion().equals(expectedVersion)) {
             throw new AppException(ErrorCode.DATA_CONFLICT, "Draft đã được thay đổi ở phiên khác. Tải lại và thử lại.");
         }
-        validateDraftComplete(draft);
+        List<ProductDraftVariant> wanted = draftVariantRepository.findByDraft_Id(draftId);
+        validateDraftComplete(draft, wanted);
         final Product product;
         if (draft.getProduct() == null) {
             Product created = new Product();
@@ -197,7 +219,8 @@ public class PublishServiceImpl implements PublishService {
             created.setPublicationStatus(PublicationStatus.PUBLISHED);
             created.setPublicationVersion(1L);
             created = productRepository.save(created);
-            for (ProductDraftVariant dv : draftVariantRepository.findByDraft_Id(draft.getId())) {
+            List<ImportReceiptItemReq> openingLines = new ArrayList<>();
+            for (ProductDraftVariant dv : wanted) {
                 ProductVariant variant = ProductVariant.builder()
                         .product(created)
                         .color(dv.getColor())
@@ -207,7 +230,24 @@ public class PublishServiceImpl implements PublishService {
                         .isDeleted(false)
                         .build();
                 variant = productVariantRepository.save(variant);
-                createInitialStock(variant.getId(), dv.getStock());
+                createZeroStock(variant.getId());
+                if (dv.getStock() != null && dv.getStock() > 0) {
+                    openingLines.add(ImportReceiptItemReq.builder()
+                            .skuId(variant.getId())
+                            .quantity(dv.getStock())
+                            .importPrice(BigDecimal.ZERO)
+                            .build());
+                }
+            }
+            draft.setCreatedProductId(created.getId());
+            if (!openingLines.isEmpty()) {
+                String label = "Tồn đầu kỳ";
+                var receipt = inventoryService.createImportReceipt(ImportReceiptCreateReq.builder()
+                        .supplierName(label)
+                        .note(label + " · Sản phẩm #" + created.getId() + " · Bản nháp #" + draftId)
+                        .items(openingLines)
+                        .build(), null);
+                draft.setOpeningStockReceiptId(receipt.getReceiptId());
             }
             product = created;
         } else {
@@ -217,10 +257,10 @@ public class PublishServiceImpl implements PublishService {
             target.setPublicationStatus(PublicationStatus.PUBLISHED);
             target.setPublicationVersion(target.getPublicationVersion() == null ? 1L : target.getPublicationVersion() + 1);
             mergeScalars(target, draft);
+            mergeVariants(target, draft, wanted);
             if (draft.getImageUrl() != null && draft.getImageUrl().contains("/drafts/")) {
                 target.setImageUrl(publishImage(draft));
             }
-            mergeVariants(target, draft);
             product = productRepository.save(target);
         }
         draft.setDraftState("PUBLISHED");
@@ -228,9 +268,13 @@ public class PublishServiceImpl implements PublishService {
         draftRepository.save(draft);
         enqueueAiSync(product.getId(), product.getPublicationVersion());
         eventPublisher.publishEvent(new com.springboot.fasearch.modules.publish.ProductPublishedEvent(product.getId()));
-        String publicationStatus = product.getPublicationStatus().name();
+        return publishResponse(product.getId(), product.getPublicationVersion());
+    }
+
+    private static PublishRes publishResponse(Long productId, Long version) {
+        String publicationStatus = PublicationStatus.PUBLISHED.name();
         String aiSyncStatus = AiSyncStatus.PENDING.name();
-        return PublishRes.builder().productId(product.getId()).version(product.getPublicationVersion())
+        return PublishRes.builder().productId(productId).version(version)
                 .publicationStatus(publicationStatus).aiSyncStatus(aiSyncStatus)
                 .status(publicationStatus).aiSync(aiSyncStatus).build();
     }
@@ -397,21 +441,32 @@ public class PublishServiceImpl implements PublishService {
         if (request.getImageUrl() == null) {
             request.setImageUrl(published.getImageUrl());
         }
-        if (request.getVariants() == null || request.getVariants().isEmpty()) {
-            List<AdminDraftVariantReq> snapshot = new ArrayList<>();
-            for (ProductVariant variant : productVariantRepository.findByProductId(published.getId())) {
-                AdminDraftVariantReq copy = new AdminDraftVariantReq();
-                copy.setColor(variant.getColor());
-                copy.setSize(variant.getSize());
-                copy.setBarcode(variant.getBarcode());
-                copy.setAdditionalPrice(variant.getAdditionalPrice());
-                inventoryRepository.findByVariantId(variant.getId())
-                        .ifPresent(inv -> copy.setStock(inv.getAvailableStock()));
-                snapshot.add(copy);
-            }
-            request.setVariants(snapshot);
-        }
         validateNewDraft(request);
+    }
+
+    private List<DraftSkuSnapshot> snapshotVariants(Long productId) {
+        List<ProductVariant> variants = productVariantRepository.findByProductId(productId);
+        if (variants.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Integer> available = new HashMap<>();
+        for (Inventory stock : inventoryRepository.findByVariantIdIn(variants.stream().map(ProductVariant::getId).toList())) {
+            available.put(stock.getVariant().getId(), stock.getAvailableStock());
+        }
+        return variants.stream().map(variant -> new DraftSkuSnapshot(variant.getId(),
+                variant.getColor(), variant.getSize(), variant.getBarcode(), variant.getAdditionalPrice(),
+                available.get(variant.getId()))).toList();
+    }
+
+    private static AdminDraftVariantReq seedVariant(DraftSkuSnapshot sku) {
+        AdminDraftVariantReq copy = new AdminDraftVariantReq();
+        copy.setSkuId(sku.skuId());
+        copy.setColor(sku.color());
+        copy.setSize(sku.size());
+        copy.setBarcode(sku.barcode());
+        copy.setAdditionalPrice(sku.additionalPrice());
+        copy.setStock(sku.stock());
+        return copy;
     }
 
     private ProductDraft newDraft(AdminDraftCreateReq request, Product published) {
@@ -563,24 +618,50 @@ public class PublishServiceImpl implements PublishService {
         if (variants == null) {
             return;
         }
+        Set<Long> usedSnapshotIds = new HashSet<>();
         for (AdminDraftVariantReq v : variants) {
+            Long snapshotSkuId = resolveSnapshotSkuId(draft.getVariantSnapshot(), v);
+            if (snapshotSkuId != null && !usedSnapshotIds.add(snapshotSkuId)) {
+                throw new AppException(ErrorCode.DATA_CONFLICT, "SKU bị trùng trong Draft.");
+            }
             draftVariantRepository.save(ProductDraftVariant.builder()
                     .draft(draft)
+                    .snapshotSkuId(snapshotSkuId)
                     .color(blankToNull(v.getColor()))
                     .size(blankToNull(v.getSize()))
-                    .barcode(v.getBarcode() == null ? null : v.getBarcode().strip().toUpperCase(Locale.ROOT))
+                    .barcode(norm(v.getBarcode()).isEmpty() ? null : norm(v.getBarcode()))
                     .additionalPrice(v.getAdditionalPrice() == null ? BigDecimal.ZERO : v.getAdditionalPrice())
                     .stock(v.getStock())
                     .build());
         }
     }
 
-    private void validateDraftComplete(ProductDraft draft) {
+    private Long resolveSnapshotSkuId(List<DraftSkuSnapshot> snapshot, AdminDraftVariantReq row) {
+        if (row.getSkuId() != null) {
+            if (snapshot == null || snapshot.stream().noneMatch(sku -> sku.skuId().equals(row.getSkuId()))) {
+                throw new AppException(ErrorCode.INVALID_REQUEST, "SKU không thuộc bản chụp của Draft.");
+            }
+            return row.getSkuId();
+        }
+        if (snapshot == null) {
+            return null;
+        }
+        VariantKey key = VariantKey.of(row.getBarcode(), row.getColor(), row.getSize());
+        List<DraftSkuSnapshot> matches = snapshot.stream()
+                .filter(sku -> VariantKey.of(sku.barcode(), sku.color(), sku.size()).equals(key))
+                .toList();
+        if (matches.size() > 1) {
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Cần mã SKU để xác định biến thể trong bản chụp.");
+        }
+        return matches.isEmpty() ? null : matches.getFirst().skuId();
+    }
+
+    private void validateDraftComplete(ProductDraft draft, List<ProductDraftVariant> variants) {
         if (draft.getProductName() == null || draft.getProductName().isBlank()
                 || draft.getCategory() == null || draft.getPrice() == null) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Draft chưa đầy đủ: cần có tên, danh mục và giá.");
         }
-        if (draftVariantRepository.findByDraft_Id(draft.getId()).isEmpty()) {
+        if (draft.getProduct() == null && variants.isEmpty()) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Draft cần có ít nhất một SKU.");
         }
         if (draft.getImageUrl() == null || draft.getImageUrl().isBlank()) {
@@ -603,48 +684,92 @@ public class PublishServiceImpl implements PublishService {
         }
     }
 
-    private void mergeVariants(Product product, ProductDraft draft) {
-        List<ProductDraftVariant> wanted = draftVariantRepository.findByDraft_Id(draft.getId());
-        Map<String, ProductVariant> byBarcode = new HashMap<>();
-        for (ProductVariant v : product.getVariants()) {
-            if (v.getBarcode() != null) {
-                byBarcode.put(v.getBarcode().strip().toUpperCase(Locale.ROOT), v);
+    private void mergeVariants(Product product, ProductDraft draft, List<ProductDraftVariant> wanted) {
+        List<DraftSkuSnapshot> snapshot = draft.getVariantSnapshot();
+        Set<Long> keptIds = wanted.stream().map(ProductDraftVariant::getSnapshotSkuId)
+                .filter(java.util.Objects::nonNull).collect(Collectors.toSet());
+        List<Long> omitted = snapshot == null ? List.of() : snapshot.stream().map(DraftSkuSnapshot::skuId)
+                .filter(id -> !keptIds.contains(id)).sorted().toList();
+
+        // Follow checkout's lock order. No existing stock balance is modified here.
+        omitted.forEach(inventoryRepository::findByVariantIdForUpdate);
+        List<ProductVariant> current = productVariantRepository.findByProductIdForUpdate(product.getId());
+        Map<Long, ProductVariant> byId = current.stream()
+                .collect(Collectors.toMap(ProductVariant::getId, Function.identity()));
+        if (!omitted.isEmpty()) {
+            Set<Long> protectedIds = productVariantRepository.findSkuIdsProtectedFromPublish(omitted);
+            for (Long skuId : omitted) {
+                ProductVariant variant = byId.get(skuId);
+                if (variant != null && !protectedIds.contains(skuId)) {
+                    softDeleteRecorder.mark(variant, "Ẩn khi xuất bản bản nháp #" + draft.getId());
+                }
             }
         }
-        Set<Long> keepIds = new HashSet<>();
-        for (ProductDraftVariant dv : wanted) {
-            ProductVariant target = dv.getBarcode() == null ? null
-                    : byBarcode.get(dv.getBarcode().strip().toUpperCase(Locale.ROOT));
-            if (target == null) {
-                target = ProductVariant.builder().product(product).isDeleted(false).build();
+
+        Map<ProductDraftVariant, ProductVariant> targets = new HashMap<>();
+        for (ProductDraftVariant row : wanted) {
+            ProductVariant target = snapshot == null ? matchLegacyVariant(current, row) : byId.get(row.getSnapshotSkuId());
+            if (target == null && row.getSnapshotSkuId() != null) {
+                throw new AppException(ErrorCode.DATA_CONFLICT, "SKU trong Draft không còn hoạt động.");
             }
-            target.setColor(dv.getColor());
-            target.setSize(dv.getSize());
-            target.setBarcode(dv.getBarcode());
-            target.setAdditionalPrice(dv.getAdditionalPrice() == null ? BigDecimal.ZERO : dv.getAdditionalPrice());
-            boolean isNew = target.getId() == null;
-            target = productVariantRepository.save(target);
-            keepIds.add(target.getId());
+            targets.put(row, target);
+        }
+        Set<ProductVariant> matched = new HashSet<>(targets.values());
+        Set<VariantKey> unaffectedCombos = current.stream()
+                .filter(variant -> !Boolean.TRUE.equals(variant.getIsDeleted()) && !matched.contains(variant))
+                .map(variant -> VariantKey.combination(variant.getColor(), variant.getSize()))
+                .collect(Collectors.toSet());
+
+        for (ProductDraftVariant row : wanted) {
+            ProductVariant target = targets.get(row);
+            boolean isNew = target == null;
             if (isNew) {
-                createInitialStock(target.getId(), dv.getStock());
+                target = ProductVariant.builder().product(product).build();
             }
-        }
-        for (ProductVariant existing : new ArrayList<>(product.getVariants())) {
-            if (keepIds.contains(existing.getId())) {
-                continue;
+            VariantKey combo = VariantKey.combination(row.getColor(), row.getSize());
+            if ((row.getColor() != null || row.getSize() != null) && unaffectedCombos.contains(combo)
+                    && (isNew || !combo.equals(VariantKey.combination(target.getColor(), target.getSize())))) {
+                throw new AppException(ErrorCode.DATA_CONFLICT, "Tổ hợp màu và cỡ đã tồn tại trên sản phẩm.");
             }
-            if (orderDetailRepository.existsById_SkuId(existing.getId())) {
-                throw new AppException(ErrorCode.DATA_CONFLICT,
-                        "Không thể xóa SKU đang được đơn hàng tham chiếu: " + existing.getBarcode());
+            String barcode = norm(row.getBarcode());
+            if (!barcode.isEmpty() && !barcode.equals(norm(target.getBarcode()))
+                    && productVariantRepository.existsByNormalizedBarcodeIncludingDeleted(barcode)) {
+                throw new AppException(ErrorCode.DATA_CONFLICT, "Mã vạch đã tồn tại.");
             }
-            inventoryRepository.findByVariantId(existing.getId()).ifPresent(inventoryRepository::delete);
-            product.getVariants().remove(existing);
-            productVariantRepository.delete(existing);
+            target.setColor(row.getColor());
+            target.setSize(row.getSize());
+            if (isNew || !barcode.equals(norm(target.getBarcode()))) {
+                target.setBarcode(row.getBarcode());
+            }
+            target.setAdditionalPrice(row.getAdditionalPrice() == null ? BigDecimal.ZERO : row.getAdditionalPrice());
+            if (isNew) {
+                createZeroStock(productVariantRepository.save(target).getId());
+            }
         }
     }
 
-    private void createInitialStock(Long skuId, Integer stock) {
-        int quantity = stock == null ? 0 : stock;
+    private ProductVariant matchLegacyVariant(List<ProductVariant> variants, ProductDraftVariant row) {
+        VariantKey key = VariantKey.of(row.getBarcode(), row.getColor(), row.getSize());
+        List<ProductVariant> matches = variants.stream()
+                .filter(variant -> VariantKey.of(variant.getBarcode(), variant.getColor(), variant.getSize()).equals(key))
+                .toList();
+        if (matches.size() > 1) {
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Không xác định được SKU trong Draft cũ.");
+        }
+        return matches.isEmpty() ? null : matches.getFirst();
+    }
+
+    private record VariantKey(String barcode, String color, String size) {
+        static VariantKey of(String barcode, String color, String size) {
+            return norm(barcode).isEmpty() ? combination(color, size) : new VariantKey(norm(barcode), "", "");
+        }
+
+        static VariantKey combination(String color, String size) {
+            return new VariantKey("", norm(color), norm(size));
+        }
+    }
+
+    private void createZeroStock(Long skuId) {
         if (inventoryRepository.findByVariantId(skuId).isPresent()) {
             return;
         }
@@ -652,9 +777,9 @@ public class PublishServiceImpl implements PublishService {
                 .orElseThrow(() -> new AppException(ErrorCode.PRODUCT_NOT_FOUND));
         inventoryRepository.save(Inventory.builder()
                 .variant(variant)
-                .physicalStock(quantity)
+                .physicalStock(0)
                 .reservedStock(0)
-                .availableStock(quantity)
+                .availableStock(0)
                 .minThreshold(2)
                 .isDeleted(false)
                 .build());
@@ -688,6 +813,18 @@ public class PublishServiceImpl implements PublishService {
         } catch (java.io.IOException e) {
             throw new AppException(ErrorCode.INTERNAL_SERVER_ERROR);
         }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    try {
+                        java.nio.file.Files.deleteIfExists(target);
+                    } catch (java.io.IOException e) {
+                        log.warn("Could not remove rolled back product image {}", published);
+                    }
+                }
+            }
+        });
         return "/api/v1/products/images/" + published;
     }
 
@@ -739,7 +876,7 @@ public class PublishServiceImpl implements PublishService {
 
     private AdminDraftRes response(ProductDraft draft) {
         List<AdminDraftVariantRes> variants = draftVariantRepository.findByDraft_Id(draft.getId()).stream()
-                .map(v -> AdminDraftVariantRes.builder().color(v.getColor()).size(v.getSize())
+                .map(v -> AdminDraftVariantRes.builder().skuId(v.getSnapshotSkuId()).color(v.getColor()).size(v.getSize())
                         .barcode(v.getBarcode()).additionalPrice(v.getAdditionalPrice()).stock(v.getStock()).build())
                 .toList();
         return AdminDraftRes.builder()
@@ -761,11 +898,24 @@ public class PublishServiceImpl implements PublishService {
                 .imageUrl(draft.getImageUrl())
                 .status(draft.getStatus())
                 .variants(variants)
+                .variantSnapshot(snapshotResponse(draft.getVariantSnapshot()))
                 .sourceUrl(draft.getSourceUrl())
                 .sourceHash(draft.getSourceHash())
                 .sourceKind(draft.getSourceKind())
                 .updatedAt(draft.getUpdatedAt())
                 .build();
+    }
+
+    private List<AdminDraftVariantRes> snapshotResponse(List<DraftSkuSnapshot> snapshot) {
+        if (snapshot == null || snapshot.isEmpty()) {
+            return snapshot == null ? null : List.of();
+        }
+        Set<Long> protectedIds = productVariantRepository.findSkuIdsProtectedFromPublish(
+                snapshot.stream().map(DraftSkuSnapshot::skuId).toList());
+        return snapshot.stream().map(sku -> AdminDraftVariantRes.builder()
+                .skuId(sku.skuId()).color(sku.color()).size(sku.size()).barcode(sku.barcode())
+                .additionalPrice(sku.additionalPrice()).stock(sku.stock())
+                .canHide(!protectedIds.contains(sku.skuId())).build()).toList();
     }
 
     private AiSyncRes aiSyncResponse(ProductAiSync sync) {

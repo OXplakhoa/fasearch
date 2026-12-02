@@ -31,6 +31,7 @@ import com.springboot.fasearch.modules.csv.dto.response.CsvImportDraftRes;
 import com.springboot.fasearch.modules.csv.dto.response.CsvImportRes;
 import com.springboot.fasearch.modules.csv.service.interfaces.CsvProductImportService;
 import com.springboot.fasearch.security.CustomAccessDeniedHandler;
+import com.springboot.fasearch.security.DemoReadOnlyFilter;
 import com.springboot.fasearch.security.JwtAuthenticationEntryPoint;
 import com.springboot.fasearch.security.JwtAuthenticationFilter;
 import com.springboot.fasearch.security.JwtProvider;
@@ -39,8 +40,8 @@ import com.springboot.fasearch.security.TestAuthorities;
 
 /** ADMIN and STAFF may use the import; CUSTOMER and anonymous never receive the CSV template. */
 @WebMvcTest(controllers = CsvProductImportController.class)
-@Import({ SecurityConfig.class, JwtAuthenticationFilter.class, JwtAuthenticationEntryPoint.class,
-        CustomAccessDeniedHandler.class, GlobalExceptionHandler.class })
+@Import({ SecurityConfig.class, JwtAuthenticationFilter.class, DemoReadOnlyFilter.class,
+        JwtAuthenticationEntryPoint.class, CustomAccessDeniedHandler.class, GlobalExceptionHandler.class })
 class CsvProductImportApiWebTest {
 
     private static final String IMPORT_URL = "/api/v1/admin/csv/products/import";

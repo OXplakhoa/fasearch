@@ -133,4 +133,26 @@ class CsvSpecificationsTest {
         verify(cb).like(searchText, "%minh@example.com%", SearchTextNormalizer.LIKE_ESCAPE);
         verify(cb).like(lowerEmail, "%minh@example.com%", SearchTextNormalizer.LIKE_ESCAPE);
     }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void customerListFiltersByAccountStatusAndSharesItWithExport() {
+        Root<Customer> root = mock(Root.class);
+        CriteriaQuery<?> query = mock(CriteriaQuery.class);
+        CriteriaBuilder cb = mock(CriteriaBuilder.class);
+        Join<Customer, Object> account = mock(Join.class);
+        Path<Object> status = mock(Path.class);
+        Predicate predicate = mock(Predicate.class);
+
+        when(root.join("account", JoinType.INNER)).thenReturn((Join) account);
+        when(account.get("status")).thenReturn(status);
+        when(cb.equal(status, com.springboot.fasearch.common.enums.AccountStatus.LOCKED)).thenReturn(predicate);
+        when(cb.and(any(Predicate[].class))).thenReturn(predicate);
+
+        CustomerSpecifications.list(null, null, null, com.springboot.fasearch.common.enums.AccountStatus.LOCKED,
+                mock(com.springboot.fasearch.modules.user.repository.MembershipTierRepository.class))
+                .toPredicate(root, query, cb);
+
+        verify(cb).equal(status, com.springboot.fasearch.common.enums.AccountStatus.LOCKED);
+    }
 }

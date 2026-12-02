@@ -23,6 +23,7 @@ class CsvWriterTest {
         if (text.startsWith("\uFEFF")) {
             text = text.substring(1);
         }
+        assertFalse(text.startsWith("sep="), "no sep= line: it breaks the BOM in some Excel builds");
         List<List<String>> rows = new ArrayList<>();
         List<String> row = new ArrayList<>();
         StringBuilder cell = new StringBuilder();
@@ -42,7 +43,7 @@ class CsvWriterTest {
                 }
             } else if (c == '"') {
                 quoted = true;
-            } else if (c == ',') {
+            } else if (c == ';') {
                 row.add(cell.toString());
                 cell.setLength(0);
             } else if (c == '\r' && index + 1 < text.length() && text.charAt(index + 1) == '\n') {
@@ -77,6 +78,7 @@ class CsvWriterTest {
         assertTrue(text.startsWith("\uFEFF"));
         assertTrue(text.contains("\r\n"));
         assertEquals(2, text.split("\r\n").length);
+        assertTrue(text.substring(1).startsWith("Tên sản phẩm;Danh mục;Ghi chú\r\n"));
 
         List<List<String>> rows = parse(bytes);
         assertEquals(List.of("Tên sản phẩm", "Danh mục", "Ghi chú"), rows.get(0));
@@ -91,7 +93,7 @@ class CsvWriterTest {
         writer.flush();
 
         String text = new String(out.toByteArray(), StandardCharsets.UTF_8);
-        assertTrue(text.contains("\"Một, hai\""));
+        assertTrue(text.contains("\"Một, hai\""), "commas stay quoted so a comma-reading tool also splits right");
         assertTrue(text.contains("\"Nói \"\"xin chào\"\"\""));
         assertTrue(text.contains("\"Dòng một\nDòng hai\""));
         List<List<String>> rows = parse(out.toByteArray());

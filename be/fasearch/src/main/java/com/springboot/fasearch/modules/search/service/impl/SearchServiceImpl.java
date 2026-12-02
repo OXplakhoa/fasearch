@@ -41,6 +41,7 @@ public class SearchServiceImpl implements SearchService {
 
     private final FashionAiClient fashionAiClient;
     private final ProductRepository productRepository;
+    private final com.springboot.fasearch.modules.sale.service.SalePricingService salePricing;
 
     private static int aiFetchLimit(int limit) {
         return Math.min(AI_MAX_LIMIT, limit * OVERFETCH_FACTOR);
@@ -173,6 +174,17 @@ public class SearchServiceImpl implements SearchService {
                             .build());
                 });
 
+        java.util.Map<Long, java.math.BigDecimal> priced = new java.util.HashMap<>();
+        for (ProductSearchItemRes item : items) priced.put(item.getProductId(), item.getPrice());
+        java.util.Map<Long, com.springboot.fasearch.modules.sale.dto.SaleView> sales = salePricing.views(priced, false);
+        for (ProductSearchItemRes item : items) {
+            com.springboot.fasearch.modules.sale.dto.SaleView sale = sales.get(item.getProductId());
+            if (sale != null) {
+                item.setSalePrice(sale.salePrice());
+                item.setSalePercent(sale.percent());
+                item.setSaleEndsAt(sale.endsAt());
+            }
+        }
         return AiSearchRes.builder().total(items.size()).items(items).build();
     }
 

@@ -19,6 +19,11 @@ import com.springboot.fasearch.exception.ErrorCode;
  * records may end with CRLF or LF, and quoted cells may contain commas, doubled quotes and
  * newlines. Row numbers are record numbers (header = 1), so they match what Excel shows even
  * when a quoted cell spans several physical lines.
+ *
+ * Excel with a Vietnamese regional setting saves "CSV UTF-8" with semicolons, so the delimiter
+ * (comma or semicolon) is detected from the header line. An Excel "sep=" hint line is skipped, and
+ * records whose first cell starts with "#" are guidance lines (the template carries some) and
+ * are ignored; row numbers still count them.
  */
 public final class CsvParser {
 
@@ -38,6 +43,25 @@ public final class CsvParser {
         if (text.indexOf('\u0000') >= 0) {
             throw new AppException(ErrorCode.INVALID_REQUEST,
                     "Tệp có ký tự nhị phân không hợp lệ. Hãy lưu lại dưới dạng CSV UTF-8 rồi tải lại.");
+        }
+
+        char delimiter = ',';
+        if (text.regionMatches(true, 0, "sep=", 0, 4)) {
+            int lineEnd = 0;
+            while (lineEnd < text.length() && text.charAt(lineEnd) != '\n' && text.charAt(lineEnd) != '\r') {
+                lineEnd++;
+            }
+            String hint = text.substring(4, lineEnd).strip();
+            if (lineEnd < text.length() && text.charAt(lineEnd) == '\r') {
+                lineEnd++;
+            }
+            if (lineEnd < text.length() && text.charAt(lineEnd) == '\n') {
+                lineEnd++;
+            }
+            text = text.substring(lineEnd);
+            delimiter = hint.equals(",") || hint.equals(";") ? hint.charAt(0) : detectDelimiter(text);
+        } else {
+            delimiter = detectDelimiter(text);
         }
 
         List<Row> rows = new ArrayList<>();
@@ -68,7 +92,7 @@ public final class CsvParser {
                 continue;
             }
             if (afterQuote) {
-                if (current == ',') {
+                if (current == delimiter) {
                     values.add(cell.toString());
                     cell.setLength(0);
                     afterQuote = false;
@@ -105,7 +129,7 @@ public final class CsvParser {
                 index++;
                 continue;
             }
-            if (current == ',') {
+            if (current == delimiter) {
                 values.add(cell.toString());
                 cell.setLength(0);
                 atCellStart = true;
@@ -137,12 +161,61 @@ public final class CsvParser {
             rows.add(new Row(rowNumber, List.copyOf(values)));
         }
 
-        rows.removeIf(row -> row.values().stream().allMatch(String::isEmpty));
+        rows.removeIf(row -> row.values().stream().allMatch(String::isEmpty) || isGuidance(row.values()));
         if (rows.isEmpty()) {
             throw new AppException(ErrorCode.INVALID_REQUEST,
                     "Tệp CSV trống. Tải tệp mẫu, điền dữ liệu rồi tải lên lại.");
         }
         return rows;
+    }
+
+    /**
+     * A guidance line is a single "#..." cell with every other cell empty. A data row whose product
+     * name merely starts with "#" (e.g. "#1 Áo thun;Áo thun;...") has other values and is kept.
+     */
+    static boolean isGuidance(List<String> values) {
+        if (values.isEmpty() || !values.get(0).stripLeading().startsWith("#")) {
+            return false;
+        }
+        for (int index = 1; index < values.size(); index++) {
+            if (!values.get(index).isBlank()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Semicolon when the first non-comment line has more semicolons than commas outside quotes. */
+    private static char detectDelimiter(String text) {
+        int commas = 0;
+        int semicolons = 0;
+        boolean quoted = false;
+        boolean comment = false;
+        boolean lineStart = true;
+        for (int index = 0; index < text.length(); index++) {
+            char current = text.charAt(index);
+            if (lineStart) {
+                lineStart = false;
+                comment = current == '#';
+            }
+            if (current == '"') {
+                quoted = !quoted;
+            } else if (!quoted && (current == '\n' || current == '\r')) {
+                if (!comment && (commas > 0 || semicolons > 0)) {
+                    break;
+                }
+                lineStart = true;
+                commas = 0;
+                semicolons = 0;
+            } else if (!quoted && !comment) {
+                if (current == ',') {
+                    commas++;
+                } else if (current == ';') {
+                    semicolons++;
+                }
+            }
+        }
+        return semicolons > commas ? ';' : ',';
     }
 
     private static String decode(byte[] bytes) {

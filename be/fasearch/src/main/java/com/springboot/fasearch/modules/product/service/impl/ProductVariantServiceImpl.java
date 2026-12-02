@@ -1,6 +1,11 @@
 package com.springboot.fasearch.modules.product.service.impl;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+
+import org.springframework.data.domain.PageRequest;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -235,6 +240,7 @@ public class ProductVariantServiceImpl implements ProductVariantService {
                 .size(variant.getSize())
                 .barcode(variant.getBarcode())
                 .productStatus(product.getStatus())
+                .balanceVersion(inv == null ? Long.valueOf(0) : inv.getBalanceVersion())
                 .physicalStock(inv == null ? 0 : inv.getPhysicalStock())
                 .reservedStock(inv == null ? 0 : inv.getReservedStock())
                 .availableStock(inv == null ? 0 : inv.getAvailableStock())
@@ -251,33 +257,15 @@ public class ProductVariantServiceImpl implements ProductVariantService {
 
         String cleanBarcode = barcode.trim();
         ProductVariant variant = productVariantRepository.findByBarcodeIgnoreCase(cleanBarcode)
-                .orElseGet(() -> {
-                    if (cleanBarcode.matches("^\\d+$")) {
-                        try {
-                            Long skuId = Long.parseLong(cleanBarcode);
-                            return productVariantRepository.findById(skuId).orElse(null);
-                        } catch (NumberFormatException ignored) {
-                        }
-                    }
-                    return null;
-                });
+                .or(() -> findByPosSku(cleanBarcode))
+                .orElse(null);
 
         if (variant == null) {
             throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy sản phẩm với mã vạch: " + cleanBarcode);
         }
 
-        Product product = variant.getProduct();
-        return PosProductRes.builder()
-                .skuId(variant.getId())
-                .productId(product.getId())
-                .productName(product.getProductName())
-                .color(variant.getColor())
-                .size(variant.getSize())
-                .price(product.getPrice())
-                .barcode(variant.getBarcode())
-                .availableStock(0)
-                .imageUrl(product.getImageUrl())
-                .build();
+        int available = inventoryRepository.findByVariantId(variant.getId()).map(Inventory::getAvailableStock).orElse(0);
+        return toPosProduct(variant, available);
     }
 
     @Override
@@ -288,47 +276,38 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         }
 
         String cleanKeyword = keyword.trim();
-        return productVariantRepository.findByBarcodeIgnoreCase(cleanKeyword)
-                .map(v -> {
-                    Product p = v.getProduct();
-                    return List.of(PosProductRes.builder()
-                            .skuId(v.getId())
-                            .productId(p.getId())
-                            .productName(p.getProductName())
-                            .color(v.getColor())
-                            .size(v.getSize())
-                            .price(p.getPrice())
-                            .barcode(v.getBarcode())
-                            .availableStock(0)
-                            .imageUrl(p.getImageUrl())
-                            .build());
-                })
-                .orElseGet(() -> {
-                    List<ProductVariant> allVariants = productVariantRepository.findAll();
-                    return allVariants.stream()
-                            .filter(v -> {
-                                Product p = v.getProduct();
-                                return (p.getProductName() != null && p.getProductName().toLowerCase().contains(cleanKeyword.toLowerCase()))
-                                        || (v.getColor() != null && v.getColor().toLowerCase().contains(cleanKeyword.toLowerCase()))
-                                        || (v.getSize() != null && v.getSize().toLowerCase().contains(cleanKeyword.toLowerCase()))
-                                        || (v.getBarcode() != null && v.getBarcode().toLowerCase().contains(cleanKeyword.toLowerCase()));
-                            })
-                            .map(v -> {
-                                Product p = v.getProduct();
-                                return PosProductRes.builder()
-                                        .skuId(v.getId())
-                                        .productId(p.getId())
-                                        .productName(p.getProductName())
-                                        .color(v.getColor())
-                                        .size(v.getSize())
-                                        .price(p.getPrice())
-                                        .barcode(v.getBarcode())
-                                        .availableStock(0)
-                                        .imageUrl(p.getImageUrl())
-                                        .build();
-                            })
-                            .limit(20)
-                            .toList();
-                });
+        List<ProductVariant> matches = productVariantRepository.findByBarcodeIgnoreCase(cleanKeyword)
+                .or(() -> findByPosSku(cleanKeyword)).map(List::of)
+                .orElseGet(() -> productVariantRepository.searchForPos(cleanKeyword, PageRequest.of(0, 20)));
+        if (matches.isEmpty()) return List.of();
+        Map<Long, Integer> stock = inventoryRepository.findByVariantIdIn(matches.stream().map(ProductVariant::getId).toList())
+                .stream().collect(Collectors.toMap(row -> row.getVariant().getId(), Inventory::getAvailableStock));
+        return matches.stream().map(variant -> toPosProduct(variant, stock.getOrDefault(variant.getId(), 0))).toList();
+    }
+
+    private Optional<ProductVariant> findByPosSku(String keyword) {
+        if (!keyword.matches("[0-9]{1,19}")) return Optional.empty();
+        try {
+            return productVariantRepository.findById(Long.parseLong(keyword));
+        } catch (NumberFormatException overflow) {
+            return Optional.empty();
+        }
+    }
+
+    private PosProductRes toPosProduct(ProductVariant variant, int available) {
+        Product product = variant.getProduct();
+        var price = product.getPrice();
+        if (variant.getAdditionalPrice() != null) price = price.add(variant.getAdditionalPrice());
+        return PosProductRes.builder()
+                .skuId(variant.getId())
+                .productId(product.getId())
+                .productName(product.getProductName())
+                .color(variant.getColor())
+                .size(variant.getSize())
+                .price(price)
+                .barcode(variant.getBarcode())
+                .availableStock(available)
+                .imageUrl(product.getImageUrl())
+                .build();
     }
 }

@@ -1,6 +1,6 @@
 # TÀI LIỆU API: MODULE REVIEW (ĐÁNH GIÁ SẢN PHẨM)
 
-Module `review` chịu trách nhiệm quản lý đánh giá sản phẩm của khách hàng: xem danh sách & tổng quan đánh giá (công khai), khách đã nhận hàng viết / sửa / xóa đánh giá của mình, và quản trị viên / quản lý ẩn hoặc hiện lại đánh giá vi phạm. Bảng dữ liệu: `product_review` (Flyway `V23`, chỉ thêm mới — không sửa bảng cũ).
+Module `review` chịu trách nhiệm quản lý đánh giá sản phẩm của khách hàng: xem danh sách & tổng quan đánh giá (công khai), khách đã nhận hàng viết / sửa / xóa đánh giá của mình, và quản trị viên / quản lý ẩn hoặc hiện lại đánh giá vi phạm cũng như phản hồi đánh giá của khách hàng. Bảng dữ liệu: `product_review` (Flyway `V23`, bổ sung cột phản hồi tại `V52`).
 
 Quy tắc nghiệp vụ chung:
 - Chỉ khách (`CUSTOMER`) có **đơn hàng `COMPLETED` chứa sản phẩm** mới được viết đánh giá (đánh dấu `verifiedPurchase = true`).
@@ -280,7 +280,7 @@ Quy tắc nghiệp vụ chung:
 
 - **Endpoint:** `GET /api/v1/admin/reviews`
 - **Quyền hạn:** `PERM_REVIEW_MODERATE` (Cần Header `Authorization: Bearer <token>`)
-- **Mô tả:** Liệt kê mọi đánh giá (kể cả đã ẩn), mới nhất trước, kèm tên sản phẩm và lý do ẩn để kiểm duyệt.
+- **Mô tả:** Liệt kê mọi đánh giá (kể cả đã ẩn), mới nhất trước, kèm tên sản phẩm và lý do ẩn để kiểm duyệt. Với phiên demo, `hiddenReason` luôn là `null`; nếu `hidden: true` thì `title` và `body` cũng trả `null`.
 
 ### Query Parameters
 
@@ -378,3 +378,99 @@ Quy tắc nghiệp vụ chung:
 - **HTTP 401 Unauthorized:** Thiếu token hoặc token không hợp lệ / hết hạn.
 - **HTTP 403 Forbidden:** Thiếu quyền `PERM_REVIEW_MODERATE`.
 - **HTTP 404 Not Found:** Không tìm thấy đánh giá (`4303 REVIEW_NOT_FOUND`: "Không tìm thấy đánh giá").
+
+---
+
+## 9. Phản hồi của cửa hàng (V52)
+
+Mỗi đánh giá có tối đa một phản hồi công khai. Phản hồi hiển thị dưới đánh giá trên trang sản phẩm với nhãn "Phản hồi từ FaSearch". Đánh giá bị ẩn thì phản hồi cũng ẩn khỏi công khai và khỏi `myReview` của tác giả. Nhân viên đã phản hồi (`replied_by`) không bao giờ xuất hiện trong response.
+
+### 9.1 Lưu / sửa phản hồi
+
+- **Endpoint:** `PUT /api/v1/admin/reviews/{reviewId}/reply`
+- **Quyền hạn:** `PERM_REVIEW_MODERATE` (Cần Header `Authorization: Bearer <token>`)
+- **Mô tả:** Tạo phản hồi hoặc thay nội dung phản hồi hiện có. Chỉ gửi email thông báo cho khách một lần ở phản hồi đầu tiên (theo tùy chọn cập nhật đơn hàng `order_updates`); chỉnh sửa nội dung phản hồi sau đó không gửi lại email, và không gửi khi đánh giá đang ẩn.
+
+#### Request Body
+```json
+{ "body": "Cảm ơn bạn đã chia sẻ, FaSearch rất vui khi bạn hài lòng." }
+```
+
+| Trường | Kiểu dữ liệu | Bắt buộc | Validation | Mô tả |
+| :--- | :--- | :---: | :--- | :--- |
+| `body` | String | Có | Không rỗng sau khi trim, tối đa 1000 ký tự | Nội dung phản hồi |
+
+#### Response Thành công (HTTP 200 OK)
+```json
+{
+  "success": true,
+  "code": 200,
+  "message": "Lưu phản hồi đánh giá thành công",
+  "result": {
+    "id": 131,
+    "productId": 2301,
+    "rating": 4,
+    "title": "Đẹp",
+    "body": "Vải mát",
+    "verifiedPurchase": true,
+    "authorName": "Lê M.",
+    "createdAt": "2026-11-05T09:00:00",
+    "updatedAt": "2026-11-05T10:05:00",
+    "hidden": false,
+    "productName": "Áo thun cotton basic",
+    "replyBody": "Cảm ơn bạn đã chia sẻ, FaSearch rất vui khi bạn hài lòng.",
+    "repliedAt": "2026-11-30T10:00:00"
+  },
+  "timestamp": "2026-11-30T10:00:00"
+}
+```
+
+### 9.2 Xóa phản hồi
+
+- **Endpoint:** `DELETE /api/v1/admin/reviews/{reviewId}/reply`
+- **Quyền hạn:** `PERM_REVIEW_MODERATE` (Cần Header `Authorization: Bearer <token>`)
+- **Mô tả:** Gỡ phản hồi (đặt `replyBody`, `repliedAt` về `null`; hai trường này được ẩn khỏi JSON khi null).
+
+#### Response Thành công (HTTP 200 OK)
+```json
+{
+  "success": true,
+  "code": 200,
+  "message": "Xóa phản hồi đánh giá thành công",
+  "result": {
+    "id": 131,
+    "productId": 2301,
+    "rating": 4,
+    "title": "Đẹp",
+    "body": "Vải mát",
+    "verifiedPurchase": true,
+    "authorName": "Lê M.",
+    "createdAt": "2026-11-05T09:00:00",
+    "updatedAt": "2026-11-05T10:05:00",
+    "hidden": false,
+    "productName": "Áo thun cotton basic"
+  },
+  "timestamp": "2026-11-30T10:05:00"
+}
+```
+
+### Response Lỗi thường gặp (9.1, 9.2)
+- **HTTP 400 Bad Request:** `body` rỗng hoặc dài hơn 1000 ký tự.
+- **HTTP 401 Unauthorized:** Thiếu token hoặc token không hợp lệ / hết hạn.
+- **HTTP 403 Forbidden:** Thiếu quyền `PERM_REVIEW_MODERATE`; tài khoản demo bị chặn ghi (`DEMO_READ_ONLY`).
+- **HTTP 404 Not Found:** Không tìm thấy đánh giá (`4303 REVIEW_NOT_FOUND`).
+
+### Trường mới trong `ReviewRes`
+
+| Trường | Kiểu dữ liệu | Mô tả |
+| :--- | :--- | :--- |
+| `replyBody` | String | Phản hồi của cửa hàng; vắng mặt nếu chưa có hoặc đánh giá bị ẩn (ngoài màn quản trị) |
+| `repliedAt` | DateTime | Thời điểm phản hồi gần nhất |
+
+Danh sách công khai (mục 1), `/me` (mục 3) và danh sách quản trị (mục 7) đều trả hai trường này. Với tài khoản demo, danh sách quản trị ẩn phản hồi của đánh giá đang bị ẩn cùng `title`/`body`.
+
+Ghi chú vận hành: bảng `activity_log` ghi `REVIEW` theo `review_id` khi đổi `hidden`, và chỉ ghi nhận sự kiện thay đổi cho `hidden_reason` và `reply_body` (không lưu văn bản tự do vào nhật ký). Dữ liệu: migration `V52__review_store_reply.sql` thêm `reply_body`, `replied_at`, `replied_by`.
+
+### Thay đổi liên quan: dòng hàng của đơn
+
+`OrderItemRes` (đơn của khách và quản trị) có thêm `productId` để liên kết dòng hàng tới trang sản phẩm và mở form đánh giá sau khi đơn hoàn tất.

@@ -272,4 +272,38 @@ class CsvProductImportServiceTest {
         }
         assertTrue(text.contains("\r\n"));
     }
+
+    @Test
+    void templateCarriesGuidanceAndExamplesThatRoundTripThroughTheValidator() {
+        when(categoryRepository.findAll()).thenReturn(List.of(
+                Category.builder().id(11L).categoryName("Áo thun").build(),
+                Category.builder().id(12L).categoryName("Quần jeans").build()));
+        when(brandRepository.findAllByIsDeletedFalseOrderByNameAsc()).thenReturn(List.of(
+                Brand.builder().id(21L).name("Teelab").slug("teelab").build(),
+                Brand.builder().id(22L).name("Davies").slug("davies").build()));
+
+        byte[] content = service.template().content();
+        String text = new String(content, StandardCharsets.UTF_8);
+        assertTrue(text.contains("# Bắt buộc"));
+        MockMultipartFile file = new MockMultipartFile("file", "mau.csv", "text/csv", content);
+
+        CsvImportRes result = service.dryRun(file);
+
+        assertEquals(0, result.errorCount(), String.valueOf(result.errors()));
+        assertEquals(3, result.validRows());
+        assertEquals(2, result.productCount());
+    }
+
+    @Test
+    void semicolonFileFromVietnameseExcelImportsLikeACommaFile() {
+        String text = String.join(";", CsvProductImportValidator.HEADERS) + "\r\n"
+                + "Áo thơm;Áo thơm;Adidas;M-1;Cotton;Regular;150000;Đen;M;893000000001;0\r\n";
+        MockMultipartFile file = new MockMultipartFile("file", "san-pham.csv", "text/csv",
+                text.getBytes(StandardCharsets.UTF_8));
+
+        CsvImportRes result = service.dryRun(file);
+
+        assertEquals(0, result.errorCount(), String.valueOf(result.errors()));
+        assertEquals(1, result.productCount());
+    }
 }

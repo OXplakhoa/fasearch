@@ -27,10 +27,11 @@ public interface CategoryRepository extends JpaRepository<Category, Long> {
      * Categories holding published, non-deleted products with their counts, over the
      * whole catalog (not the first page). Historical empty rows are excluded.
      */
-    @Query("select c.id, c.categoryName, count(p) from Category c "
+    @Query("select c.id, c.categoryName, c.categoryNameEn, count(p) from Category c "
             + "left join Product p on p.category = c "
             + "and p.publicationStatus = com.springboot.fasearch.modules.publish.entity.PublicationStatus.PUBLISHED "
             + "and p.isDeleted = false "
-            + "where c.isDeleted = false group by c.id, c.categoryName having count(p) > 0 order by count(p) desc")
+            + "where c.isDeleted = false group by c.id, c.categoryName, c.categoryNameEn "
+            + "having count(p) > 0 order by count(p) desc")
     List<Object[]> findNonEmptyWithPublishedCounts();
 }

@@ -4,7 +4,26 @@ Module `product` và `category` quản lý danh mục thời trang, thông tin s
 
 ---
 
+## Giá khuyến mãi trong phản hồi sản phẩm
+
+`GET /api/v1/products`, `GET /api/v1/products/{id}`, `GET /api/v1/products/{id}/related`, sản phẩm theo bộ sưu tập và kết quả tìm kiếm AI có thêm các trường sau **chỉ khi** sản phẩm thuộc một chiến dịch giảm giá đang diễn ra và còn suất ([api-sale-campaign.md](./api-sale-campaign.md)). `price` luôn là giá thường.
+
+| Trường | Kiểu | Mô tả |
+| :--- | :--- | :--- |
+| `originalPrice` | Number | Giá thường (bằng `price`) |
+| `salePrice` | Number | Giá đang giảm |
+| `salePercent` | Integer | Phần trăm giảm đã làm tròn |
+| `saleEndsAt` | String | Thời điểm chiến dịch kết thúc, ISO 8601 có múi giờ `+07:00` |
+| `saleQuota`, `saleRemaining` | Integer | Tổng số suất và số suất còn lại (bỏ qua nếu không giới hạn) |
+| `saleCampaignSlug` | String | Slug chiến dịch |
+
+Kết quả tìm kiếm AI thêm `salePrice`, `salePercent` và `saleEndsAt` khi có giá khuyến mãi.
+
+---
+
 ## 1. Xem danh sách danh mục (FR-21)
+
+Phản hồi danh mục và sản phẩm có `categoryNameEn` (String hoặc `null`). `categoryName` vẫn là tên tiếng Việt và được dùng khi chưa có tên tiếng Anh.
 
 - **Endpoint:** `GET /api/v1/categories`
 - **Quyền hạn:** `PUBLIC` (Tất cả người dùng)
@@ -20,11 +39,13 @@ Module `product` và `category` quản lý danh mục thời trang, thông tin s
     {
       "id": 1,
       "categoryName": "Áo sơ mi nam",
+      "categoryNameEn": "Men's Shirts",
       "productCount": null
     },
     {
       "id": 2,
       "categoryName": "Quần tây công sở",
+      "categoryNameEn": null,
       "productCount": null
     }
   ],
@@ -50,6 +71,7 @@ Module `product` và `category` quản lý danh mục thời trang, thông tin s
     {
       "id": 1,
       "categoryName": "Áo sơ mi nam",
+      "categoryNameEn": "Men's Shirts",
       "productCount": 12
     }
   ],
@@ -74,6 +96,7 @@ Module `product` và `category` quản lý danh mục thời trang, thông tin s
   "result": {
     "id": 1,
     "categoryName": "Áo sơ mi nam",
+    "categoryNameEn": "Men's Shirts",
     "productCount": null
   },
   "timestamp": "2026-10-25T15:30:00"
@@ -95,13 +118,15 @@ Module `product` và `category` quản lý danh mục thời trang, thông tin s
 ### Request Body
 ```json
 {
-  "categoryName": "Áo Polo Unisex"
+  "categoryName": "Áo Polo Unisex",
+  "categoryNameEn": "Unisex Polo Shirts"
 }
 ```
 
 | Trường | Kiểu dữ liệu | Bắt buộc | Mô tả |
 | :--- | :--- | :---: | :--- |
 | `categoryName` | String | Có | Tên danh mục, tối đa 150 ký tự, duy nhất (không phân biệt hoa/thường và khoảng trắng hai đầu; dấu tiếng Việt vẫn phân biệt; danh mục đã xóa mềm không tính) |
+| `categoryNameEn` | String | Không | Tên tiếng Anh, tối đa 255 ký tự sau khi bỏ khoảng trắng hai đầu. Có thể trùng. Bỏ qua, gửi `null` hoặc chuỗi trống để tạo danh mục chưa có tên tiếng Anh. |
 
 ### Response Thành công (HTTP 201 Created)
 ```json
@@ -112,6 +137,7 @@ Module `product` và `category` quản lý danh mục thời trang, thông tin s
   "result": {
     "id": 3,
     "categoryName": "Áo Polo Unisex",
+    "categoryNameEn": "Unisex Polo Shirts",
     "productCount": null
   },
   "timestamp": "2026-10-25T15:30:00"
@@ -133,13 +159,15 @@ Module `product` và `category` quản lý danh mục thời trang, thông tin s
 ### Request Body
 ```json
 {
-  "categoryName": "Áo Polo Nam"
+  "categoryName": "Áo Polo Nam",
+  "categoryNameEn": "Men's Polo Shirts"
 }
 ```
 
 | Trường | Kiểu dữ liệu | Bắt buộc | Mô tả |
 | :--- | :--- | :---: | :--- |
 | `categoryName` | String | Có | Tên danh mục, tối đa 150 ký tự, duy nhất (không phân biệt hoa/thường và khoảng trắng hai đầu; dấu tiếng Việt vẫn phân biệt; danh mục đã xóa mềm không tính) |
+| `categoryNameEn` | String | Không | Tên tiếng Anh, tối đa 255 ký tự sau khi bỏ khoảng trắng hai đầu. Có thể trùng. Bỏ qua trường để giữ giá trị hiện tại. Gửi `null` hoặc chuỗi trống để xóa tên tiếng Anh. |
 
 ### Response Thành công (HTTP 200 OK)
 ```json
@@ -150,6 +178,7 @@ Module `product` và `category` quản lý danh mục thời trang, thông tin s
   "result": {
     "id": 3,
     "categoryName": "Áo Polo Nam",
+    "categoryNameEn": "Men's Polo Shirts",
     "productCount": null
   },
   "timestamp": "2026-10-25T15:30:00"
@@ -225,6 +254,7 @@ Module `product` và `category` quản lý danh mục thời trang, thông tin s
         "productName": "Áo sơ mi Oxford kẻ sọc",
         "categoryId": 1,
         "categoryName": "Áo sơ mi nam",
+        "categoryNameEn": "Men's Shirts",
         "material": "100% Cotton",
         "style": "Regular Fit",
         "price": 350000.00,
@@ -248,7 +278,7 @@ Module `product` và `category` quản lý danh mục thời trang, thông tin s
 }
 ```
 
-- Các trường không null của `ProductRes` được trả về; các trường nguồn tùy chọn gồm `sourceHost` (String), `sourceUrl` (String), `sourceBrand` (String), `sourcePrice` (Number), `sourceCurrency` (String), `curationClass` (String). Các trường null bị bỏ qua.
+- Các trường không null của `ProductRes` được trả về; các trường nguồn tùy chọn gồm `sourceBrand` (String), `sourcePrice` (Number), `sourceCurrency` (String), `curationClass` (String). Các trường null bị bỏ qua.
 - `publicationStatus`: `PUBLISHED` | `UNPUBLISHED` | `DRAFT`. Admin dùng để hiển thị trạng thái thật: `UNPUBLISHED` đọc là “Đã gỡ xuất bản”, không đọc là “Đang bán” dù `status` vẫn là `ACTIVE`/`OUT_OF_STOCK`.
 
 ### Response Lỗi thường gặp
@@ -279,6 +309,7 @@ Module `product` và `category` quản lý danh mục thời trang, thông tin s
     "productName": "Áo sơ mi Oxford kẻ sọc",
     "categoryId": 1,
     "categoryName": "Áo sơ mi nam",
+    "categoryNameEn": "Men's Shirts",
     "material": "100% Cotton",
     "style": "Regular Fit",
     "description": "Áo sơ mi dáng thanh lịch, thoáng mát thích hợp đi làm và đi tiệc.",
@@ -309,7 +340,7 @@ Module `product` và `category` quản lý danh mục thời trang, thông tin s
 }
 ```
 
-Các trường tùy chọn của `ProductDetailRes` gồm `sourceHost`, `sourceUrl`, `sourceBrand`, `sourcePrice` (Number), `sourceCurrency`, `curationClass`; các trường null bị bỏ qua.
+Các trường tùy chọn của `ProductDetailRes` gồm `sourceBrand`, `sourcePrice` (Number), `sourceCurrency`, `curationClass`; các trường null bị bỏ qua.
 
 ### Response Lỗi thường gặp
 - **HTTP 404:** `PRODUCT_NOT_FOUND` (code 404) — thông điệp mặc định: "Không tìm thấy sản phẩm."
@@ -368,6 +399,7 @@ Các trường tùy chọn của `ProductDetailRes` gồm `sourceHost`, `sourceU
     "productName": "Áo Polo Pique Cổ Bẻ",
     "categoryId": 1,
     "categoryName": "Áo sơ mi nam",
+    "categoryNameEn": "Men's Shirts",
     "material": "Cotton gai CVC",
     "style": "Slim Fit",
     "description": "Chất vải dày dặn, đứng form và thấm hút mồ hôi tốt.",
@@ -432,6 +464,7 @@ Các trường tùy chọn của `ProductDetailRes` gồm `sourceHost`, `sourceU
     "productName": "Áo Polo Pique Cổ Bẻ (2026)",
     "categoryId": 1,
     "categoryName": "Áo sơ mi nam",
+    "categoryNameEn": "Men's Shirts",
     "price": 295000.00,
     "status": "ACTIVE",
     "variants": []
@@ -817,6 +850,8 @@ Nội dung nhị phân ảnh PNG.
 - **Quyền hạn:** Authority bắt buộc: `PERM_POS_USE`
 - **Mô tả:** Tìm nhanh SKU theo tên hoặc mã SKU / mã vạch, trả danh sách cùng dạng `result` như mục 19; `availableStock` hiện được trả cố định bằng 0. Từ khóa rỗng trả danh sách rỗng.
 
+Ưu tiên khớp mã vạch chính xác, rồi đến SKU số. Tìm một phần theo tên, màu, cỡ hoặc mã vạch trả tối đa 20 dòng. `price` gồm giá gốc và phụ thu của biến thể. `availableStock` lấy từ tồn khả dụng hiện tại. Báo giá lấy giá đang áp dụng. Thu tiền kiểm tra lại giá, tồn kho và suất khuyến mãi.
+
 ### Query Params
 | Tham số | Kiểu dữ liệu | Bắt buộc | Mô tả |
 | :--- | :--- | :---: | :--- |
@@ -945,6 +980,7 @@ Nội dung nhị phân ảnh (`image/png`, `image/jpeg` hoặc `image/webp`).
       "productName": "Áo sơ mi Oxford trơn",
       "categoryId": 1,
       "categoryName": "Áo sơ mi nam",
+      "categoryNameEn": "Men's Shirts",
       "material": "100% Cotton",
       "style": "Regular Fit",
       "price": 320000.00,
@@ -962,7 +998,7 @@ Nội dung nhị phân ảnh (`image/png`, `image/jpeg` hoặc `image/webp`).
 }
 ```
 
-- Trả mảng rỗng khi không có sản phẩm phù hợp. `ProductRes` còn có `publicationStatus`, `sourceHost`, `sourceUrl`, `sourceBrand`, `sourcePrice`, `sourceCurrency`, `curationClass`; các trường null bị bỏ qua.
+- Trả mảng rỗng khi không có sản phẩm phù hợp. `ProductRes` còn có `publicationStatus`, `sourceBrand`, `sourcePrice`, `sourceCurrency`, `curationClass`; các trường null bị bỏ qua.
 
 ### Response Lỗi thường gặp
 - **HTTP 404:** `PRODUCT_NOT_FOUND` (code 404) — thông điệp mặc định: "Không tìm thấy sản phẩm."
@@ -974,7 +1010,7 @@ Nội dung nhị phân ảnh (`image/png`, `image/jpeg` hoặc `image/webp`).
 
 - **Endpoint:** `GET /api/v1/admin/trash/products` · `GET /api/v1/admin/trash/variants` · `GET /api/v1/admin/trash/categories`
 - **Quyền hạn:** Authority bắt buộc: `PERM_TRASH_VIEW`
-- **Mô tả:** Danh sách dữ liệu đã xóa mềm, mới xóa trước. Đọc bằng SQL gốc vì `@SQLRestriction("da_xoa = false")` ẩn các dòng này khỏi JPA. Dòng xóa trước khi có cột `ngay_xoa`/`nguoi_xoa` trả `deletedAt`/`deletedBy` là `null` và giao diện hiển thị "Không rõ". Không có endpoint xóa vĩnh viễn. Khách hàng và hồ sơ nhân sự dùng mục 22, tài khoản đăng nhập dùng mục 13 của `api-auth.md` (chỉ `ADMIN`).
+- **Mô tả:** Danh sách dữ liệu đã xóa mềm, mới xóa trước. Đọc bằng SQL gốc vì `@SQLRestriction("da_xoa = false")` ẩn các dòng này khỏi JPA. Dòng xóa trước khi có cột `ngay_xoa`/`nguoi_xoa` trả `deletedAt`/`deletedBy` là `null` và giao diện hiển thị "Không rõ". Không có endpoint xóa vĩnh viễn. Khách hàng và hồ sơ nhân sự dùng mục 22, tài khoản đăng nhập dùng mục 13 của `api-auth.md` (chỉ `ADMIN`). Phiên demo nhận `deletedBy` và `deleteReason` là `null`.
 
 ### Query Params
 | Tham số | Kiểu dữ liệu | Bắt buộc | Mô tả |
@@ -1055,6 +1091,7 @@ Nội dung nhị phân ảnh (`image/png`, `image/jpeg` hoặc `image/webp`).
 - **HTTP 404:** `TRASH_ITEM_NOT_FOUND` (code 4407) — thông điệp mặc định: "Không tìm thấy mục trong thùng rác"
 - **HTTP 409:** `RESTORE_BLOCKED` (code 4406) — thông điệp mặc định: "Không thể khôi phục đối tượng này"
 - **HTTP 409:** `RESTORE_CONFLICT` (code 4405) — thông điệp mặc định: "Không thể khôi phục vì dữ liệu đã trùng"
+- Khi xác định được bản ghi chặn, phản hồi 409 có thêm `blocker`: `{ "kind": "PRODUCT" | "VARIANT" | "CATEGORY" | "CUSTOMER" | "EMPLOYEE" | "ACCOUNT", "id": 42, "inTrash": true, "parentId": null }`. `inTrash = true` nghĩa là phải khôi phục bản ghi đó trước; `false` là bản ghi đang hoạt động gây trùng. `parentId` là mã sản phẩm của một `VARIANT`. Sản phẩm: trùng thương hiệu + mã model → `PRODUCT`, trùng mã vạch → `VARIANT`. Biến thể: sản phẩm đang ở thùng rác → `PRODUCT` (`inTrash = true`), trùng mã vạch hoặc cặp màu/cỡ → `VARIANT`. Danh mục: trùng tên → `CATEGORY`.
 - Một số trường hợp dùng thông điệp chi tiết thay cho thông điệp mặc định; lỗi kiểm tra DTO có thông điệp theo trường.
 
 ---

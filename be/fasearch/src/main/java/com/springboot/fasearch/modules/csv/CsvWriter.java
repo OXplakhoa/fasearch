@@ -14,7 +14,10 @@ import java.time.format.DateTimeFormatter;
 /**
  * RFC 4180 writer for the admin exports.
  *
- * UTF-8 with a BOM so Excel shows Vietnamese, CRLF line endings, comma separator.
+ * UTF-8 with a BOM so Excel shows Vietnamese, CRLF line endings, semicolon separator: Excel with a
+ * Vietnamese regional setting uses ";" as the list separator, so the file opens split into columns
+ * on double-click. No "sep=" line: next to a BOM it makes some Excel builds ignore the BOM (garbled
+ * diacritics) and other tools show it as a data row. The importer auto-detects ";" and ",".
  * Text cells that start with a formula trigger are prefixed with an apostrophe; numbers are
  * written as numbers, so a negative amount stays a number instead of becoming text.
  */
@@ -22,7 +25,7 @@ public final class CsvWriter {
 
     public static final int BATCH_SIZE = 500;
 
-    private static final char SEPARATOR = ',';
+    public static final char SEPARATOR = ';';
     private static final String LINE_END = "\r\n";
     private static final String BOM = "\uFEFF";
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
@@ -84,7 +87,7 @@ public final class CsvWriter {
     }
 
     private static boolean needsQuoting(String value) {
-        return value.indexOf('"') >= 0 || value.indexOf(SEPARATOR) >= 0
+        return value.indexOf('"') >= 0 || value.indexOf(SEPARATOR) >= 0 || value.indexOf(',') >= 0
                 || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0;
     }
 }

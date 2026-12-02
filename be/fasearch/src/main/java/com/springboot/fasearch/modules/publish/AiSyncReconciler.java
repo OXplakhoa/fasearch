@@ -9,6 +9,8 @@ import com.springboot.fasearch.modules.publish.entity.ProductAiSync;
 import com.springboot.fasearch.modules.publish.repository.ProductAiSyncRepository;
 import com.springboot.fasearch.modules.publish.service.interfaces.PublishService;
 
+import com.springboot.fasearch.modules.system.service.RestoreMaintenance;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -24,10 +26,19 @@ public class AiSyncReconciler {
 
     private final ProductAiSyncRepository aiSyncRepository;
     private final PublishService publishService;
+    private final RestoreMaintenance maintenance;
 
     @Scheduled(fixedDelayString = "${publish.ai.reconcile-interval-ms:20000}",
             initialDelayString = "${publish.ai.reconcile-initial-delay-ms:15000}")
     public void reconcilePendingJobs() {
+        try (var lease = maintenance.enter()) {
+            if (lease != null) {
+                reconcilePending();
+            }
+        }
+    }
+
+    private void reconcilePending() {
         for (ProductAiSync sync : aiSyncRepository.findTop20ByStatusOrderByUpdatedAtAsc(AiSyncStatus.PENDING)) {
             try {
                 publishService.reconcilePending(sync.getProductId());

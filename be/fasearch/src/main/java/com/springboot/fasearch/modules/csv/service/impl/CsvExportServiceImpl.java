@@ -16,6 +16,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Service;
 
+import com.springboot.fasearch.modules.inventory.repository.StockStatus;
 import com.springboot.fasearch.common.enums.OrderStatus;
 import com.springboot.fasearch.common.enums.PaymentStatus;
 import com.springboot.fasearch.common.enums.ProductStatus;
@@ -99,7 +100,12 @@ public class CsvExportServiceImpl implements CsvExportService {
 
     @Override
     public CsvExportPlan prepareStock(String sku, String productName, String keyword) {
-        Specification<Inventory> spec = InventorySpecifications.list(sku, productName, keyword);
+        return prepareStock(sku, productName, keyword, null);
+    }
+
+    @Override
+    public CsvExportPlan prepareStock(String sku, String productName, String keyword, StockStatus status) {
+        Specification<Inventory> spec = InventorySpecifications.list(sku, productName, keyword, status);
         long total = inventoryRepository.count(spec);
         checkCap(total);
         return new CsvExportPlan(filename("ton-kho"), total, out -> writeStock(out, spec));
@@ -116,9 +122,10 @@ public class CsvExportServiceImpl implements CsvExportService {
     }
 
     @Override
-    public CsvExportPlan prepareCustomers(String keyword, Long tierId, Long salesTierId) {
+    public CsvExportPlan prepareCustomers(String keyword, Long tierId, Long salesTierId,
+            com.springboot.fasearch.common.enums.AccountStatus accountStatus) {
         Specification<Customer> spec = CustomerSpecifications.list(
-                keyword, tierId, salesTierId, membershipTierRepository);
+                keyword, tierId, salesTierId, accountStatus, membershipTierRepository);
         long total = userRepository.count(spec);
         checkCap(total);
         return new CsvExportPlan(filename("khach-hang"), total, out -> writeCustomers(out, spec));
@@ -224,6 +231,7 @@ public class CsvExportServiceImpl implements CsvExportService {
                 BigDecimal shipping = order.getShippingFee() == null ? BigDecimal.ZERO : order.getShippingFee();
                 BigDecimal discount = order.getDiscountAmount() == null ? BigDecimal.ZERO : order.getDiscountAmount();
                 BigDecimal points = order.getPointsDiscount() == null ? BigDecimal.ZERO : order.getPointsDiscount();
+                BigDecimal tier = order.getTierDiscount() == null ? BigDecimal.ZERO : order.getTierDiscount();
                 csv.row(
                         order.getOrderCode(),
                         order.getOrderDate(),
@@ -233,8 +241,8 @@ public class CsvExportServiceImpl implements CsvExportService {
                         fullName(customer),
                         customer == null ? null : customer.getPhoneNumber(),
                         order.getDeliveryAddress(),
-                        totalAmount.subtract(shipping).add(discount).add(points),
-                        discount,
+                        totalAmount.subtract(shipping).add(discount).add(points).add(tier),
+                        discount.add(tier),
                         points,
                         shipping,
                         (paid == null ? totalAmount : paid.getTotalActualPaid()).subtract(refundedByOrder.getOrDefault(order.getId(),BigDecimal.ZERO)),

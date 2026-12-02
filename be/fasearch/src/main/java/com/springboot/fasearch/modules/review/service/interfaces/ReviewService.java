@@ -1,5 +1,6 @@
 package com.springboot.fasearch.modules.review.service.interfaces;
 
+import com.springboot.fasearch.modules.review.dto.request.ReviewReplyReq;
 import com.springboot.fasearch.modules.review.dto.request.ReviewUpsertReq;
 import com.springboot.fasearch.modules.review.dto.request.ReviewVisibilityReq;
 import com.springboot.fasearch.modules.review.dto.response.ReviewEligibilityRes;
@@ -23,4 +24,8 @@ public interface ReviewService {
     PageResponse<ReviewRes> adminList(Long productId, Boolean hidden, int page, int size);
 
     ReviewRes setVisibility(Long reviewId, ReviewVisibilityReq request);
+
+    ReviewRes setReply(Long reviewId, ReviewReplyReq request);
+
+    ReviewRes deleteReply(Long reviewId);
 }
