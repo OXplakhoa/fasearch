@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -19,6 +20,10 @@ import com.springboot.fasearch.common.enums.ExportType;
 import com.springboot.fasearch.common.enums.StocktakeStatus;
 import com.springboot.fasearch.modules.inventory.dto.request.ExportReceiptCreateReq;
 import com.springboot.fasearch.modules.inventory.dto.request.ImportReceiptCreateReq;
+import com.springboot.fasearch.modules.inventory.dto.request.ReceiptReversalReq;
+import com.springboot.fasearch.modules.inventory.dto.request.StocktakeDecisionReq;
+import com.springboot.fasearch.modules.inventory.dto.request.StockThresholdReq;
+import com.springboot.fasearch.modules.inventory.repository.StockStatus;
 import com.springboot.fasearch.modules.inventory.dto.request.StocktakeCreateReq;
 import com.springboot.fasearch.modules.inventory.dto.response.ExportReceiptDetailRes;
 import com.springboot.fasearch.modules.inventory.dto.response.ExportReceiptRes;
@@ -50,9 +55,10 @@ public class InventoryController {
             @ParameterObject @PageableDefault(page = 0, size = 10, sort = "id", direction = Sort.Direction.DESC) Pageable pageable,
             @RequestParam(required = false) String sku,
             @RequestParam(required = false) String productName,
-            @RequestParam(required = false) String keyword) {
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) StockStatus status) {
 
-        PageResponse<StockRes> result = inventoryService.getStockList(pageable, sku, productName, keyword);
+        PageResponse<StockRes> result = inventoryService.getStockList(pageable, sku, productName, keyword, status);
         return ApiResponse.success(200, "Tra cứu tồn kho thành công", result);
     }
 
@@ -77,11 +83,37 @@ public class InventoryController {
         return ApiResponse.success(200, "Lấy thông tin tồn kho SKU thành công", result);
     }
 
+    @PostMapping("/stock/{skuId}/threshold")
+    @PreAuthorize("hasAuthority('PERM_INVENTORY_VIEW') and hasAuthority('PERM_INVENTORY_RECONCILE')")
+    public ApiResponse<StockRes> updateThreshold(@PathVariable Long skuId, @Valid @RequestBody StockThresholdReq req) {
+        return ApiResponse.success(200, "Đã lưu ngưỡng tồn kho", inventoryService.updateThreshold(skuId, req));
+    }
+
+    @PostMapping("/import-receipts/{id}/reversal")
+    @PreAuthorize("hasAuthority('PERM_INVENTORY_VIEW') and hasAuthority('PERM_INVENTORY_RECONCILE')")
+    public ApiResponse<ExportReceiptDetailRes> reverseImport(@PathVariable Long id, @Valid @RequestBody ReceiptReversalReq req) {
+        return ApiResponse.success(200, "Đã đảo phiếu nhập", inventoryService.reverseImportReceipt(id, req));
+    }
+
+    @PostMapping("/export-receipts/{id}/reversal")
+    @PreAuthorize("hasAuthority('PERM_INVENTORY_VIEW') and hasAuthority('PERM_INVENTORY_RECONCILE')")
+    public ApiResponse<ImportReceiptDetailRes> reverseExport(@PathVariable Long id, @Valid @RequestBody ReceiptReversalReq req) {
+        return ApiResponse.success(200, "Đã đảo phiếu xuất", inventoryService.reverseExportReceipt(id, req));
+    }
+
+    @PostMapping("/stocktakes/{id}/decision")
+    @PreAuthorize("hasAuthority('PERM_INVENTORY_VIEW') and hasAuthority('PERM_INVENTORY_RECONCILE')")
+    public ApiResponse<StocktakeDetailRes> decideStocktake(@PathVariable Long id, @Valid @RequestBody StocktakeDecisionReq req) {
+        return ApiResponse.success(200, "Đã xử lý phiếu kiểm kê", inventoryService.decideStocktake(id, req));
+    }
+
     @PostMapping("/import-receipts")
-    @PreAuthorize("hasAuthority('PERM_INVENTORY_RECEIPT_CREATE')")
+    @PreAuthorize("hasAuthority('PERM_INVENTORY_VIEW') and hasAuthority('PERM_INVENTORY_RECEIPT_CREATE')")
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<ImportReceiptDetailRes> createImportReceipt(@Valid @RequestBody ImportReceiptCreateReq req) {
-        ImportReceiptDetailRes result = inventoryService.createImportReceipt(req);
+    public ApiResponse<ImportReceiptDetailRes> createImportReceipt(
+            @Valid @RequestBody ImportReceiptCreateReq req,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey) {
+        ImportReceiptDetailRes result = inventoryService.createImportReceipt(req, idempotencyKey);
         return ApiResponse.success(201, "Tạo phiếu nhập kho thành công", result);
     }
 
@@ -106,10 +138,12 @@ public class InventoryController {
     }
 
     @PostMapping("/export-receipts")
-    @PreAuthorize("hasAuthority('PERM_INVENTORY_RECEIPT_CREATE')")
+    @PreAuthorize("hasAuthority('PERM_INVENTORY_VIEW') and hasAuthority('PERM_INVENTORY_RECEIPT_CREATE')")
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<ExportReceiptDetailRes> createExportReceipt(@Valid @RequestBody ExportReceiptCreateReq req) {
-        ExportReceiptDetailRes result = inventoryService.createExportReceipt(req);
+    public ApiResponse<ExportReceiptDetailRes> createExportReceipt(
+            @Valid @RequestBody ExportReceiptCreateReq req,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey) {
+        ExportReceiptDetailRes result = inventoryService.createExportReceipt(req, idempotencyKey);
         return ApiResponse.success(201, "Tạo phiếu xuất kho thành công", result);
     }
 
@@ -134,7 +168,7 @@ public class InventoryController {
     }
 
     @PostMapping("/stocktakes")
-    @PreAuthorize("hasAuthority('PERM_STOCKTAKE_CREATE')")
+    @PreAuthorize("hasAuthority('PERM_INVENTORY_VIEW') and hasAuthority('PERM_STOCKTAKE_CREATE')")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<StocktakeDetailRes> createStocktake(@Valid @RequestBody StocktakeCreateReq req) {
         StocktakeDetailRes result = inventoryService.createStocktake(req);

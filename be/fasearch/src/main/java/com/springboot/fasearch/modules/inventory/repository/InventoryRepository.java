@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -19,6 +20,11 @@ public interface InventoryRepository extends JpaRepository<Inventory, Long>, Jpa
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select i from Inventory i where i.variant.id = :skuId")
     Optional<Inventory> findByVariantIdForUpdate(@Param("skuId") Long skuId);
+
+    @Modifying
+    @Query(value = "insert into ton_kho (ma_sku) values (:skuId) on conflict (ma_sku) do nothing",
+            nativeQuery = true)
+    int initializeIfMissing(@Param("skuId") Long skuId);
 
     /** Historical return must work even when its SKU/product was soft-deleted. */
     @Query(value = "select * from ton_kho where ma_sku=:skuId and da_xoa=false for update", nativeQuery = true)

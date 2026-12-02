@@ -19,6 +19,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -54,6 +55,15 @@ public class Stocktake {
     @Column(name = "trang_thai", nullable = false, length = 50)
     @Builder.Default
     private StocktakeStatus status = StocktakeStatus.PENDING_APPROVAL;
+
+    @Version
+    private Long version;
+
+    @Column(name = "decided_at")
+    private LocalDateTime decidedAt;
+
+    @Column(name = "decision_reason", length = 1000)
+    private String decisionReason;
 
     @CreationTimestamp
     @Column(name = "ngay_tao")

@@ -57,6 +57,9 @@ public class Inventory {
     @Builder.Default
     private Integer minThreshold = 10;
 
+    @Column(name = "balance_version", insertable = false, updatable = false)
+    private Long balanceVersion;
+
     @CreationTimestamp
     @Column(name = "ngay_cap_nhat")
     private LocalDateTime updatedAt;

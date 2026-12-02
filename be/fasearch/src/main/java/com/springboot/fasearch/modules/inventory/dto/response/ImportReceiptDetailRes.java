@@ -19,6 +19,9 @@ import lombok.Setter;
 @AllArgsConstructor
 public class ImportReceiptDetailRes {
 
+    private Long reversesExportId;
+    private Long reversalReceiptId;
+    private boolean reversible;
     private Long receiptId;
     private String receiptCode;
     private String supplierName;

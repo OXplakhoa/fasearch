@@ -1,24 +1,30 @@
 package com.springboot.fasearch.modules.inventory.service.impl;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.HashMap;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.springboot.fasearch.common.enums.ExportType;
 import com.springboot.fasearch.common.enums.ReceiptStatus;
-import com.springboot.fasearch.common.search.SearchTextNormalizer;
 import com.springboot.fasearch.exception.AppException;
 import com.springboot.fasearch.exception.ErrorCode;
 import com.springboot.fasearch.modules.inventory.dto.request.ExportReceiptCreateReq;
@@ -29,7 +35,10 @@ import com.springboot.fasearch.modules.inventory.dto.response.ExportReceiptDetai
 import com.springboot.fasearch.modules.inventory.dto.response.ExportReceiptRes;
 import com.springboot.fasearch.modules.inventory.dto.response.ImportReceiptDetailRes;
 import com.springboot.fasearch.common.enums.StocktakeStatus;
+import com.springboot.fasearch.modules.inventory.dto.request.ReceiptReversalReq;
 import com.springboot.fasearch.modules.inventory.dto.request.StocktakeCreateReq;
+import com.springboot.fasearch.modules.inventory.dto.request.StocktakeDecisionReq;
+import com.springboot.fasearch.modules.inventory.dto.request.StockThresholdReq;
 import com.springboot.fasearch.modules.inventory.dto.request.StocktakeItemReq;
 import com.springboot.fasearch.modules.inventory.dto.response.ImportReceiptRes;
 import com.springboot.fasearch.modules.inventory.dto.response.StockRes;
@@ -43,22 +52,24 @@ import com.springboot.fasearch.modules.inventory.entity.Inventory;
 import com.springboot.fasearch.modules.inventory.entity.Stocktake;
 import com.springboot.fasearch.modules.inventory.entity.StocktakeDetail;
 import com.springboot.fasearch.modules.inventory.mapper.InventoryMapper;
-import com.springboot.fasearch.modules.inventory.repository.ExportReceiptDetailRepository;
 import com.springboot.fasearch.modules.inventory.repository.ExportReceiptRepository;
-import com.springboot.fasearch.modules.inventory.repository.ImportReceiptDetailRepository;
 import com.springboot.fasearch.modules.inventory.repository.ImportReceiptRepository;
 import com.springboot.fasearch.modules.inventory.repository.InventoryRepository;
 import com.springboot.fasearch.modules.inventory.repository.InventorySpecifications;
-import com.springboot.fasearch.modules.inventory.repository.StocktakeDetailRepository;
+import com.springboot.fasearch.modules.inventory.repository.ReceiptPostingRepository;
+import com.springboot.fasearch.modules.inventory.repository.ReceiptReversal;
+import com.springboot.fasearch.modules.inventory.repository.StockStatus;
 import com.springboot.fasearch.modules.inventory.repository.StocktakeRepository;
+import com.springboot.fasearch.modules.inventory.service.impl.StockMutationService.MissingRow;
 import com.springboot.fasearch.modules.inventory.service.interfaces.InventoryService;
 import com.springboot.fasearch.modules.product.entity.ProductVariant;
 import com.springboot.fasearch.modules.product.repository.ProductVariantRepository;
+import com.springboot.fasearch.security.DemoPiiMasker;
+import com.springboot.fasearch.security.SecurityUtils;
 import com.springboot.fasearch.shared.PageResponse;
+import com.springboot.fasearch.shared.PageableSortSanitizer;
 import com.springboot.fasearch.shared.history.HistoryNameLookup;
 
-import jakarta.persistence.criteria.Join;
-import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 
@@ -66,13 +77,27 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class InventoryServiceImpl implements InventoryService {
 
+    private static final String IMPORT = "NK";
+    private static final String EXPORT = "XK";
+    private static final String STOCKTAKE = "KK";
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Sort DEFAULT_INVENTORY_SORT = Sort.by(Sort.Direction.DESC, "id");
+    private static final Set<String> ALLOWED_STOCK_SORTS = Set.of(
+            "id", "availableStock", "physicalStock", "reservedStock", "minThreshold");
+    private static final Set<String> ALLOWED_IMPORT_SORTS = Set.of(
+            "id", "receiptCode", "createdAt", "totalQuantity", "totalAmount", "status");
+    private static final Set<String> ALLOWED_EXPORT_SORTS = Set.of(
+            "id", "receiptCode", "createdAt", "totalQuantity", "exportType", "status");
+    private static final Set<String> ALLOWED_STOCKTAKE_SORTS = Set.of(
+            "id", "stocktakeCode", "createdAt", "totalDiscrepancy", "status");
+    private static final Set<String> DEMO_RECEIPT_SORTS = Set.of("id", "createdAt");
+
     private final InventoryRepository inventoryRepository;
+    private final StockMutationService stockMutationService;
+    private final ReceiptPostingRepository receiptPostingRepository;
     private final ImportReceiptRepository importReceiptRepository;
-    private final ImportReceiptDetailRepository importReceiptDetailRepository;
     private final ExportReceiptRepository exportReceiptRepository;
-    private final ExportReceiptDetailRepository exportReceiptDetailRepository;
     private final StocktakeRepository stocktakeRepository;
-    private final StocktakeDetailRepository stocktakeDetailRepository;
     private final ProductVariantRepository productVariantRepository;
     private final InventoryMapper inventoryMapper;
     private final HistoryNameLookup historyNameLookup;
@@ -84,8 +109,7 @@ public class InventoryServiceImpl implements InventoryService {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Số lượng nhập lại không hợp lệ.");
         Inventory stock = inventoryRepository.findForReturn(skuId)
                 .orElseThrow(() -> new AppException(ErrorCode.INVENTORY_NOT_FOUND));
-        stock.setPhysicalStock(Math.addExact(stock.getPhysicalStock(), restock));
-        stock.setAvailableStock(Math.addExact(stock.getAvailableStock(), restock));
+        StockMutationService.adjustPhysical(stock, restock);
         int damaged = quantity - restock;
         if (damaged > 0) {
             ExportReceipt receipt = ExportReceipt.builder().receiptCode("TRA-" + returnId + "-" + skuId)
@@ -123,10 +147,12 @@ public class InventoryServiceImpl implements InventoryService {
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<StockRes> getStockList(Pageable pageable, String sku, String productName, String keyword) {
-        Specification<Inventory> spec = InventorySpecifications.list(sku, productName, keyword);
+    public PageResponse<StockRes> getStockList(Pageable pageable, String sku, String productName, String keyword, StockStatus status) {
+        Specification<Inventory> spec = InventorySpecifications.list(sku, productName, keyword, status);
 
-        Page<Inventory> inventoryPage = inventoryRepository.findAll(spec, pageable);
+        Pageable safePageable = PageableSortSanitizer.sanitize(
+                pageable, ALLOWED_STOCK_SORTS, DEFAULT_INVENTORY_SORT);
+        Page<Inventory> inventoryPage = inventoryRepository.findAll(spec, safePageable);
         List<StockRes> content = inventoryMapper.toStockResponseList(inventoryPage.getContent());
 
         return PageResponse.<StockRes>builder()
@@ -140,102 +166,81 @@ public class InventoryServiceImpl implements InventoryService {
     }
 
     @Override
-    @Transactional
+    @Transactional(readOnly = true)
     public StockRes getStockBySkuId(Long skuId) {
         ProductVariant variant = productVariantRepository.findById(skuId)
                 .orElseThrow(() -> new AppException(ErrorCode.VARIANT_NOT_FOUND));
 
         Inventory inventory = inventoryRepository.findByVariantId(skuId)
-                .orElseGet(() -> {
-                    Inventory newInv = Inventory.builder()
-                            .variant(variant)
-                            .physicalStock(0)
-                            .reservedStock(0)
-                            .availableStock(0)
-                            .minThreshold(10)
-                            .isDeleted(false)
-                            .build();
-                    return inventoryRepository.save(newInv);
-                });
-
+                .orElseGet(() -> Inventory.builder().variant(variant).balanceVersion(0L).build());
         return inventoryMapper.toStockResponse(inventory);
     }
 
     @Override
     @Transactional
-    public ImportReceiptDetailRes createImportReceipt(ImportReceiptCreateReq req) {
+    public StockRes updateThreshold(Long skuId, StockThresholdReq req) {
+        Inventory stock = stockMutationService.lockStock(List.of(skuId), MissingRow.INITIALIZE).rows().get(skuId);
+        if (!req.expectedThreshold().equals(stock.getMinThreshold())) {
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Ngưỡng tồn đã thay đổi. Tải lại trước khi lưu.");
+        }
+        stock.setMinThreshold(req.minThreshold());
+        return inventoryMapper.toStockResponse(stock);
+    }
+
+    @Override
+    @Transactional
+    public ImportReceiptDetailRes createImportReceipt(ImportReceiptCreateReq req, String idempotencyKey) {
         if (req.getItems() == null || req.getItems().isEmpty()) {
             throw new AppException(ErrorCode.INVALID_RECEIPT_ITEM);
         }
 
-        String dateStr = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
-        String prefix = "NK-" + dateStr + "-";
-        long nextSequence = importReceiptRepository.countByReceiptCodeStartingWith(prefix) + 1;
-        String receiptCode = String.format("%s%03d", prefix, nextSequence);
-
-        while (importReceiptRepository.existsByReceiptCode(receiptCode)) {
-            nextSequence++;
-            receiptCode = String.format("%s%03d", prefix, nextSequence);
+        String supplier = req.getSupplierName().trim();
+        UUID key = receiptRequestKey(idempotencyKey);
+        if (key != null) {
+            var lines = req.getItems().stream()
+                    .map(item -> List.of(item.getSkuId(), item.getQuantity(), item.getImportPrice().stripTrailingZeros()))
+                    .toList();
+            Long replayId = receiptPostingRepository.claimOrReplay(IMPORT, key, receiptRequestHash(supplier, req.getNote(), lines));
+            if (replayId != null) {
+                return getImportReceiptById(replayId);
+            }
         }
+
+        Map<Long, Long> changes = new HashMap<>();
+        long totalQuantity = 0;
+        BigDecimal totalAmount = BigDecimal.ZERO;
+        for (ImportReceiptItemReq item : req.getItems()) {
+            changes.merge(item.getSkuId(), item.getQuantity().longValue(), Long::sum);
+            totalQuantity += item.getQuantity();
+            totalAmount = totalAmount.add(item.getImportPrice().multiply(BigDecimal.valueOf(item.getQuantity())));
+        }
+        int receiptQuantity = receiptQuantity(totalQuantity);
+        Map<Long, Inventory> stock = stockMutationService.applyPhysicalChanges(changes, true);
 
         ImportReceipt receipt = ImportReceipt.builder()
-                .receiptCode(receiptCode)
-                .supplierName(req.getSupplierName().trim())
+                .receiptCode(receiptPostingRepository.nextNumber(IMPORT))
+                .supplierName(supplier)
                 .note(req.getNote())
                 .status(ReceiptStatus.COMPLETED)
-                .totalQuantity(0)
-                .totalAmount(BigDecimal.ZERO)
-                .isDeleted(false)
+                .totalQuantity(receiptQuantity)
+                .totalAmount(totalAmount)
                 .build();
 
-        ImportReceipt savedReceipt = importReceiptRepository.save(receipt);
-
-        int totalQty = 0;
-        BigDecimal totalAmt = BigDecimal.ZERO;
-
-        for (ImportReceiptItemReq itemReq : req.getItems()) {
-            ProductVariant variant = productVariantRepository.findById(itemReq.getSkuId())
-                    .orElseThrow(() -> new AppException(ErrorCode.VARIANT_NOT_FOUND));
-
-            BigDecimal subTotal = itemReq.getImportPrice().multiply(BigDecimal.valueOf(itemReq.getQuantity()));
-            totalQty += itemReq.getQuantity();
-            totalAmt = totalAmt.add(subTotal);
-
-            // Cập nhật hoặc khởi tạo tồn kho cho SKU
-            Inventory inv = inventoryRepository.findByVariantId(variant.getId())
-                    .orElseGet(() -> Inventory.builder()
-                            .variant(variant)
-                            .physicalStock(0)
-                            .reservedStock(0)
-                            .availableStock(0)
-                            .minThreshold(10)
-                            .isDeleted(false)
-                            .build());
-
-            inv.setPhysicalStock(inv.getPhysicalStock() + itemReq.getQuantity());
-            inv.setAvailableStock(inv.getPhysicalStock() - inv.getReservedStock());
-            inventoryRepository.save(inv);
-
-            ImportReceiptDetail detail = ImportReceiptDetail.builder()
-                    .receipt(savedReceipt)
-                    .variant(variant)
-                    .quantity(itemReq.getQuantity())
-                    .importPrice(itemReq.getImportPrice())
-                    .subTotal(subTotal)
-                    .isDeleted(false)
-                    .build();
-
-            // Thêm thẳng vào collection đang được Hibernate quản lý. Không gán lại cả
-            // collection (setDetails) vì details có orphanRemoval=true: Hibernate coi
-            // collection cũ "no longer referenced" và ném lỗi 500 khi flush.
-            savedReceipt.getDetails().add(importReceiptDetailRepository.save(detail));
+        for (ImportReceiptItemReq item : req.getItems()) {
+            receipt.getDetails().add(ImportReceiptDetail.builder()
+                    .receipt(receipt)
+                    .variant(stock.get(item.getSkuId()).getVariant())
+                    .quantity(item.getQuantity())
+                    .importPrice(item.getImportPrice())
+                    .subTotal(item.getImportPrice().multiply(BigDecimal.valueOf(item.getQuantity())))
+                    .build());
         }
 
-        savedReceipt.setTotalQuantity(totalQty);
-        savedReceipt.setTotalAmount(totalAmt);
-        importReceiptRepository.save(savedReceipt);
-
-        return importReceiptDetail(savedReceipt);
+        ImportReceipt saved = importReceiptRepository.save(receipt);
+        if (key != null) {
+            receiptPostingRepository.recordReceipt(IMPORT, key, saved.getId());
+        }
+        return importReceiptDetail(saved);
     }
 
     @Override
@@ -252,7 +257,9 @@ public class InventoryServiceImpl implements InventoryService {
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        Page<ImportReceipt> page = importReceiptRepository.findAll(spec, pageable);
+        Pageable safePageable = PageableSortSanitizer.sanitize(
+                pageable, ALLOWED_IMPORT_SORTS, DEMO_RECEIPT_SORTS, DEFAULT_INVENTORY_SORT);
+        Page<ImportReceipt> page = importReceiptRepository.findAll(spec, safePageable);
         List<ImportReceiptRes> content = inventoryMapper.toImportReceiptResponseList(page.getContent());
 
         return PageResponse.<ImportReceiptRes>builder()
@@ -276,89 +283,181 @@ public class InventoryServiceImpl implements InventoryService {
 
     @Override
     @Transactional
-    public ExportReceiptDetailRes createExportReceipt(ExportReceiptCreateReq req) {
+    public ExportReceiptDetailRes createExportReceipt(ExportReceiptCreateReq req, String idempotencyKey) {
         if (req.getItems() == null || req.getItems().isEmpty()) {
             throw new AppException(ErrorCode.INVALID_RECEIPT_ITEM);
         }
 
-        // 1. Kiểm tra tồn kho khả dụng trước khi thực hiện xuất
-        Map<Long, Integer> skuQuantities = new HashMap<>();
-        for (ExportReceiptItemReq item : req.getItems()) {
-            skuQuantities.merge(item.getSkuId(), item.getQuantity(), 
-                    (oldVal,newVal)->(oldVal==null?0:oldVal) +(newVal==null?0:newVal));
-        }
-
-        for (Map.Entry<Long, Integer> entry : skuQuantities.entrySet()) {
-            Long skuId = entry.getKey();
-            Integer requestedQty = entry.getValue();
-
-            productVariantRepository.findById(skuId)
-                    .orElseThrow(() -> new AppException(ErrorCode.VARIANT_NOT_FOUND));
-
-            Inventory inv = inventoryRepository.findByVariantId(skuId)
-                    .orElseThrow(() -> new AppException(ErrorCode.INSUFFICIENT_STOCK));
-
-            if (inv.getAvailableStock() < requestedQty) {
-                throw new AppException(ErrorCode.INSUFFICIENT_STOCK);
+        UUID key = receiptRequestKey(idempotencyKey);
+        if (key != null) {
+            var lines = req.getItems().stream()
+                    .map(item -> Arrays.asList(item.getSkuId(), item.getQuantity(), item.getReason()))
+                    .toList();
+            Long replayId = receiptPostingRepository.claimOrReplay(EXPORT, key, receiptRequestHash(req.getExportType(), req.getNote(), lines));
+            if (replayId != null) {
+                return getExportReceiptById(replayId);
             }
         }
 
-        // 2. Tạo mã phiếu xuất tự động XK-YYYYMMDD-XXX
-        String dateStr = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
-        String prefix = "XK-" + dateStr + "-";
-        long nextSequence = exportReceiptRepository.countByReceiptCodeStartingWith(prefix) + 1;
-        String receiptCode = String.format("%s%03d", prefix, nextSequence);
-
-        while (exportReceiptRepository.existsByReceiptCode(receiptCode)) {
-            nextSequence++;
-            receiptCode = String.format("%s%03d", prefix, nextSequence);
+        Map<Long, Long> changes = new HashMap<>();
+        long totalQuantity = 0;
+        for (ExportReceiptItemReq item : req.getItems()) {
+            changes.merge(item.getSkuId(), -item.getQuantity().longValue(), Long::sum);
+            totalQuantity += item.getQuantity();
         }
+        int receiptQuantity = receiptQuantity(totalQuantity);
+        Map<Long, Inventory> stock = stockMutationService.applyPhysicalChanges(changes, false);
 
         ExportReceipt receipt = ExportReceipt.builder()
-                .receiptCode(receiptCode)
+                .receiptCode(receiptPostingRepository.nextNumber(EXPORT))
                 .exportType(req.getExportType())
                 .note(req.getNote())
                 .status(ReceiptStatus.COMPLETED)
-                .totalQuantity(0)
-                .isDeleted(false)
+                .totalQuantity(receiptQuantity)
                 .build();
 
-        ExportReceipt savedReceipt = exportReceiptRepository.save(receipt);
-
-        // 3. Trừ kho và lưu chi tiết phiếu xuất
-        int totalQty = 0;
-
-        for (ExportReceiptItemReq itemReq : req.getItems()) {
-            ProductVariant variant = productVariantRepository.findById(itemReq.getSkuId())
-                    .orElseThrow(() -> new AppException(ErrorCode.VARIANT_NOT_FOUND));
-
-            totalQty += itemReq.getQuantity();
-
-            Inventory inv = inventoryRepository.findByVariantId(variant.getId())
-                    .orElseThrow(() -> new AppException(ErrorCode.INSUFFICIENT_STOCK));
-
-            inv.setPhysicalStock(inv.getPhysicalStock() - itemReq.getQuantity());
-            inv.setAvailableStock(inv.getPhysicalStock() - inv.getReservedStock());
-            inventoryRepository.save(inv);
-
-            ExportReceiptDetail detail = ExportReceiptDetail.builder()
-                    .receipt(savedReceipt)
-                    .variant(variant)
-                    .quantity(itemReq.getQuantity())
-                    .reason(itemReq.getReason())
-                    .isDeleted(false)
-                    .build();
-
-            // Thêm thẳng vào collection đang được Hibernate quản lý. Không gán lại cả
-            // collection (setDetails) vì details có orphanRemoval=true: Hibernate coi
-            // collection cũ "no longer referenced" và ném lỗi 500 khi flush.
-            savedReceipt.getDetails().add(exportReceiptDetailRepository.save(detail));
+        for (ExportReceiptItemReq item : req.getItems()) {
+            receipt.getDetails().add(ExportReceiptDetail.builder()
+                    .receipt(receipt)
+                    .variant(stock.get(item.getSkuId()).getVariant())
+                    .quantity(item.getQuantity())
+                    .reason(item.getReason())
+                    .build());
         }
 
-        savedReceipt.setTotalQuantity(totalQty);
-        exportReceiptRepository.save(savedReceipt);
+        ExportReceipt saved = exportReceiptRepository.save(receipt);
+        if (key != null) {
+            receiptPostingRepository.recordReceipt(EXPORT, key, saved.getId());
+        }
+        return exportReceiptDetail(saved);
+    }
 
-        return exportReceiptDetail(savedReceipt);
+    @Override
+    @Transactional
+    public ExportReceiptDetailRes reverseImportReceipt(Long id, ReceiptReversalReq req) {
+        ImportReceipt original = importReceiptRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new AppException(ErrorCode.RECEIPT_NOT_FOUND));
+        requireReversible(isNormalImport(original));
+        var existing = exportReceiptRepository.findReversalOfImport(id);
+        if (existing.isPresent()) {
+            if (existing.get().getDeleted()) {
+                throw deletedReversal();
+            }
+            return exportReceiptRepository.findById(existing.get().getId())
+                    .map(this::exportReceiptDetail)
+                    .orElseThrow(InventoryServiceImpl::deletedReversal);
+        }
+
+        Map<Long, Long> changes = new HashMap<>();
+        original.getDetails().forEach(line ->
+                changes.merge(line.getVariant().getId(), -line.getQuantity().longValue(), Long::sum));
+        Map<Long, Inventory> stock = stockMutationService.applyPhysicalChanges(changes, false);
+        ExportReceipt counter = ExportReceipt.builder()
+                .receiptCode(receiptPostingRepository.nextNumber(EXPORT))
+                .exportType(ExportType.OTHER)
+                .note(req.reason().trim())
+                .reversesImportId(id)
+                .totalQuantity(original.getTotalQuantity())
+                .build();
+        for (var line : original.getDetails()) {
+            counter.getDetails().add(ExportReceiptDetail.builder().receipt(counter)
+                    .variant(stock.get(line.getVariant().getId()).getVariant())
+                    .quantity(line.getQuantity()).build());
+        }
+        return exportReceiptDetail(exportReceiptRepository.save(counter));
+    }
+
+    @Override
+    @Transactional
+    public ImportReceiptDetailRes reverseExportReceipt(Long id, ReceiptReversalReq req) {
+        ExportReceipt original = exportReceiptRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new AppException(ErrorCode.EXPORT_RECEIPT_NOT_FOUND));
+        requireReversible(isNormalExport(original));
+        var existing = importReceiptRepository.findReversalOfExport(id);
+        if (existing.isPresent()) {
+            if (existing.get().getDeleted()) {
+                throw deletedReversal();
+            }
+            return importReceiptRepository.findById(existing.get().getId())
+                    .map(this::importReceiptDetail)
+                    .orElseThrow(InventoryServiceImpl::deletedReversal);
+        }
+
+        Map<Long, Long> changes = new HashMap<>();
+        original.getDetails().forEach(line ->
+                changes.merge(line.getVariant().getId(), line.getQuantity().longValue(), Long::sum));
+        Map<Long, Inventory> stock = stockMutationService.applyPhysicalChanges(changes, false);
+        ImportReceipt counter = ImportReceipt.builder()
+                .receiptCode(receiptPostingRepository.nextNumber(IMPORT))
+                .note(req.reason().trim())
+                .reversesExportId(id)
+                .totalQuantity(original.getTotalQuantity())
+                .build();
+        for (var line : original.getDetails()) {
+            counter.getDetails().add(ImportReceiptDetail.builder().receipt(counter)
+                    .variant(stock.get(line.getVariant().getId()).getVariant())
+                    .quantity(line.getQuantity()).importPrice(BigDecimal.ZERO).subTotal(BigDecimal.ZERO).build());
+        }
+        return importReceiptDetail(importReceiptRepository.save(counter));
+    }
+
+    private static boolean isNormalImport(ImportReceipt receipt) {
+        return receipt.getReversesExportId() == null && receipt.getStatus() == ReceiptStatus.COMPLETED
+                && isCompleteMovement(receipt.getTotalQuantity(), receipt.getDetails().stream()
+                        .map(ImportReceiptDetail::getQuantity).toList());
+    }
+
+    private static boolean isNormalExport(ExportReceipt receipt) {
+        return receipt.getReversesImportId() == null && receipt.getStatus() == ReceiptStatus.COMPLETED
+                && !receipt.getReceiptCode().startsWith("TRA-")
+                && isCompleteMovement(receipt.getTotalQuantity(), receipt.getDetails().stream()
+                        .map(ExportReceiptDetail::getQuantity).toList());
+    }
+
+    private static boolean isCompleteMovement(int totalQuantity, List<Integer> quantities) {
+        return totalQuantity > 0 && quantities.stream().allMatch(quantity -> quantity > 0)
+                && quantities.stream().mapToLong(Integer::longValue).sum() == totalQuantity;
+    }
+
+    private static void requireReversible(boolean eligible) {
+        if (!eligible) {
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Phiếu này không thể đảo.");
+        }
+    }
+
+    private static AppException deletedReversal() {
+        return new AppException(ErrorCode.DATA_CONFLICT, "Phiếu đối ứng đã bị xóa.");
+    }
+
+    private static int receiptQuantity(long total) {
+        if (total > Integer.MAX_VALUE) {
+            throw new AppException(ErrorCode.INVALID_RECEIPT_ITEM);
+        }
+        return (int) total;
+    }
+
+    private static UUID receiptRequestKey(String value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            UUID key = UUID.fromString(value);
+            if (key.toString().equalsIgnoreCase(value)) {
+                return key;
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Use the standard API error for malformed keys.
+        }
+        throw new AppException(ErrorCode.INVALID_REQUEST);
+    }
+
+    private static String receiptRequestHash(Object... payload) {
+        try {
+            byte[] bytes = JSON.writeValueAsBytes(payload);
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (JsonProcessingException | NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Cannot fingerprint the receipt request", e);
+        }
     }
 
     @Override
@@ -375,7 +474,9 @@ public class InventoryServiceImpl implements InventoryService {
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        Page<ExportReceipt> page = exportReceiptRepository.findAll(spec, pageable);
+        Pageable safePageable = PageableSortSanitizer.sanitize(
+                pageable, ALLOWED_EXPORT_SORTS, DEMO_RECEIPT_SORTS, DEFAULT_INVENTORY_SORT);
+        Page<ExportReceipt> page = exportReceiptRepository.findAll(spec, safePageable);
         List<ExportReceiptRes> content = inventoryMapper.toExportReceiptResponseList(page.getContent());
 
         return PageResponse.<ExportReceiptRes>builder()
@@ -404,60 +505,101 @@ public class InventoryServiceImpl implements InventoryService {
             throw new AppException(ErrorCode.INVALID_STOCKTAKE_RECORD);
         }
 
-        // 1. Tự động sinh mã phiếu kiểm kê KK-YYYYMMDD-XXX
-        String dateStr = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
-        String prefix = "KK-" + dateStr + "-";
-        long nextSequence = stocktakeRepository.countByStocktakeCodeStartingWith(prefix) + 1;
-        String stocktakeCode = String.format("%s%03d", prefix, nextSequence);
-
-        while (stocktakeRepository.existsByStocktakeCode(stocktakeCode)) {
-            nextSequence++;
-            stocktakeCode = String.format("%s%03d", prefix, nextSequence);
+        List<Long> skuIds = req.getRecords().stream().map(StocktakeItemReq::getSkuId).distinct().toList();
+        if (skuIds.size() != req.getRecords().size()) {
+            throw new AppException(ErrorCode.INVALID_STOCKTAKE_RECORD, "Mỗi SKU chỉ xuất hiện một lần.");
         }
+        Map<Long, Inventory> balances = stockMutationService.lockStock(skuIds, MissingRow.SKIP).rows();
 
         Stocktake stocktake = Stocktake.builder()
-                .stocktakeCode(stocktakeCode)
+                .stocktakeCode(receiptPostingRepository.nextNumber(STOCKTAKE))
                 .note(req.getNote())
-                .totalDiscrepancy(0)
-                .status(StocktakeStatus.PENDING_APPROVAL)
-                .isDeleted(false)
                 .build();
 
-        Stocktake savedStocktake = stocktakeRepository.save(stocktake);
-
-        // 2. Ghi nhận số lượng đếm thực tế và tính toán chênh lệch
-        int totalDiscrepancy = 0;
-        List<StocktakeDetail> details = new ArrayList<>();
-
-        for (StocktakeItemReq itemReq : req.getRecords()) {
-            ProductVariant variant = productVariantRepository.findById(itemReq.getSkuId())
-                    .orElseThrow(() -> new AppException(ErrorCode.VARIANT_NOT_FOUND));
-
-            int systemCount = inventoryRepository.findByVariantId(variant.getId())
-                    .map(invtry->invtry.getPhysicalStock())
-                    .orElse(0);
-
-            int actualCount = itemReq.getActualCount();
+        long totalDiscrepancy = 0;
+        for (StocktakeItemReq item : req.getRecords()) {
+            Inventory balance = balances.get(item.getSkuId());
+            long balanceVersion = balance == null ? 0 : balance.getBalanceVersion();
+            int systemCount = balance == null ? 0 : balance.getPhysicalStock();
+            if (item.getBalanceVersion() != null && item.getBalanceVersion() != balanceVersion) {
+                throw staleStocktake();
+            }
+            int actualCount = item.getActualCount();
             int difference = actualCount - systemCount;
-            totalDiscrepancy += Math.abs(difference);
-
-            StocktakeDetail detail = StocktakeDetail.builder()
-                    .stocktake(savedStocktake)
-                    .variant(variant)
+            totalDiscrepancy += Math.abs((long) difference);
+            stocktake.getDetails().add(StocktakeDetail.builder()
+                    .stocktake(stocktake)
+                    .variant(productVariantRepository.getReferenceById(item.getSkuId()))
                     .systemCount(systemCount)
                     .actualCount(actualCount)
                     .difference(difference)
-                    .isDeleted(false)
-                    .build();
-
-            details.add(stocktakeDetailRepository.save(detail));
+                    .balanceVersion(balanceVersion)
+                    .build());
         }
+        if (totalDiscrepancy > Integer.MAX_VALUE) {
+            throw new AppException(ErrorCode.INVALID_STOCKTAKE_RECORD);
+        }
+        stocktake.setTotalDiscrepancy((int) totalDiscrepancy);
+        return stocktakeDetail(stocktakeRepository.save(stocktake));
+    }
 
-        savedStocktake.setTotalDiscrepancy(totalDiscrepancy);
-        savedStocktake.setDetails(details);
-        stocktakeRepository.save(savedStocktake);
+    @Override
+    @Transactional
+    public StocktakeDetailRes decideStocktake(Long id, StocktakeDecisionReq req) {
+        Stocktake stocktake = stocktakeRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new AppException(ErrorCode.STOCKTAKE_NOT_FOUND));
+        if (stocktake.getStatus() != StocktakeStatus.PENDING_APPROVAL || !stocktake.getVersion().equals(req.version())) {
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Phiếu kiểm kê đã thay đổi. Tải lại phiếu.");
+        }
+        if (req.decision() == StocktakeDecisionReq.Decision.APPROVE) {
+            reconcileStocktake(stocktake.getDetails());
+            stocktake.setStatus(StocktakeStatus.RECONCILED);
+        } else {
+            if (req.reason() == null || req.reason().isBlank()) {
+                throw new AppException(ErrorCode.INVALID_REQUEST, "Nhập lý do từ chối.");
+            }
+            stocktake.setStatus(StocktakeStatus.CANCELLED);
+        }
+        stocktake.setDecidedAt(LocalDateTime.now());
+        stocktake.setDecisionReason(req.reason() == null ? null : req.reason().trim());
+        return stocktakeDetail(stocktakeRepository.saveAndFlush(stocktake));
+    }
 
-        return stocktakeDetail(savedStocktake);
+    private void reconcileStocktake(List<StocktakeDetail> lines) {
+        List<Long> skuIds = lines.stream().map(line -> line.getVariant().getId()).distinct().toList();
+        if (!hasVersionedSnapshot(lines) || skuIds.size() != lines.size()) {
+            throw staleStocktake();
+        }
+        StockMutationService.LockedStock locked;
+        try {
+            locked = stockMutationService.lockStock(skuIds, MissingRow.INITIALIZE);
+        } catch (AppException e) {
+            if (e.getErrorCode() == ErrorCode.VARIANT_NOT_FOUND || e.getErrorCode() == ErrorCode.INVENTORY_NOT_FOUND) {
+                throw staleStocktake();
+            }
+            throw e;
+        }
+        for (StocktakeDetail line : lines) {
+            Long skuId = line.getVariant().getId();
+            Inventory balance = locked.rows().get(skuId);
+            long balanceVersion = locked.initialized().contains(skuId) ? 0 : balance.getBalanceVersion();
+            if (line.getBalanceVersion() != balanceVersion
+                    || !line.getSystemCount().equals(balance.getPhysicalStock())) {
+                throw staleStocktake();
+            }
+            if (line.getActualCount() < balance.getReservedStock()) {
+                throw new AppException(ErrorCode.DATA_CONFLICT, "Số đếm thấp hơn số đang giữ.");
+            }
+            StockMutationService.adjustPhysical(balance, line.getDifference());
+        }
+    }
+
+    private static boolean hasVersionedSnapshot(List<StocktakeDetail> lines) {
+        return !lines.isEmpty() && lines.stream().allMatch(line -> line.getBalanceVersion() != null);
+    }
+
+    private static AppException staleStocktake() {
+        return new AppException(ErrorCode.DATA_CONFLICT, "Tồn kho đã thay đổi. Hãy kiểm đếm và lập phiếu mới.");
     }
 
     @Override
@@ -474,8 +616,13 @@ public class InventoryServiceImpl implements InventoryService {
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        Page<Stocktake> page = stocktakeRepository.findAll(spec, pageable);
+        Pageable safePageable = PageableSortSanitizer.sanitize(
+                pageable, ALLOWED_STOCKTAKE_SORTS, DEMO_RECEIPT_SORTS, DEFAULT_INVENTORY_SORT);
+        Page<Stocktake> page = stocktakeRepository.findAll(spec, safePageable);
         List<StocktakeRes> content = inventoryMapper.toStocktakeResponseList(page.getContent());
+        if (SecurityUtils.isDemoAccount()) {
+            content.forEach(row -> row.setNote(null));
+        }
 
         return PageResponse.<StocktakeRes>builder()
                 .content(content)
@@ -501,6 +648,12 @@ public class InventoryServiceImpl implements InventoryService {
     private com.springboot.fasearch.modules.inventory.dto.response.ImportReceiptDetailRes importReceiptDetail(
             ImportReceipt receipt) {
         var res = inventoryMapper.toImportReceiptDetailResponse(receipt);
+        var reversal = exportReceiptRepository.findReversalOfImport(receipt.getId());
+        res.setReversalReceiptId(reversal.filter(row -> !row.getDeleted()).map(ReceiptReversal::getId).orElse(null));
+        res.setReversible(reversal.isEmpty() && isNormalImport(receipt));
+        if (SecurityUtils.isDemoAccount()) {
+            res.setNote(null);
+        }
         if (res.getItems() == null || res.getItems().isEmpty()) {
             return res;
         }
@@ -521,6 +674,10 @@ public class InventoryServiceImpl implements InventoryService {
     private com.springboot.fasearch.modules.inventory.dto.response.ExportReceiptDetailRes exportReceiptDetail(
             ExportReceipt receipt) {
         var res = inventoryMapper.toExportReceiptDetailResponse(receipt);
+        var reversal = importReceiptRepository.findReversalOfExport(receipt.getId());
+        res.setReversalReceiptId(reversal.filter(row -> !row.getDeleted()).map(ReceiptReversal::getId).orElse(null));
+        res.setReversible(reversal.isEmpty() && isNormalExport(receipt));
+        DemoPiiMasker.maskExportReceipt(res);
         if (res.getItems() == null || res.getItems().isEmpty()) {
             return res;
         }
@@ -541,6 +698,11 @@ public class InventoryServiceImpl implements InventoryService {
     private com.springboot.fasearch.modules.inventory.dto.response.StocktakeDetailRes stocktakeDetail(
             Stocktake stocktake) {
         var res = inventoryMapper.toStocktakeDetailResponse(stocktake);
+        res.setSnapshotVersioned(hasVersionedSnapshot(stocktake.getDetails()));
+        if (SecurityUtils.isDemoAccount()) {
+            res.setNote(null);
+            res.setDecisionReason(null);
+        }
         if (res.getDiscrepancies() == null || res.getDiscrepancies().isEmpty()) {
             return res;
         }

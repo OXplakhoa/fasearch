@@ -63,6 +63,9 @@ public class ImportReceipt {
     @Builder.Default
     private ReceiptStatus status = ReceiptStatus.COMPLETED;
 
+    @Column(name = "reverses_export_id", updatable = false)
+    private Long reversesExportId;
+
     @CreationTimestamp
     @Column(name = "ngay_tao")
     private LocalDateTime createdAt;

@@ -18,6 +18,7 @@ import lombok.Setter;
 @AllArgsConstructor
 public class ExportReceiptRes {
 
+    private Long reversesImportId;
     private Long receiptId;
     private String receiptCode;
     private ExportType exportType;

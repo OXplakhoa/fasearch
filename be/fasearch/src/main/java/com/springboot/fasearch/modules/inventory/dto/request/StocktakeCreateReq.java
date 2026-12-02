@@ -4,6 +4,7 @@ import java.util.List;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -21,5 +22,5 @@ public class StocktakeCreateReq {
 
     @NotEmpty(message = "Danh sách bản ghi kiểm kê không được để trống")
     @Valid
-    private List<StocktakeItemReq> records;
+    private List<@NotNull StocktakeItemReq> records;
 }

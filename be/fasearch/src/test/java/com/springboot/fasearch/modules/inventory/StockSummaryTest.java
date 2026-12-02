@@ -8,9 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,6 +29,7 @@ import com.springboot.fasearch.modules.inventory.entity.Inventory;
 import com.springboot.fasearch.modules.inventory.mapper.InventoryMapper;
 import com.springboot.fasearch.modules.inventory.repository.InventoryRepository;
 import com.springboot.fasearch.modules.inventory.service.impl.InventoryServiceImpl;
+import com.springboot.fasearch.modules.product.repository.ProductVariantRepository;
 
 /**
  * The Overview summary must come from whole-catalog aggregates (never a page slice) and must keep
@@ -35,6 +40,7 @@ class StockSummaryTest {
 
     @Mock private InventoryRepository inventoryRepository;
     @Mock private InventoryMapper inventoryMapper;
+    @Mock private ProductVariantRepository productVariantRepository;
     @InjectMocks private InventoryServiceImpl service;
 
     @Test
@@ -84,6 +90,24 @@ class StockSummaryTest {
 
 
     private final InventoryMapper mapper = Mappers.getMapper(InventoryMapper.class);
+
+    @Test
+    void validSkuWithoutInventoryReturnsZerosWithoutSaving() {
+        when(productVariantRepository.findById(99L))
+                .thenReturn(Optional.of(row(99L, ProductStatus.ACTIVE).getVariant()));
+        when(inventoryRepository.findByVariantId(99L)).thenReturn(Optional.empty());
+        when(inventoryMapper.toStockResponse(nullable(Inventory.class)))
+                .thenAnswer(call -> mapper.toStockResponse(call.getArgument(0)));
+
+        StockRes stock = service.getStockBySkuId(99L);
+
+        verify(inventoryRepository, never()).save(any());
+        assertEquals(99L, stock.getSkuId());
+        assertEquals(0, stock.getPhysicalStock());
+        assertEquals(0, stock.getReservedStock());
+        assertEquals(0, stock.getAvailableStock());
+        assertEquals(10, stock.getMinThreshold());
+    }
 
     private Inventory row(Long skuId, ProductStatus status) {
         Product product = Product.builder().id(7L).productName("Quần jeans basic").status(status).build();

@@ -51,6 +51,9 @@ public class StocktakeDetail {
     @Column(name = "chenh_lech", nullable = false)
     private Integer difference;
 
+    @Column(name = "balance_version")
+    private Long balanceVersion;
+
     @Column(name = "da_xoa", nullable = false)
     @Builder.Default
     private Boolean isDeleted = false;

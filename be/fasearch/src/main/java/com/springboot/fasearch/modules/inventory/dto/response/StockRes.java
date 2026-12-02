@@ -20,6 +20,7 @@ public class StockRes {
     private String color;
     private String size;
     private String barcode;
+    private Long balanceVersion;
     private Integer physicalStock;
     private Integer reservedStock;
     private Integer availableStock;

@@ -27,5 +27,5 @@ public class ExportReceiptCreateReq {
 
     @NotEmpty(message = "Danh sách mặt hàng xuất không được để trống")
     @Valid
-    private List<ExportReceiptItemReq> items;
+    private List<@NotNull ExportReceiptItemReq> items;
 }

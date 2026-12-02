@@ -24,5 +24,9 @@ public class StocktakeDetailRes {
     private Integer totalDiscrepancy;
     private StocktakeStatus status;
     private LocalDateTime createdAt;
+    private Long version;
+    private boolean snapshotVersioned;
+    private LocalDateTime decidedAt;
+    private String decisionReason;
     private List<StocktakeDiscrepancyRes> discrepancies;
 }

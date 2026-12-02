@@ -5,6 +5,7 @@ import java.util.List;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -27,5 +28,5 @@ public class ImportReceiptCreateReq {
 
     @NotEmpty(message = "Danh sách mặt hàng nhập không được để trống")
     @Valid
-    private List<ImportReceiptItemReq> items;
+    private List<@NotNull ImportReceiptItemReq> items;
 }

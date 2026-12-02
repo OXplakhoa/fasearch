@@ -20,6 +20,10 @@ public final class InventorySpecifications {
     }
 
     public static Specification<Inventory> list(String sku, String productName, String keyword) {
+        return list(sku, productName, keyword, null);
+    }
+
+    public static Specification<Inventory> list(String sku, String productName, String keyword, StockStatus status) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             Join<Inventory, ProductVariant> variantJoin = root.join("variant", JoinType.LEFT);
@@ -59,6 +63,17 @@ public final class InventorySpecifications {
             // of the live list, so aggregates and rows must exclude the same set.
             predicates.add(cb.isFalse(variantJoin.get("isDeleted")));
             predicates.add(cb.isFalse(productJoin.get("isDeleted")));
+
+            if (status != null) {
+                var available = root.<Integer>get("availableStock");
+                var threshold = root.<Integer>get("minThreshold");
+                predicates.add(switch (status) {
+                    case OUT_OF_STOCK -> cb.le(available, 0);
+                    case LOW_STOCK -> cb.and(cb.gt(available, 0), cb.le(available, threshold));
+                    case HEALTHY -> cb.gt(available, threshold);
+                    case ATTENTION -> cb.or(cb.le(available, 0), cb.le(available, threshold));
+                });
+            }
 
             return cb.and(predicates.toArray(new Predicate[0]));
         };
