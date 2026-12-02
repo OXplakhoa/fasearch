@@ -28,6 +28,8 @@ public enum ErrorCode {
     QUOTE_CHANGED(4107, "Báo giá giỏ hàng đã thay đổi. Tải lại và xác nhận.", HttpStatus.CONFLICT),
     IDEMPOTENCY_CONFLICT(4108, "Khóa đặt hàng đã được dùng với dữ liệu khác.", HttpStatus.CONFLICT),
     CAMPAIGN_VERSION_CHANGED(4109, "Chiến dịch đã được cập nhật. Tải lại trước khi lưu.", HttpStatus.CONFLICT),
+    CART_SKU_UNAVAILABLE(4110, "Sản phẩm không còn bán.", HttpStatus.CONFLICT),
+    INVALID_SHIPPING_ADDRESS(4111, "Khu vực giao hàng chưa hợp lệ.", HttpStatus.BAD_REQUEST),
     LEGACY_OPENING_REQUIRED(4201, "Cần ghi nhận số dư điểm mở đầu trước khi đổi điểm.", HttpStatus.CONFLICT),
     LOYALTY_POLICY_UNAVAILABLE(4202, "Chưa cấu hình chính sách điểm.", HttpStatus.CONFLICT),
     LOYALTY_POLICY_DISABLED(4203, "Chính sách đổi điểm đang tắt.", HttpStatus.CONFLICT),
@@ -87,12 +89,14 @@ public enum ErrorCode {
     MAPS_RATE_LIMITED(4303, "Vui lòng chờ trước khi tìm địa chỉ tiếp", HttpStatus.TOO_MANY_REQUESTS),
 
     // AI Search errors
+    GUEST_SEARCH_LIMIT(4501, "Bạn đã hết lượt tìm AI cho khách. Đăng nhập để tìm tiếp", HttpStatus.TOO_MANY_REQUESTS),
     AI_SERVICE_UNAVAILABLE(503, "Dịch vụ tìm kiếm AI hiện không khả dụng. Vui lòng thử lại sau", HttpStatus.SERVICE_UNAVAILABLE),
     INVALID_IMAGE_FILE(400, "Định dạng file ảnh không hợp lệ. Chỉ chấp nhận các file: .png, .jpg, .jpeg, .webp", HttpStatus.BAD_REQUEST),
 
     // Email (Brevo) errors
     EMAIL_SEND_FAILED(502, "Không gửi được email lúc này. Vui lòng thử lại sau", HttpStatus.SERVICE_UNAVAILABLE),
     EMAIL_TOKEN_INVALID(400, "Liên kết không hợp lệ hoặc đã hết hạn", HttpStatus.BAD_REQUEST),
+    PASSWORD_OTP_INVALID(400, "Mã xác nhận không đúng hoặc đã hết hạn.", HttpStatus.BAD_REQUEST),
     EMAIL_NOT_VERIFIED(403, "Tài khoản chưa xác thực email", HttpStatus.FORBIDDEN),
     EMAIL_ADDRESS_MISSING(400, "Tài khoản chưa có địa chỉ email", HttpStatus.BAD_REQUEST),
     TOO_MANY_REQUESTS(429, "Bạn thao tác quá nhiều lần. Vui lòng thử lại sau", HttpStatus.TOO_MANY_REQUESTS),
@@ -119,6 +123,10 @@ public enum ErrorCode {
     ROLE_NOT_FOUND(404, "Không tìm thấy vai trò.", HttpStatus.NOT_FOUND),
     UNAUTHENTICATED(401, "Bạn cần đăng nhập để truy cập tài nguyên này.", HttpStatus.UNAUTHORIZED),
     ACCESS_DENIED(403, "Bạn không có quyền truy cập tài nguyên này.", HttpStatus.FORBIDDEN),
+    DEMO_READ_ONLY(4601, "Tài khoản demo chỉ xem.", HttpStatus.FORBIDDEN),
+    AUDIT_FAILED(500, "Không ghi được nhật ký hệ thống.", HttpStatus.INTERNAL_SERVER_ERROR),
+    RESTORE_DISABLED(409, "Khôi phục hiện không khả dụng.", HttpStatus.CONFLICT),
+    RESTORE_PASSWORD_INVALID(400, "Mật khẩu quản trị viên không đúng.", HttpStatus.BAD_REQUEST),
     INVALID_TOKEN(401, "Token không hợp lệ hoặc đã hết hạn.", HttpStatus.UNAUTHORIZED);
 
     private final Integer code;

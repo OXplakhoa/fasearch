@@ -33,6 +33,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final RolePermissionResolver rolePermissionResolver;
 
     @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return RestoreMaintenanceFilter.isProgressRequest(request);
+    }
+
+    @Override
     protected void doFilterInternal(
             HttpServletRequest request,
             HttpServletResponse response,

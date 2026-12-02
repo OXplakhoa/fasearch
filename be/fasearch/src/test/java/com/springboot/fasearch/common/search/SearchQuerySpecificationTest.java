@@ -73,4 +73,35 @@ class SearchQuerySpecificationTest {
         verify(cb).like(eq(lowerEmail), eq(expected), eq(SearchTextNormalizer.LIKE_ESCAPE));
         verify(cb).and(any(Predicate[].class));
     }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void demoCustomerKeywordIsNeverASubstringOracle() {
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated("demo_manager", null,
+                        List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_STAFF"),
+                                new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                                        com.springboot.fasearch.security.SecurityUtils.DEMO_AUTHORITY))));
+        try {
+            for (String keyword : List.of("098", "a@b", "0981234567")) {
+                Root<Customer> root = mock(Root.class);
+                CriteriaQuery<?> query = mock(CriteriaQuery.class);
+                CriteriaBuilder cb = mock(CriteriaBuilder.class);
+                Path<String> phone = mock(Path.class);
+                when(root.<String>get("phoneNumber")).thenReturn(phone);
+                com.springboot.fasearch.modules.user.repository.CustomerSpecifications
+                        .list(keyword, null, null, mock(MembershipTierRepository.class))
+                        .toPredicate((Root) root, query, cb);
+                verify(cb, org.mockito.Mockito.never()).like(any(Expression.class), any(String.class), org.mockito.ArgumentMatchers.anyChar());
+                verify(root, org.mockito.Mockito.never()).join("account", JoinType.LEFT);
+                if ("0981234567".equals(keyword)) {
+                    verify(cb).equal(phone, "0981234567");
+                } else {
+                    verify(cb).disjunction();
+                }
+            }
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+    }
 }

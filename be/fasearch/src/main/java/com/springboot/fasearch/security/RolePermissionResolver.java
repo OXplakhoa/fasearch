@@ -68,6 +68,9 @@ public class RolePermissionResolver {
         for (Permission p : permissionsOf(account)) {
             authorities.add(new SimpleGrantedAuthority(p.authority()));
         }
+        if (Boolean.TRUE.equals(account.getIsDemo())) {
+            authorities.add(new SimpleGrantedAuthority(SecurityUtils.DEMO_AUTHORITY));
+        }
         return authorities;
     }
 

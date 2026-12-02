@@ -47,6 +47,14 @@ email:
   verification-required: ${EMAIL_VERIFICATION_REQUIRED:false}
   verify-token-hours: ${EMAIL_VERIFY_TOKEN_HOURS:24}
   reset-token-minutes: ${EMAIL_RESET_TOKEN_MINUTES:30}
+  reset-otp-minutes: ${EMAIL_RESET_OTP_MINUTES:10}
+  reset-ticket-minutes: ${EMAIL_RESET_TICKET_MINUTES:10}
+  reset-otp-cooldown-seconds: ${EMAIL_RESET_OTP_COOLDOWN_SECONDS:60}
+  otp-pepper: ${EMAIL_OTP_PEPPER:}
+
+auth:
+  reset-mail:
+    daily-cap: ${AUTH_RESET_MAIL_DAILY_CAP:150}
 
 app:
   frontend-base-url: ${APP_FRONTEND_URL:http://127.0.0.1:3202}
@@ -67,3 +75,19 @@ shipping:
     outer-fee: 35000
     extra-per-km: 3000
     cap: 150000
+
+fasearch:
+  backup:
+    dir: ${FASEARCH_BACKUP_DIR:/var/lib/fasearch/backups}
+    pg-dump-bin: ${FASEARCH_PG_DUMP_BIN:/usr/bin/pg_dump}
+    restore-enabled: ${FASEARCH_RESTORE_ENABLED:false}
+    psql-bin: ${FASEARCH_PSQL_BIN:/usr/bin/psql}
+    pg-restore-bin: ${FASEARCH_PG_RESTORE_BIN:/usr/bin/pg_restore}
+    retention-count: ${FASEARCH_BACKUP_RETENTION:7}
+    auto-enabled: ${FASEARCH_BACKUP_AUTO_ENABLED:false}
+    auto-cron: ${FASEARCH_BACKUP_AUTO_CRON:0 0 3 * * *}
+    timeout-seconds: ${FASEARCH_BACKUP_TIMEOUT_SECONDS:600}
+  system:
+    data-dir: ${FASEARCH_DATA_DIR:${product.image.upload-dir:uploads/products}}
+    app-version: ${FASEARCH_APP_VERSION:0.0.1-SNAPSHOT}
+    build-time: ${FASEARCH_BUILD_TIME:}

@@ -2,9 +2,12 @@ package com.springboot.fasearch.config;
 
 import java.util.List;
 
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+
+import static com.springboot.fasearch.security.RestoreMaintenanceFilter.PROGRESS_PATH;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -21,6 +24,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import com.springboot.fasearch.security.CustomAccessDeniedHandler;
+import com.springboot.fasearch.security.DemoReadOnlyFilter;
 import com.springboot.fasearch.security.JwtAuthenticationEntryPoint;
 import com.springboot.fasearch.security.JwtAuthenticationFilter;
 
@@ -33,6 +37,7 @@ import lombok.RequiredArgsConstructor;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final DemoReadOnlyFilter demoReadOnlyFilter;
     private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
     private final CustomAccessDeniedHandler customAccessDeniedHandler;
 
@@ -40,6 +45,7 @@ public class SecurityConfig {
             "/api/v1/auth/login",
             "/api/v1/auth/register",
             "/api/v1/auth/password/forgot",
+            "/api/v1/auth/password/otp/verify",
             "/api/v1/auth/password/reset",
             "/api/v1/auth/email/verify",
             "/api/v1/orders/calculate-shipping-fee",
@@ -47,6 +53,10 @@ public class SecurityConfig {
             "/api/v1/search/**",
             "/api/v1/brands",
             "/api/v1/brands/**",
+            "/api/v1/collections",
+            "/api/v1/collections/**",
+            "/api/v1/sale-campaigns",
+            "/api/v1/sale-campaigns/**",
             "/api/v1/payments/stripe/webhook",
             "/api/v1/payments/vnpay/return",
             "/api/v1/payments/vnpay/ipn",
@@ -79,6 +89,8 @@ public class SecurityConfig {
                         // 2. Nhóm quyền nghiệp vụ cửa hàng: Quản trị viên (ADMIN) hoặc Quản lý (STAFF)
                         .requestMatchers("/api/v1/khuyen-mai", "/api/v1/khuyen-mai/**")
                                 .hasAnyRole(RoleType.ADMIN.name(), RoleType.STAFF.name())
+                        .requestMatchers(HttpMethod.GET, PROGRESS_PATH).permitAll()
+                        .requestMatchers("/api/v1/admin/system", "/api/v1/admin/system/**").hasRole(RoleType.ADMIN.name())
                         .requestMatchers("/api/v1/admin/**").hasAnyRole(RoleType.ADMIN.name(), RoleType.STAFF.name())
                         .requestMatchers("/api/v1/categories/**").hasAnyRole(RoleType.ADMIN.name(), RoleType.STAFF.name())
                         .requestMatchers("/api/v1/products/**").hasAnyRole(RoleType.ADMIN.name(), RoleType.STAFF.name())
@@ -113,9 +125,17 @@ public class SecurityConfig {
 
                         // Mọi endpoint còn lại bắt buộc phải xác thực
                         .anyRequest().authenticated())
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(demoReadOnlyFilter, JwtAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    @Bean
+    public FilterRegistrationBean<DemoReadOnlyFilter> demoReadOnlyFilterRegistration(DemoReadOnlyFilter filter) {
+        FilterRegistrationBean<DemoReadOnlyFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean

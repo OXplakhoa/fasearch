@@ -1,11 +1,13 @@
 package com.springboot.fasearch.security;
 
 import java.util.Date;
+import java.util.Objects;
 import java.util.function.Function;
 
 import org.springframework.stereotype.Component;
 
 import com.springboot.fasearch.config.JwtConfig;
+import com.springboot.fasearch.modules.system.service.RestoreSessionEpoch;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
@@ -23,6 +25,7 @@ import lombok.extern.slf4j.Slf4j;
 public class JwtProvider {
 
     private final JwtConfig jwtConfig;
+    private final RestoreSessionEpoch sessionEpoch;
 
     public String generateToken(String username, String role, Long accountId) {
         return generateToken(username, role, accountId, 0L);
@@ -36,6 +39,7 @@ public class JwtProvider {
                 .subject(username)
                 .claim("role", role)
                 .claim("accountId", accountId)
+                .claim("sessionEpoch", sessionEpoch.current())
                 .claim("tokenVersion", tokenVersion == null ? 0L : tokenVersion)
                 .issuedAt(now)
                 .expiration(expiryDate)
@@ -70,8 +74,9 @@ public class JwtProvider {
 
     public boolean validateToken(String token) {
         try {
-            extractAllClaims(token);
-            return !isTokenExpired(token);
+            Claims claims = extractAllClaims(token);
+            return Objects.equals(claims.get("sessionEpoch", String.class), sessionEpoch.current())
+                    && claims.getExpiration() != null && claims.getExpiration().after(new Date());
         } catch (SignatureException e) {
             log.error("Chữ ký JWT không hợp lệ: {}", e.getMessage());
         } catch (MalformedJwtException e) {

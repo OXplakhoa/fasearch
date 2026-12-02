@@ -54,11 +54,12 @@ public enum Permission {
     PRODUCT_PUBLISH("PRODUCTS", "Publish, Unpublish và đồng bộ AI search"),
     PRODUCT_IMPORT("PRODUCTS", "Import sản phẩm (CSV, đường dẫn)"),
     CATEGORY_MANAGE("PRODUCTS", "Thêm, sửa, xóa danh mục"),
-    REVIEW_MODERATE("PRODUCTS", "Xem và ẩn/hiện đánh giá"),
+    REVIEW_MODERATE("PRODUCTS", "Xem, ẩn/hiện và phản hồi đánh giá"),
 
     // Kho
     INVENTORY_VIEW("INVENTORY", "Xem tồn kho, phiếu và kiểm kê"),
     INVENTORY_RECEIPT_CREATE("INVENTORY", "Tạo phiếu nhập, phiếu xuất"),
+    INVENTORY_RECONCILE("INVENTORY", "Duyệt kiểm kê, đảo phiếu, sửa ngưỡng tồn"),
     STOCKTAKE_CREATE("INVENTORY", "Tạo phiếu kiểm kê"),
 
     // Khuyến mãi
@@ -110,7 +111,7 @@ public enum Permission {
      * để Quản lý giữ đúng phạm vi trước khi có phân quyền.
      */
     public static final Set<Permission> OFF_BY_DEFAULT_FOR_STAFF = Collections.unmodifiableSet(
-            new LinkedHashSet<>(List.of(LOYALTY_ADJUST, RETURN_REFUND, AUDIT_VIEW)));
+            new LinkedHashSet<>(List.of(LOYALTY_ADJUST, RETURN_REFUND, AUDIT_VIEW, INVENTORY_RECONCILE)));
 
     private final Group group;
     private final String label;

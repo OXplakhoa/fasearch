@@ -10,6 +10,8 @@
 
 ## 1. CURRENT CONTEXT
 
+- **Tên danh mục tiếng Anh (2026-11-25).** V35 thêm `ten_danh_muc_en` và điền theo bảng tên trong đặc tả. API trả `categoryNameEn`. Cửa hàng dùng tên tiếng Việt khi thiếu bản tiếng Anh. Danh sách cửa hàng hiển thị 12 sản phẩm mỗi trang. FR-21 đã hoàn thành.
+
 - **Category merge (2026-11-10):** V34 merges normalized active duplicates, moves product/draft references, adds active-name index, and rejects conflicting category restores; see `today/cat-merge/REPORT.md`. FR-21 remains X.
 
 - **BE test fixes (2026-11-10):** ProductReportIntegrationTest accepts an explicitly configured DEMO_TEST_DB_NAME without a lane-specific prefix. ReturnIntegrationTest reads product-level analytics columns and seeds completion one day inside the window; expired/future/unknown completion rejection remains covered. Product code unchanged. Evidence: `fasearch/.agent/tasks/admin-polish-20261107/today/fix-betests/READY.md`.
@@ -59,6 +61,10 @@
 
 ## 2. RECENT 5 SESSIONS (ROLLING LOGS)
 
+### [Session CATEGORY-EN] Tên danh mục tiếng Anh (2026-11-25)
+- V35 so khớp tên đã bỏ khoảng trắng hai đầu, không phân biệt hoa thường. API danh mục và sản phẩm trả cả hai tên. Bỏ qua tên tiếng Anh khi sửa sẽ giữ dữ liệu hiện tại. Gửi `null` hoặc chuỗi trống sẽ xóa tên tiếng Anh.
+- Kiểm tra 70 test BE trên PostgreSQL 16 cô lập, gồm nâng cấp V34 lên V35 và kiểm tra API đọc/ghi. Báo cáo và ảnh: `.agent/tasks/category-en-20261125/REPORT.md`.
+
 ### [Session CAT-MERGE] Gộp danh mục trùng (2026-11-10)
 - V34 chọn danh mục theo số sản phẩm đang hoạt động rồi ID; chuyển sản phẩm và bản nháp, xóa mềm bản trùng và tạo chỉ mục tên hoạt động. Khôi phục trùng chuẩn hóa trả lỗi trùng tên. Test tích hợp PostgreSQL 16 cô lập và chi tiết áp dụng tại `today/cat-merge/REPORT.md`.
 
@@ -80,21 +86,4 @@
 - V28–V29 bổ sung đổi/trả và thông báo; V31–V32 sửa hai luồng, V33 bổ sung nhật ký. Tư vấn size chưa thấy trong trang sản phẩm hiện tại.
 - Kiểm tra mapping API bằng `/tmp/fasearch-doc-coverage.py`; kết quả và các phần chưa hoàn thành nằm trong `r3-docs/READY.md`.
 
-### [Session R3-N1] Thông báo đơn hàng, yêu thích và chuông quản trị (2026-11-09)
-- Module `notification`, V29: transactional SQL signal/outbox captures order/return/stock/Publish price transitions. AFTER_COMMIT listeners wake a bounded background worker; 5s recovery poll; SKIP LOCKED and unique event keys. Snapshot survives restart and disappears on rollback. Delivery retry 3 times; dry-run default never invokes Brevo.
-- Brevo send overload carries stable UUID idempotencyKey, handles accepted-key duplicates. first_attempt_at commits before HTTP; after 10 minutes stop ambiguous automatic retries rather than exceed provider dedupe window. Old five-argument auth emails keep their API. Publish version set before SKU operations can flush price early.
-- CUSTOMER own preference controls order/return emails, checked again before send. Favorite stock/price alerts opt in separately; rate allowance shared per account/product, max one queued email/24h. Removed favorites/inactive accounts skipped. Admin bell filters count/list/read markers by ORDER_VIEW / RETURN_VIEW / INVENTORY_VIEW; existing permissions reused, matrix includes PERM_ANY.
-- FE account opt-out, favorite toggles, 30s bell with read markers, keyboard dismissal and exact return deep links. BFF origin/JSON/body/path guards. Docs: api/api-notification.md and indices/auth/tracker. Evidence and READY: `fasearch/.agent/tasks/admin-polish-20261107/r3-n1/`.
-- Dev V29 was applied by a shared build while being completed: only dev DB synchronized SQL function STABLE->VOLATILE and first_attempt_at, checksum final -2067723326. Historical scripts/results in dev-v29-sync.txt; fresh test DB runs current V29 unchanged. Native TCP pg-tcp.sh works in sandbox; socket mounts do not.
-- Live test orders 93/94, returns 7/8: opt-out suppresses confirmed; eight expected DRY_RUN mails incl return and favorite, zero SENT. Product 51 stock fixtures exported then restored exactly via completed import, reserved stock preserved. Price Publish tested only in throwaway DB with AI client mocked; never Publish/Unpublish on live shared AI. Snapshots/screens and final checks are in N1 READY.
-- Targeted Maven tests run from a clean /tmp/n1-test-source snapshot under flock to prevent shared target/classes/build races; create/drop it_n1_* DB. Never run full suite on shared Postgres. No servers launched manually, no Git mutation.
-
 - F-LINK-01 (Control finding, fixed): the seeder quoted vouchers but omitted voucherCode/fingerprint/expectedMerchandiseAmountDue at checkout, so the 6 planned voucher orders settled full-price. Fixed run_order to send all three + assert persisted voucherCode/discount>0 from GET detail before proceeding. Added 3 supplemental API journeys (2 voucher-paid COMPLETED + 1 voucher-cancelled): idx 60 id 78 (voucher 457,000, invoice HD-20261103-037 PAID 4,113,000, usage CONSUMED, stock deducted, ledger EARN), idx 61 id 79 (voucher 95,000, invoice HD-20261103-038 PAID 855,000, CONSUMED, EARN 34), idx 62 id 80 (voucher hold RELEASED on pre-handoff cancel, no invoice). 63 new orders, 44 paid total. Checkout-key idempotency verified live (burned-key reuse with different inputs -> 409; identical replay returns the same order flagged replayed=true and the seeder refuses to drive it). Manual idx 60/61 recording from direct verification after trailing tooling crashes (column names su_dung_voucher, manifest status flag); no data rewritten.
-
-### [Session R3-R1F] Sửa review trả hàng (2026-11-09)
-- V31 bổ sung CANCELLED/cancel_reason, order_return_refund_attempt và chỉ mục; không sửa V28. APPROVED chưa nhận hàng có thể CANCEL qua decision/RETURN_PROCESS, bắt buộc lý do, không đổi kho/tiền/điểm, trả lại quota.
-- Mọi phương thức ngoài Stripe hoàn thủ công có chứng từ. Stripe đối soát toàn bộ metadata, failed/canceled mới được khóa returnKey+attemptNumber mới; pending/unknown giữ đối soát, succeeded mới REFUNDED. Lưu lần thử khi provider lỗi, không ghi điểm/hóa đơn.
-- Khóa/tính/kiểm tra khách, điểm, trạng thái trước Stripe; sau chỉ ghi kết quả. Hoàn redeemed trước reverse, giữ held. Số dư 0/reverse10/redeemed20 -> 10, thiếu0.
-- API khách bỏ actor/refundActor/refundNote/lịch sử nội bộ; giữ lý do từ chối/hủy. FE picker tiếng Việt, lỗi chứng từ thực, parse status note, nhãn phương thức. Đơn trả hết hàng giữ phí ship: RETURNED/PAID, nhãn đã hoàn một phần + đã hoàn/đã trả, cả khi thiếu RETURN_VIEW.
-- Báo cáo bỏ full-refund khỏi count/AOV, units net; Hỏng loại TRA-% không trừ thêm kho bán. Tier filter và CSV net, REFUNDED ghi Đã hoàn tiền. Admin return list 3 query/page, không detail mỗi dòng.
-- Targeted 242/242 BE trên DB it_r1f_* tạo/drop, gồm PermissionMatrixTest; FE439/439 + tsc/eslint. Handoff/evidence: `.agent/tasks/admin-polish-20261107/r3-r1f/READY.md`. Không sửa notification/orders.tsx/print/admin bell; shared OrderService chỉ fillPaidPayment, test constructor được bổ sung mock publisher theo N1.

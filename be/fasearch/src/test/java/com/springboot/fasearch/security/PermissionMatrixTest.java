@@ -78,17 +78,23 @@ class PermissionMatrixTest {
         put("POST /api/v1/orders/pos/draft", Rule.all(Permission.POS_USE));
         put("POST /api/v1/orders/pos/{orderId}/quote", Rule.all(Permission.POS_USE));
         put("GET /api/v1/orders/pos/drafts", Rule.all(Permission.POS_USE));
+        put("GET /api/v1/orders/pos/drafts/{id}", Rule.all(Permission.POS_USE));
+        put("POST /api/v1/orders/pos/drafts/{id}/cancel", Rule.all(Permission.POS_USE));
+        put("GET /api/v1/orders/pos/receipts/{id}", Rule.all(Permission.POS_USE));
+        put("GET /api/v1/orders/pos/customers", Rule.all(Permission.POS_USE));
         put("GET /api/v1/products/pos-lookup", Rule.all(Permission.POS_USE));
         put("GET /api/v1/products/pos-search", Rule.all(Permission.POS_USE));
         // Service tách thêm: đơn POS cần POS_USE, đơn khác cần ORDER_COLLECT_CASH (PaymentServiceImpl).
         put("POST /api/v1/payments/calculate", Rule.shared(Permission.POS_USE, Permission.ORDER_COLLECT_CASH));
-        put("POST /api/v1/payments/process", Rule.shared(Permission.POS_USE, Permission.ORDER_COLLECT_CASH));
+        put("POST /api/v1/payments/process", Rule.any(Permission.POS_USE, Permission.ORDER_COLLECT_CASH));
+        put("POST /api/v1/payments/reconcile", Rule.all(Permission.ORDER_COLLECT_CASH));
         put("POST /api/v1/orders/checkout", Rule.customer());
         put("POST /api/v1/orders/calculate-shipping-fee", Rule.customer());
 
         put("GET /api/v1/returns/orders/{orderId}", Rule.customer());
         put("POST /api/v1/returns", Rule.customer());
         put("GET /api/v1/returns/{id}", Rule.customer());
+        put("POST /api/v1/returns/{id}/withdraw", Rule.customer());
         put("GET /api/v1/returns/{id}/photos/{position}", Rule.customer());
         put("GET /api/v1/admin/returns", Rule.all(Permission.RETURN_VIEW));
         put("GET /api/v1/admin/returns/{id}", Rule.all(Permission.RETURN_VIEW));
@@ -124,6 +130,20 @@ class PermissionMatrixTest {
         put("DELETE /api/v1/users/employees/{id}", Rule.all(Permission.EMPLOYEE_DELETE));
 
         // ---- Sản phẩm
+        for (String k : List.of("GET /api/v1/admin/collections", "GET /api/v1/admin/collections/{id}/products",
+                "POST /api/v1/admin/collections", "PUT /api/v1/admin/collections/{id}",
+                "PUT /api/v1/admin/collections/{id}/products", "DELETE /api/v1/admin/collections/{id}")) {
+            put(k, Rule.all(Permission.PRODUCT_EDIT));
+        }
+        // Batch 7: sale campaign reads need PRODUCT_VIEW or PRODUCT_EDIT; writes stay PRODUCT_EDIT.
+        for (String k : List.of("GET /api/v1/admin/sale-campaigns", "GET /api/v1/admin/sale-campaigns ?!page&!size&!q&!state",
+                "GET /api/v1/admin/sale-campaigns/{id}/items")) {
+            put(k, Rule.any(Permission.PRODUCT_VIEW, Permission.PRODUCT_EDIT));
+        }
+        for (String k : List.of("POST /api/v1/admin/sale-campaigns", "PUT /api/v1/admin/sale-campaigns/{id}",
+                "PUT /api/v1/admin/sale-campaigns/{id}/items", "DELETE /api/v1/admin/sale-campaigns/{id}")) {
+            put(k, Rule.all(Permission.PRODUCT_EDIT));
+        }
         put("POST /api/v1/products", Rule.all(Permission.PRODUCT_EDIT));
         put("PATCH/PUT /api/v1/products/{id}", Rule.all(Permission.PRODUCT_EDIT));
         put("DELETE /api/v1/products/{id}", Rule.all(Permission.PRODUCT_DELETE));
@@ -153,15 +173,21 @@ class PermissionMatrixTest {
         put("DELETE /api/v1/categories/{id}", Rule.all(Permission.CATEGORY_MANAGE));
         put("GET /api/v1/admin/reviews", Rule.all(Permission.REVIEW_MODERATE));
         put("PATCH /api/v1/admin/reviews/{reviewId}/visibility", Rule.all(Permission.REVIEW_MODERATE));
+        put("PUT /api/v1/admin/reviews/{reviewId}/reply", Rule.all(Permission.REVIEW_MODERATE));
+        put("DELETE /api/v1/admin/reviews/{reviewId}/reply", Rule.all(Permission.REVIEW_MODERATE));
 
         // ---- Kho
         for (String p : List.of("/stock", "/stock-summary", "/stock/{skuId}", "/import-receipts", "/import-receipts/{id}",
                 "/export-receipts", "/export-receipts/{id}", "/stocktakes", "/stocktakes/{id}")) {
             put("GET /api/v1/inventory" + p, Rule.all(Permission.INVENTORY_VIEW));
         }
-        put("POST /api/v1/inventory/import-receipts", Rule.all(Permission.INVENTORY_RECEIPT_CREATE));
-        put("POST /api/v1/inventory/export-receipts", Rule.all(Permission.INVENTORY_RECEIPT_CREATE));
-        put("POST /api/v1/inventory/stocktakes", Rule.all(Permission.STOCKTAKE_CREATE));
+        put("POST /api/v1/inventory/import-receipts", Rule.all(Permission.INVENTORY_VIEW, Permission.INVENTORY_RECEIPT_CREATE));
+        put("POST /api/v1/inventory/export-receipts", Rule.all(Permission.INVENTORY_VIEW, Permission.INVENTORY_RECEIPT_CREATE));
+        put("POST /api/v1/inventory/stocktakes", Rule.all(Permission.INVENTORY_VIEW, Permission.STOCKTAKE_CREATE));
+        for (String p : List.of("/stock/{skuId}/threshold", "/import-receipts/{id}/reversal",
+                "/export-receipts/{id}/reversal", "/stocktakes/{id}/decision")) {
+            put("POST /api/v1/inventory" + p, Rule.all(Permission.INVENTORY_VIEW, Permission.INVENTORY_RECONCILE));
+        }
         // Lane S2: quét Barcode trong phiếu nhập/xuất/kiểm kê trả về tồn kho của SKU.
         put("GET /api/v1/products/variants/scan-lookup", Rule.all(Permission.INVENTORY_VIEW));
 
@@ -171,10 +197,13 @@ class PermissionMatrixTest {
         put("POST /api/v1/khuyen-mai", Rule.all(Permission.PROMOTION_MANAGE));
         put("PUT /api/v1/khuyen-mai/{id}", Rule.all(Permission.PROMOTION_MANAGE));
         put("POST /api/v1/khuyen-mai/{id}/codes", Rule.all(Permission.PROMOTION_MANAGE));
+        put("GET /api/v1/khuyen-mai/{id}/codes", Rule.all(Permission.PROMOTION_VIEW));
+        put("PUT /api/v1/khuyen-mai/{id}/codes/{codeId}/status", Rule.all(Permission.PROMOTION_MANAGE));
 
         // ---- Điểm
         put("GET /api/v1/thanh-vien/chinh-sach", Rule.all(Permission.LOYALTY_POLICY_VIEW));
         put("GET /api/v1/thanh-vien/chinh-sach/hang", Rule.all(Permission.LOYALTY_POLICY_VIEW));
+        put("GET /api/v1/thanh-vien/chinh-sach/hien-tai", Rule.all(Permission.LOYALTY_POLICY_VIEW));
         put("POST /api/v1/thanh-vien/chinh-sach", Rule.all(Permission.LOYALTY_POLICY_MANAGE));
         put("PUT /api/v1/thanh-vien/chinh-sach/{policyId}", Rule.all(Permission.LOYALTY_POLICY_MANAGE));
         put("PUT /api/v1/thanh-vien/chinh-sach/hang/{tierId}", Rule.all(Permission.LOYALTY_POLICY_MANAGE));
@@ -214,6 +243,17 @@ class PermissionMatrixTest {
         put("PUT /api/v1/auth/roles/{role}/permissions", Rule.admin());
         put("GET /api/v1/auth/roles/{role}/permissions/audit", Rule.admin());
 
+        // ---- Quản trị hệ thống: tình trạng & sao lưu (CHỈ ADMIN)
+        put("GET /api/v1/admin/system/health", Rule.admin());
+        put("GET /api/v1/admin/system/backups", Rule.admin());
+        put("POST /api/v1/admin/system/backups", Rule.admin());
+        put("GET /api/v1/admin/system/backups/restore-status", Rule.admin());
+        put("GET /api/v1/admin/system/backups/restore-progress", Rule.open());
+        put("GET /api/v1/admin/system/backups/{id}", Rule.admin());
+        put("GET /api/v1/admin/system/backups/{id}/download", Rule.admin());
+        put("POST /api/v1/admin/system/backups/{id}/restore", Rule.admin());
+        put("DELETE /api/v1/admin/system/backups/{id}", Rule.admin());
+
         // ---- Khách hàng (cửa hàng)
         for (String k : List.of("GET /api/v1/cart", "POST /api/v1/cart/quote", "POST /api/v1/cart/items",
                 "PUT /api/v1/cart/items/{skuId}", "DELETE /api/v1/cart/items/{skuId}", "DELETE /api/v1/cart",
@@ -230,6 +270,8 @@ class PermissionMatrixTest {
                 "GET /api/v1/products/images/{fileName}", "GET /api/v1/products/{productId}/variants",
                 "GET /api/v1/products/variants/{variantId}", "GET /api/v1/categories", "GET /api/v1/categories/{id}",
                 "GET /api/v1/categories/with-counts", "GET /api/v1/brands", "GET /api/v1/brands/{slug}/logo",
+                "GET /api/v1/collections", "GET /api/v1/collections/{slug}", "GET /api/v1/collections/{slug}/products",
+                "GET /api/v1/sale-campaigns", "GET /api/v1/sale-campaigns/{slug}", "GET /api/v1/sale-campaigns/{slug}/products",
                 "GET /api/v1/promotions", "GET /api/v1/payments/methods", "POST /api/v1/payments/stripe/webhook",
                 "GET /api/v1/payments/vnpay/return", "GET /api/v1/payments/vnpay/ipn",
                 "GET /api/v1/reviews/products/{productId}", "GET /api/v1/reviews/products/{productId}/summary",
@@ -240,6 +282,7 @@ class PermissionMatrixTest {
                 "DELETE /api/v1/account/favorites/{productId}", "GET /api/v1/account/favorites",
                 "POST /api/v1/auth/login", "POST /api/v1/auth/register", "GET /api/v1/auth/my-info",
                 "POST /api/v1/auth/change-password", "POST /api/v1/auth/password/forgot",
+                "POST /api/v1/auth/password/otp/verify",
                 "POST /api/v1/auth/password/reset", "POST /api/v1/auth/email/verification-request",
                 "POST /api/v1/auth/email/verify")) {
             put(k, Rule.open());
@@ -269,7 +312,9 @@ class PermissionMatrixTest {
                 }
                 String sub = rm.path().length == 0 ? "" : rm.path()[0];
                 String verbs = Arrays.stream(rm.method()).map(Enum::name).collect(Collectors.joining("/"));
-                endpoints.add(new Endpoint(verbs + " " + prefix + sub, type, m));
+                // Handlers split by request params (e.g. legacy unpaged list) get their own row.
+                String params = rm.params().length == 0 ? "" : " ?" + String.join("&", rm.params());
+                endpoints.add(new Endpoint(verbs + " " + prefix + sub + params, type, m));
             }
         }
     }

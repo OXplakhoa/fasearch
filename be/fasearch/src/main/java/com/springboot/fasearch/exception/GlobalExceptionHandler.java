@@ -3,6 +3,7 @@ package com.springboot.fasearch.exception;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import org.postgresql.util.PSQLException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -29,6 +30,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(value = RuntimeException.class)
     public ResponseEntity<ApiResponse<Void>> handleRuntimeException(RuntimeException exception) {
         for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof PSQLException postgres
+                    && "23514".equals(postgres.getSQLState())
+                    && postgres.getServerErrorMessage() != null
+                    && "order_line_requires_active_sku".equals(postgres.getServerErrorMessage().getConstraint())) {
+                return handleAppException(new AppException(ErrorCode.CART_SKU_UNAVAILABLE));
+            }
             if (cause instanceof java.sql.SQLException sqlException
                     && "23505".equals(sqlException.getSQLState())
                     && sqlException.getMessage() != null
@@ -70,12 +77,23 @@ public class GlobalExceptionHandler {
         ApiResponse<Void> apiResponse = new ApiResponse<>();
         apiResponse.setSuccess(false);
         apiResponse.setCode(errorCode.getCode());
+        if (errorCode == ErrorCode.DEMO_READ_ONLY || errorCode == ErrorCode.CART_SKU_UNAVAILABLE
+                || errorCode == ErrorCode.INVALID_SHIPPING_ADDRESS || errorCode == ErrorCode.AUDIT_FAILED
+                || errorCode == ErrorCode.RESTORE_PASSWORD_INVALID || errorCode == ErrorCode.RESTORE_DISABLED
+                || errorCode == ErrorCode.PASSWORD_OTP_INVALID) {
+            apiResponse.setErrorCode(errorCode.name());
+        }
         apiResponse.setMessage(exception.getMessage() != null && !exception.getMessage().isBlank()
                 ? exception.getMessage()
                 : errorCode.getMessage());
         apiResponse.setErrors(exception.getErrors());
+        apiResponse.setBlocker(exception.getBlocker());
 
         ResponseEntity.BodyBuilder response = ResponseEntity.status(errorCode.getHttpStatus());
+        if (exception instanceof com.springboot.fasearch.modules.search.ratelimit.GuestSearchLimitException limit) {
+            response.header("Retry-After", String.valueOf(limit.getRetryAfterSeconds()))
+                    .cacheControl(CacheControl.noStore());
+        }
         if (errorCode.getCode() >= 4201 && errorCode.getCode() <= 4208) {
             response.cacheControl(CacheControl.noStore());
         }

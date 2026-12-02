@@ -26,9 +26,12 @@ Tài liệu này tổng hợp toàn bộ thông số kỹ thuật, cấu trúc R
 | 12 | **Đổi / Trả hàng** | [api-return.md](./api-return.md) | Yêu cầu trả hàng, duyệt/nhận hàng, hoàn tiền Stripe test/thủ công có chứng từ, kho và điểm |
 | — | **Đổi/trả (chỉ dẫn)** | [api-returnorder.md](./api-returnorder.md) | Chỉ dẫn tới tài liệu đổi/trả hiện hành |
 | 13 | **Báo cáo & Thống kê** | [api-analytics.md](./api-analytics.md) | Doanh thu, top sản phẩm gộp mọi SKU (bán chạy/bán chậm), báo cáo xuất - nhập - tồn, tổng hợp (overview) |
-| 14 | **Đánh giá sản phẩm** | [api-review.md](./api-review.md) | Danh sách & tổng quan đánh giá, viết / sửa / xóa đánh giá (khách đã nhận hàng), ẩn / hiện đánh giá |
+| 14 | **Đánh giá sản phẩm** | [api-review.md](./api-review.md) | Danh sách & tổng quan đánh giá, viết / sửa / xóa đánh giá (khách đã nhận hàng), ẩn / hiện và phản hồi đánh giá |
 | 15 | **Nhật ký hoạt động** | [api-audit.md](./api-audit.md) | FR-A1-01: thay đổi cùng transaction, bộ lọc, chi tiết, Export CSV theo quyền |
 | 16 | **Thông báo** | [api-notification.md](./api-notification.md) | FR-N1-01..03, FR-34: email đơn/đổi trả, yêu thích và chuông theo quyền |
+| 17 | **Bộ sưu tập theo mùa** | [api-collection.md](./api-collection.md) | Danh sách và chi tiết bộ sưu tập công khai, sản phẩm theo bộ sưu tập, quản trị ADMIN/STAFF |
+| 18 | **Chiến dịch giảm giá (Black Friday)** | [api-sale-campaign.md](./api-sale-campaign.md) | Giá khuyến mãi theo thời gian và số suất giới hạn, trang chiến dịch công khai, quản trị ADMIN/STAFF, VAT đã bao gồm |
+| 19 | **Quản trị hệ thống** | [api-system.md](./api-system.md) | Tình trạng máy chủ, sao lưu bất đồng bộ và khôi phục trong chế độ bảo trì (chỉ ADMIN) |
 
 ---
 
@@ -137,4 +140,28 @@ Các mã dưới đây độc lập với HTTP status (cột HTTP là status tr�
 | `ADMIN` | Quản trị viên hệ thống | Toàn quyền, gồm quản lý tài khoản đăng nhập / phân quyền (`/api/v1/auth/accounts/**`) và mở đầu điểm tích lũy (`POST /api/v1/quan-tri/thanh-vien/mo-dau`) và điều chỉnh điểm thủ công (`POST /api/v1/quan-tri/thanh-vien/khach-hang/{id}/dieu-chinh`) |
 | `STAFF` | Quản lý | Các nghiệp vụ được cấp quyền trong danh mục; Quản trị viên có thể bật hoặc tắt từng quyền. Không quản lý tài khoản đăng nhập và phân quyền |
 | `CUSTOMER` | Khách hàng | Giỏ hàng, đặt hàng, thanh toán, hồ sơ và điểm của chính mình |
+
+#### Bản đồ route quản trị (FE) và quyền cần có
+
+Các đường dẫn cũ `/kenh-ban/**` chuyển hướng sang `/quan-tri/**` (xem `fe/next.config.ts`).
+
+| Route FE | Quyền cần có | API chính |
+| :--- | :--- | :--- |
+| `/quan-tri` | Tài khoản nội bộ; từng khối theo `ORDER_VIEW`, `INVENTORY_VIEW`, `REPORT_VIEW` | `/api/v1/orders`, `/api/v1/inventory/**`, `/api/v1/analytics/**` |
+| `/quan-tri/pos` (cũ `/kenh-ban/pos`) | `POS_USE` | `/api/v1/orders/pos/**` |
+| `/quan-tri/don-hang` (cũ `/kenh-ban/don-hang`) | `ORDER_VIEW` | `/api/v1/orders` |
+| `/quan-tri/doi-tra` | `RETURN_VIEW` | `/api/v1/returns/**` |
+| `/quan-tri/khach-hang` | `CUSTOMER_VIEW` (tạo: `CUSTOMER_CREATE`) | `/api/v1/users/customers` |
+| `/quan-tri/chien-dich-sale` | `PRODUCT_EDIT` | `/api/v1/admin/sale-campaigns/**` |
+| `/quan-tri/khuyen-mai` (cũ `/kenh-ban/voucher`) | `PROMOTION_VIEW` | `/api/v1/khuyen-mai/**` |
+| `/quan-tri/chinh-sach-diem` | `LOYALTY_POLICY_VIEW` (sửa: `LOYALTY_POLICY_MANAGE`) | `/api/v1/thanh-vien/chinh-sach/**` |
+| `/quan-tri/san-pham`, `/danh-muc`, `/in-tem` | `PRODUCT_VIEW` | `/api/v1/admin/products/**`, `/api/v1/categories/**` |
+| `/quan-tri/ton-kho` (cũ `/kenh-ban/ton-kho`) | `INVENTORY_VIEW` | `/api/v1/inventory/**` |
+| `/quan-tri/phieu-nhap`, `/phieu-xuat` (cũ `/kenh-ban/nhap-kho`, `/chuyen-kho`) | `INVENTORY_VIEW` (tạo phiếu: `INVENTORY_RECEIPT_CREATE`) | `/api/v1/inventory/**` |
+| `/quan-tri/kiem-ke` (cũ `/kenh-ban/kiem-ke`) | `INVENTORY_VIEW` | `/api/v1/inventory/stocktakes/**` |
+| `/quan-tri/bao-cao` (cũ `/kenh-ban/bao-cao`) | `REPORT_VIEW`; xuất CSV cần thêm `DATA_EXPORT` | `/api/v1/analytics/**` |
+| `/quan-tri/nhan-vien` | `EMPLOYEE_VIEW` (liên kết tài khoản: chỉ `ADMIN`) | `/api/v1/users/employees/**` |
+| `/quan-tri/tai-khoan-noi-bo` | Chỉ `ADMIN` | `/api/v1/auth/accounts/**`, `/api/v1/auth/roles/**` |
+| `/quan-tri/nhat-ky` | `AUDIT_VIEW` | `/api/v1/admin/audit/**` |
+| `/quan-tri/thung-rac` | Theo từng tab; tab tài khoản chỉ `ADMIN` | `/api/v1/admin/trash/**` |
 

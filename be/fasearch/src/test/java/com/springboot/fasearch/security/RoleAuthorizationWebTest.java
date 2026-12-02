@@ -62,8 +62,8 @@ import com.springboot.fasearch.modules.user.service.interfaces.UserService;
         LoyaltyController.class, AdminLoyaltyController.class, AdminAnalyticsController.class,
         AdminProductPublishController.class, EmployeeController.class, UserController.class,
         RolePermissionController.class })
-@Import({ SecurityConfig.class, JwtAuthenticationFilter.class, JwtAuthenticationEntryPoint.class,
-        CustomAccessDeniedHandler.class, GlobalExceptionHandler.class })
+@Import({ SecurityConfig.class, JwtAuthenticationFilter.class, DemoReadOnlyFilter.class,
+        JwtAuthenticationEntryPoint.class, CustomAccessDeniedHandler.class, GlobalExceptionHandler.class })
 class RoleAuthorizationWebTest {
 
     @Autowired private MockMvc mockMvc;
@@ -197,5 +197,29 @@ class RoleAuthorizationWebTest {
                 .andReturn().getResponse().getStatus();
         assertEquals(403, off);
         assertEquals(200, on);
+    }
+
+    /** DemoReadOnlyFilter is wired into the real chain after authentication: demo STAFF writes stop at 403 DEMO_READ_ONLY. */
+    @Test
+    void demoStaffWritesStopInTheRealFilterChain() throws Exception {
+        java.util.List<org.springframework.security.core.GrantedAuthority> demo = new java.util.ArrayList<>(TestAuthorities.staffDefaults());
+        demo.add(new org.springframework.security.core.authority.SimpleGrantedAuthority(SecurityUtils.DEMO_AUTHORITY));
+        for (String[] call : new String[][] {
+                { "POST", "/api/v1/categories" }, { "PATCH", "/api/v1/users/customers/1" },
+                { "DELETE", "/api/v1/users/employees/1" }, { "POST", "/api/v1/inventory/export-receipts" },
+                { "PUT", "/api/v1/thanh-vien/chinh-sach/1" }, { "POST", "/api/v1/khuyen-mai" } }) {
+            var res = mockMvc.perform(request(HttpMethod.valueOf(call[0]), call[1])
+                            .contentType(MediaType.APPLICATION_JSON).content("{}")
+                            .with(user("demo_manager").authorities(demo)))
+                    .andReturn().getResponse();
+            assertEquals(403, res.getStatus(), call[0] + " " + call[1]);
+            org.junit.jupiter.api.Assertions.assertTrue(res.getContentAsString().contains("DEMO_READ_ONLY"), call[0] + " " + call[1]);
+        }
+        int read = mockMvc.perform(request(HttpMethod.GET, "/api/v1/users/customers")
+                        .with(user("demo_manager").authorities(demo)))
+                .andReturn().getResponse().getStatus();
+        assertEquals(200, read);
+        // The same write by a normal STAFF is not touched by the demo guard.
+        assertNotEquals(403, status("POST", "/api/v1/categories", "STAFF"));
     }
 }

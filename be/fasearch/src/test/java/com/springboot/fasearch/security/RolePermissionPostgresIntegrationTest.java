@@ -192,7 +192,8 @@ class RolePermissionPostgresIntegrationTest {
             String body = w.body() == null ? null : w.body().formatted("off" + (n++) + System.nanoTime());
             setStaff(allExcept(w.p()));
             int off = call(staff, w.method(), w.path(), body).status();
-            setStaff(EnumSet.of(w.p()));
+            setStaff(w.p() == Permission.INVENTORY_RECEIPT_CREATE
+                    ? EnumSet.of(w.p(), Permission.INVENTORY_VIEW) : EnumSet.of(w.p()));
             String body2 = w.body() == null ? null : w.body().formatted("on" + (n++) + System.nanoTime());
             int on = call(staff, w.method(), w.path(), body2).status();
             if (off != 403 || on == 403 || on == 401) {
@@ -205,7 +206,7 @@ class RolePermissionPostgresIntegrationTest {
     /** The cash/POS split happens in PaymentServiceImpl: a non-POS order needs ORDER_COLLECT_CASH, POS_USE is not enough. */
     @Test
     void collectingCashOnAWebOrderNeedsCollectCashNotPos() {
-        Long webOrder = jdbc.queryForObject("select min(ma_don_hang) from don_hang where ma_don is null or ma_don not like 'POS-%'", Long.class);
+        Long webOrder = fixtureOrder("online-b6-", "PENDING");
         String body = "{\"orderId\":" + webOrder + ",\"paymentMethodCode\":\"CASH\",\"amountPaid\":1}";
         setStaff(EnumSet.of(Permission.POS_USE));
         assertThat(call(staff, "POST", "/api/v1/payments/process", body).status()).isEqualTo(403);
@@ -219,14 +220,101 @@ class RolePermissionPostgresIntegrationTest {
         assertThat(call(staff, "POST", "/api/v1/payments/calculate", calc).status()).isEqualTo(403);
         setStaff(EnumSet.of(Permission.ORDER_COLLECT_CASH));
         assertThat(call(staff, "POST", "/api/v1/payments/calculate", calc).status()).isNotIn(401, 403);
-        Long posOrder = jdbc.queryForObject("select min(ma_don_hang) from don_hang where ma_don like 'POS-%'", Long.class);
-        if (posOrder != null) {
-            String posCalc = "{\"orderId\":" + posOrder + "}";
-            setStaff(EnumSet.of(Permission.ORDER_COLLECT_CASH));
-            assertThat(call(staff, "POST", "/api/v1/payments/calculate", posCalc).status()).isEqualTo(403);
-            setStaff(EnumSet.of(Permission.POS_USE));
-            assertThat(call(staff, "POST", "/api/v1/payments/calculate", posCalc).status()).isNotIn(401, 403);
-        }
+        Long posOrder = fixtureOrder("POS-b6-", "CANCELLED");
+        String posCalc = "{\"orderId\":" + posOrder + "}";
+        setStaff(EnumSet.of(Permission.ORDER_COLLECT_CASH));
+        assertThat(call(staff, "POST", "/api/v1/payments/calculate", posCalc).status()).isEqualTo(403);
+        setStaff(EnumSet.of(Permission.POS_USE));
+        assertThat(call(staff, "POST", "/api/v1/payments/calculate", posCalc).status()).isEqualTo(400);
+    }
+
+    private Long fixtureOrder(String prefix, String status) {
+        return jdbc.queryForObject("""
+                insert into don_hang(ma_kh,ma_don,trang_thai,phi_van_chuyen,tong_tien)
+                values (?,?,?,0,50000) returning ma_don_hang
+                """, Long.class, customerId, prefix + java.util.UUID.randomUUID(), status);
+    }
+
+    @Test
+    void posOnlyCashierUsesRegisterDraftsAndCannotUseOnlineOrderRoutes() throws Exception {
+        setStaff(EnumSet.of(Permission.POS_USE));
+        String fixtureKey = java.util.UUID.randomUUID().toString();
+        Long online = fixtureOrder("online-b6-", "PENDING");
+        String root = "/api/v1/orders/pos";
+        String drafts = root + "/drafts";
+        assertThat(call(staff, "GET", "/api/v1/orders/" + online, null).status()).isEqualTo(403);
+        assertThat(call(staff, "GET", drafts + "/" + online, null).status()).isEqualTo(404);
+        assertThat(call(staff, "GET", root + "/receipts/" + online, null).status()).isEqualTo(404);
+        assertThat(call(staff, "POST", drafts + "/" + online + "/cancel", "{\"reason\":\"Test\"}").status()).isEqualTo(404);
+        assertThat(call(staff, "POST", root + "/" + online + "/quote", "{}").status()).isEqualTo(404);
+
+        String phone = jdbc.queryForObject("select sdt from khach_hang where ma_kh = ?", String.class, customerId);
+        Resp lookup = call(staff, "GET", root + "/customers?phone=" + phone, null);
+        assertThat(lookup.status()).isEqualTo(200);
+        JsonNode found = json.readTree(lookup.body()).path("result");
+        assertThat(found.path("customerId").asLong()).isEqualTo(customerId);
+        assertThat(found.has("phoneNumber")).isFalse();
+
+        Long product = jdbc.queryForObject("""
+                insert into san_pham(ten_sp,gia_ban,trang_thai)
+                values ('POS fixture',50000,'ACTIVE') returning ma_sp
+                """, Long.class);
+        Long sku = jdbc.queryForObject("""
+                insert into bien_the_sp(ma_sp,mau_sac,kich_co,ma_vach)
+                values (?,'Đen','M',?) returning ma_sku
+                """, Long.class, product, fixtureKey);
+        jdbc.update("""
+                insert into ton_kho(ma_sku,so_luong_vat_ly,so_luong_tam_giu,so_luong_kha_dung)
+                values (?,10,0,10)
+                """, sku);
+        Resp search = call(staff, "GET", "/api/v1/products/pos-search?keyword=" + sku, null);
+        assertThat(search.status()).isEqualTo(200);
+        assertThat(json.readTree(search.body()).path("result").get(0).path("availableStock").asInt()).isGreaterThanOrEqualTo(3);
+        String key = java.util.UUID.randomUUID().toString();
+        String create = json.writeValueAsString(Map.of("requestKey", key, "items", List.of(Map.of("skuId", sku, "quantity", 1))));
+        Resp made = call(staff, "POST", root + "/draft", create);
+        assertThat(made.status()).as(made.body()).isEqualTo(201);
+        long draft = json.readTree(made.body()).path("result").path("orderId").asLong();
+        assertThat(json.readTree(call(staff, "POST", root + "/draft", create).body()).path("result").path("orderId").asLong())
+                .isEqualTo(draft);
+        assertThat(call(staff, "GET", drafts + "/" + draft, null).status()).isEqualTo(200);
+        assertThat(json.readTree(call(staff, "GET", drafts + "?page=0", null).body()).path("result").path("content")
+                .findValuesAsText("orderId")).contains(Long.toString(draft));
+        assertThat(call(staff, "POST", root + "/draft", create.replace("\"quantity\":1", "\"quantity\":2")).status()).isEqualTo(409);
+
+        String replace = json.writeValueAsString(Map.of("requestKey", java.util.UUID.randomUUID().toString(), "replacesDraftId", draft,
+                "items", List.of(Map.of("skuId", sku, "quantity", 2))));
+        Resp replacement = call(staff, "POST", root + "/draft", replace);
+        assertThat(replacement.status()).as(replacement.body()).isEqualTo(201);
+        long newId = json.readTree(replacement.body()).path("result").path("orderId").asLong();
+        assertThat(newId).isNotEqualTo(draft);
+        assertThat(call(staff, "GET", drafts + "/" + draft, null).status()).isEqualTo(404);
+        assertThat(json.readTree(call(staff, "POST", root + "/draft", replace).body()).path("result").path("orderId").asLong())
+                .isEqualTo(newId);
+
+        Resp quote = call(staff, "POST", root + "/" + newId + "/quote", "{}");
+        assertThat(quote.status()).isEqualTo(200);
+        JsonNode offer = json.readTree(quote.body()).path("result");
+        String payment = json.writeValueAsString(Map.of("orderId", newId, "intent", "POS", "paymentMethodCode", "CASH",
+                "amountPaid", offer.path("merchandiseAmountDue").decimalValue().signum() == 0 ? 0
+                        : offer.path("merchandiseAmountDue").decimalValue().setScale(0, java.math.RoundingMode.CEILING),
+                "quoteFingerprint", offer.path("quoteFingerprint").asText()));
+        assertThat(call(staff, "POST", "/api/v1/payments/process", payment).status()).isEqualTo(201);
+        assertThat(call(staff, "POST", "/api/v1/payments/process", payment).status()).isEqualTo(200);
+        assertThat(call(staff, "GET", root + "/receipts/" + newId, null).status()).isEqualTo(200);
+        assertThat(call(staff, "POST", drafts + "/" + newId + "/cancel", "{\"reason\":\"Test\"}").status()).isEqualTo(409);
+
+        long another = json.readTree(call(staff, "POST", root + "/draft", create.replace(key, java.util.UUID.randomUUID().toString()))
+                .body()).path("result").path("orderId").asLong();
+        assertThat(call(staff, "POST", drafts + "/" + another + "/cancel", "{\"reason\":\"Test\"}").status()).isEqualTo(200);
+
+        long expired = json.readTree(call(staff, "POST", root + "/draft", create.replace(key, java.util.UUID.randomUUID().toString()))
+                .body()).path("result").path("orderId").asLong();
+        jdbc.update("update don_hang set ngay_dat = now() - interval '8 days' where ma_don_hang = ?", expired);
+        assertThat(call(staff, "GET", drafts + "/" + expired, null).status()).isEqualTo(404);
+        assertThat(call(staff, "POST", root + "/" + expired + "/quote", "{}").status()).isEqualTo(409);
+        assertThat(call(staff, "POST", "/api/v1/payments/process", payment.replace("\"orderId\":" + newId, "\"orderId\":" + expired))
+                .status()).isEqualTo(409);
     }
 
     /** Admin saves through the real API; the same staff token changes behaviour on its next request; audit row written. */
@@ -236,8 +324,12 @@ class RolePermissionPostgresIntegrationTest {
         assertThat(call(staff, "GET", "/api/v1/inventory/stock-summary", null).status()).isEqualTo(200);
         long auditBefore = jdbc.queryForObject("select count(*) from nhat_ky_phan_quyen", Long.class);
 
-        List<String> without = Permission.staffDefaults().stream().filter(p -> p != Permission.INVENTORY_VIEW).map(Enum::name).toList();
-        Resp saved = call(admin, "PUT", "/api/v1/auth/roles/STAFF/permissions", json.writeValueAsString(Map.of("permissions", without)));
+        Set<Permission> stockGrants = EnumSet.of(Permission.INVENTORY_VIEW, Permission.INVENTORY_RECEIPT_CREATE,
+                Permission.STOCKTAKE_CREATE, Permission.INVENTORY_RECONCILE);
+        List<String> without = Permission.staffDefaults().stream().filter(p -> !stockGrants.contains(p)).map(Enum::name).toList();
+        String path = "/api/v1/auth/roles/STAFF/permissions";
+        long revision = json.readTree(call(admin, "GET", path, null).body()).path("result").path("revision").longValue();
+        Resp saved = call(admin, "PUT", path, json.writeValueAsString(Map.of("permissions", without, "expectedRevision", revision)));
         assertThat(saved.status()).as(saved.body()).isEqualTo(200);
 
         assertThat(call(staff, "GET", "/api/v1/inventory/stock-summary", null).status()).isEqualTo(403);
@@ -252,13 +344,20 @@ class RolePermissionPostgresIntegrationTest {
         assertThat(audit.get(0).path("removed").toString()).contains("INVENTORY_VIEW");
 
         List<String> with = Permission.staffDefaults().stream().map(Enum::name).toList();
-        assertThat(call(admin, "PUT", "/api/v1/auth/roles/STAFF/permissions", json.writeValueAsString(Map.of("permissions", with))).status()).isEqualTo(200);
+        assertThat(call(admin, "PUT", path, json.writeValueAsString(Map.of("permissions", with, "expectedRevision", revision))).status())
+                .isEqualTo(409);
+        assertThat(call(staff, "GET", "/api/v1/inventory/stock-summary", null).status()).isEqualTo(403);
+        assertThat(jdbc.queryForObject("select count(*) from nhat_ky_phan_quyen", Long.class)).isEqualTo(auditBefore + 1);
+        long currentRevision = json.readTree(saved.body()).path("result").path("revision").longValue();
+        assertThat(currentRevision).isGreaterThan(revision);
+        assertThat(call(admin, "PUT", path, json.writeValueAsString(Map.of("permissions", with, "expectedRevision", currentRevision))).status())
+                .isEqualTo(200);
         assertThat(call(staff, "GET", "/api/v1/inventory/stock-summary", null).status()).isEqualTo(200);
 
         // Unknown codes refused, nothing written; ADMIN role not editable; STAFF and CUSTOMER cannot touch the editor.
         long auditNow = jdbc.queryForObject("select count(*) from nhat_ky_phan_quyen", Long.class);
-        assertThat(call(admin, "PUT", "/api/v1/auth/roles/STAFF/permissions", "{\"permissions\":[\"ORDER_VIEW\",\"GOD_MODE\"]}").status()).isEqualTo(400);
-        assertThat(call(admin, "PUT", "/api/v1/auth/roles/ADMIN/permissions", "{\"permissions\":[]}").status()).isEqualTo(400);
+        assertThat(call(admin, "PUT", "/api/v1/auth/roles/STAFF/permissions", "{\"permissions\":[\"ORDER_VIEW\",\"GOD_MODE\"],\"expectedRevision\":0}").status()).isEqualTo(400);
+        assertThat(call(admin, "PUT", "/api/v1/auth/roles/ADMIN/permissions", "{\"permissions\":[],\"expectedRevision\":0}").status()).isEqualTo(400);
         assertThat(jdbc.queryForObject("select count(*) from nhat_ky_phan_quyen", Long.class)).isEqualTo(auditNow);
         setStaff(EnumSet.allOf(Permission.class));
         assertThat(call(staff, "GET", "/api/v1/auth/roles/STAFF/permissions", null).status()).isEqualTo(403);

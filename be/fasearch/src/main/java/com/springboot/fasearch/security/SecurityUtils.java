@@ -7,6 +7,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 public final class SecurityUtils {
 
+    public static final String DEMO_AUTHORITY = "DEMO_READONLY";
+
     private SecurityUtils() {
     }
 
@@ -48,5 +50,15 @@ public final class SecurityUtils {
         String target = permission.authority();
         return authentication.getAuthorities().stream()
                 .anyMatch(grantedAuthority -> grantedAuthority.getAuthority().equals(target));
+    }
+
+    /** True khi phiên hiện tại thuộc một tài khoản demo công khai (chỉ xem). */
+    public static boolean isDemoAccount() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return false;
+        }
+        return authentication.getAuthorities().stream()
+                .anyMatch(grantedAuthority -> DEMO_AUTHORITY.equals(grantedAuthority.getAuthority()));
     }
 }
