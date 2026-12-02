@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useT } from "@/i18n/provider";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatDate, formatNumber } from "@/lib/admin-format";
 import {
@@ -10,6 +11,7 @@ import {
 import { fetchRevenue, type RevenueResult } from "@/lib/reports-client";
 import { HBarChart, compactVnd, fillPeriods, periodTitle, type Granularity } from "./bar-chart";
 import { InfoHint } from "./info-hint";
+import { useAdminCan } from "./use-admin-role";
 import { CardSkeleton } from "./skeleton";
 import { DonutChart, OrdersAovChart, type ComboPoint } from "./report-charts";
 import "./s1.css";
@@ -23,7 +25,9 @@ type Loaded = {
   previous: Overview | null;
   daily: RevenueResult | null;
   dailyPeriod: "DAY" | "WEEK";
+  dailyError: string | null;
   stock: StockHealth | null;
+  stockError: "denied" | "failed" | null;
 };
 
 const money = (v: number) => `${formatNumber(Math.round(v))} đ`;
@@ -88,17 +92,19 @@ export function ReportOverview({ from, to, compare, onOpenTab }: { from: string;
         const [current, previous, daily, stock] = await Promise.all([
           fetchOverview(from, to, ctl.signal),
           compare ? fetchOverview(pf, pt, ctl.signal).catch(() => null) : Promise.resolve(null),
-          fetchRevenue(new URLSearchParams({ period: dailyPeriod, startDate: from, endDate: to, channel: "ALL" }).toString()).catch(() => null),
-          fetchStockHealth(ctl.signal).catch(() => null),
+          fetchRevenue(new URLSearchParams({ period: dailyPeriod, startDate: from, endDate: to, channel: "ALL" }).toString(), ctl.signal)
+            .then((value) => ({ value, error: null as string | null }))
+            .catch((e: unknown) => ({ value: null, error: e instanceof Error ? e.message : "Không tải được doanh thu." })),
+          fetchStockHealth(ctl.signal).then((value) => ({ value, error: null })).catch((e: unknown) => ({ value: null, error: e instanceof Error && "status" in e && e.status === 403 ? "denied" as const : "failed" as const })),
         ]);
         if (id !== requestId.current) return;
-        setData({ key, from, to, current, previous, daily, dailyPeriod, stock });
+        setData({ key, from, to, current, previous, daily: daily.value, dailyError: daily.error, dailyPeriod, stock: stock.value, stockError: stock.error });
       } catch (e) {
         if (id !== requestId.current || ctl.signal.aborted) return;
         const st = (e as { status?: number })?.status ?? 0;
         setError({
           status: st,
-          message: st === 401 ? "Phiên đăng nhập đã hết. Đăng nhập lại." : st === 403 ? "Tài khoản không có quyền xem Report (cần Quản trị viên hoặc Quản lý)." : e instanceof Error ? e.message : "Không tải được báo cáo.",
+          message: st === 401 ? "Phiên đăng nhập đã hết. Đăng nhập lại." : st === 403 ? "Tài khoản không có quyền xem báo cáo (cần Quản trị viên hoặc Quản lý)." : e instanceof Error ? e.message : "Không tải được báo cáo.",
         });
       } finally {
         if (id === requestId.current) setLoading(false);
@@ -110,7 +116,7 @@ export function ReportOverview({ from, to, compare, onOpenTab }: { from: string;
   if (error) {
     return (
       <div className="order-empty" role="alert">
-        <strong>Không tải được Report</strong>
+        <strong>Không tải được báo cáo</strong>
         <p>{error.message}</p>
         <button className="secondary" type="button" onClick={() => setReload((n) => n + 1)}>Thử lại</button>
       </div>
@@ -125,10 +131,15 @@ export function ReportOverview({ from, to, compare, onOpenTab }: { from: string;
       </div>
     );
   }
-  return <OverviewBody data={data} compare={compare} stale={loading} onOpenTab={onOpenTab} />;
+  return <OverviewBody data={data} compare={compare} stale={loading} onOpenTab={onOpenTab} onRetry={() => setReload((n) => n + 1)} />;
 }
 
-function OverviewBody({ data, compare, stale, onOpenTab }: { data: Loaded; compare: boolean; stale: boolean; onOpenTab: (tab: "doanh-thu" | "san-pham") => void }) {
+function OverviewBody({ data, compare, stale, onOpenTab, onRetry }: { data: Loaded; compare: boolean; stale: boolean; onOpenTab: (tab: "doanh-thu" | "san-pham") => void; onRetry: () => void }) {
+  const t = useT();
+  const can = useAdminCan();
+  const canCustomers = can("CUSTOMER_VIEW");
+  const canOrders = can("ORDER_VIEW");
+  const canStock = can("INVENTORY_VIEW");
   const { current, previous, from, to } = data;
   const [pf, pt] = previousRange(from, to);
   const prevRange = `${dmy(pf)} – ${dmy(pt)}`;
@@ -181,7 +192,7 @@ function OverviewBody({ data, compare, stale, onOpenTab }: { data: Loaded; compa
       <section className="form-card s1-card s1-span-8" aria-label="Số đơn và giá trị đơn trung bình theo ngày">
         <CardHead title={data.dailyPeriod === "DAY" ? "Số đơn và giá trị đơn trung bình theo ngày" : "Số đơn và giá trị đơn trung bình theo tuần"} onClick={() => onOpenTab("doanh-thu")} linkLabel="Doanh thu"
           hint="Cột là số hóa đơn đã thanh toán, đường là doanh thu chia số đơn của ngày đó. Hai trục khác thang đo: trục trái đếm đơn, trục phải tính đồng. Ngày không có đơn hiện cột trống và đường ngắt, không phải 0 đồng." />
-        {k.orders === 0 ? <Empty>Chưa có đơn đã thanh toán từ {dmy(from)} đến {dmy(to)}.</Empty> : <OrdersAovChart title="Số đơn và giá trị đơn trung bình" data={daily} height={196} />}
+        {data.dailyError ? <div role="alert"><p>Không tải được doanh thu: {data.dailyError}</p><button className="secondary" type="button" onClick={onRetry}>Thử lại</button></div> : k.orders === 0 ? <Empty>Chưa có đơn đã thanh toán từ {dmy(from)} đến {dmy(to)}.</Empty> : <OrdersAovChart title="Số đơn và giá trị đơn trung bình" data={daily} height={196} />}
       </section>
 
       <section className="form-card s1-card s1-span-4" aria-label="Phương thức thanh toán">
@@ -204,7 +215,7 @@ function OverviewBody({ data, compare, stale, onOpenTab }: { data: Loaded; compa
       </section>
 
       <section className="form-card s1-card s1-span-7" aria-label="Top 10 khách hàng">
-        <CardHead title="Top 10 khách hàng" href="/quan-tri/khach-hang" linkLabel="Khách hàng"
+        <CardHead title="Top 10 khách hàng" href={canCustomers ? "/quan-tri/khach-hang" : undefined} linkLabel="Khách hàng"
           hint="Khách có doanh thu hóa đơn đã thanh toán cao nhất trong kỳ. Đơn bán tại quầy không gắn khách không có trong bảng. Ngày mua là hóa đơn gần nhất trong kỳ." />
         {current.topCustomers.length === 0 ? <Empty>Chưa có khách mua hàng trong kỳ.</Empty> : (
           <table className="s1-table">
@@ -214,7 +225,7 @@ function OverviewBody({ data, compare, stale, onOpenTab }: { data: Loaded; compa
               {current.topCustomers.map((c, i) => (
                 <tr key={c.customerId}>
                   <td className="num s1-rank">{i + 1}</td>
-                  <td className="s1-name">{c.deleted ? <span title="Khách đã xóa">{c.name || "Khách"} (đã xóa)</span> : <Link href={`/quan-tri/khach-hang/${c.customerId}`} title={c.name}>{c.name || "Khách chưa có tên"}</Link>}</td>
+                  <td className="s1-name">{c.deleted ? <span title="Khách đã xóa">{c.name || "Khách"} (đã xóa)</span> : canCustomers ? <Link href={`/quan-tri/khach-hang/${c.customerId}`} title={c.name}>{c.name || "Khách chưa có tên"}</Link> : <span>{c.name || "Khách chưa có tên"}</span>}</td>
                   <td className="num">{formatNumber(c.orders)}</td>
                   <td className="num s1-money">{money(c.revenue)}</td>
                   <td className="num">{formatDate(c.lastOrderAt)}</td>
@@ -226,25 +237,30 @@ function OverviewBody({ data, compare, stale, onOpenTab }: { data: Loaded; compa
       </section>
 
       <section className="form-card s1-card s1-span-7" aria-label="Đơn theo trạng thái">
-        <CardHead title="Đơn theo trạng thái" href={`/quan-tri/don-hang?${range}`} linkLabel="Đơn hàng"
-          hint="Số đơn được tạo trong kỳ theo trạng thái hiện tại của đơn, kể cả đơn chưa thanh toán và đơn hủy; không tính đơn Draft. Bấm một trạng thái để mở danh sách đơn." />
+        <CardHead title="Đơn theo trạng thái" href={canOrders ? `/quan-tri/don-hang?${range}` : undefined} linkLabel="Đơn hàng"
+          hint="Số đơn được tạo trong kỳ theo trạng thái hiện tại của đơn, kể cả đơn chưa thanh toán và đơn hủy; không tính đơn Draft. Danh sách đơn yêu cầu quyền xem đơn hàng." />
         {statusTotal === 0 ? <Empty>Không có đơn nào được tạo trong kỳ.</Empty> : (
           <>
             <div className="s1-stack" role="img" aria-label={`Đơn theo trạng thái: ${statusRows.filter((r) => r.orders > 0).map((r) => `${r.label} ${r.orders}`).join(", ")}`}>
               {statusRows.filter((r) => r.orders > 0).map((r) => (
-                <Link key={r.status} href={`/quan-tri/don-hang?status=${r.status}&${range}`} className="s1-seg" title={`${r.label}: ${formatNumber(r.orders)} đơn (${pct(r.orders, statusTotal)})`}
-                  style={{ flexGrow: r.orders, background: `var(--t-${r.tone})` }} aria-label={`${r.label}: ${r.orders} đơn`} />
+                <span key={r.status} className="s1-seg" title={`${r.label}: ${formatNumber(r.orders)} đơn (${pct(r.orders, statusTotal)})`}
+                  style={{ flexGrow: r.orders, background: `var(--t-${r.tone})` }} />
               ))}
             </div>
             <ul className="s1-status-list">
               {statusRows.map((r) => (
                 <li key={r.status} className={r.orders === 0 ? "is-zero" : ""}>
-                  <Link href={`/quan-tri/don-hang?status=${r.status}&${range}`}>
+                  {canOrders ? <Link href={`/quan-tri/don-hang?status=${r.status}&${range}`}>
                     <span className="s1-swatch" style={{ background: `var(--t-${r.tone})` }} aria-hidden="true" />
                     <span className="s1-status-label">{r.label}</span>
                     <span className="s1-status-n">{formatNumber(r.orders)}</span>
                     <span className="s1-status-pct">{pct(r.orders, statusTotal)}</span>
-                  </Link>
+                  </Link> : <span className="s1-status-entry">
+                    <span className="s1-swatch" style={{ background: `var(--t-${r.tone})` }} aria-hidden="true" />
+                    <span className="s1-status-label">{r.label}</span>
+                    <span className="s1-status-n">{formatNumber(r.orders)}</span>
+                    <span className="s1-status-pct">{pct(r.orders, statusTotal)}</span>
+                  </span>}
                 </li>
               ))}
             </ul>
@@ -253,9 +269,9 @@ function OverviewBody({ data, compare, stale, onOpenTab }: { data: Loaded; compa
       </section>
 
       <section className="form-card s1-card s1-span-5" aria-label="Sức khỏe tồn kho">
-        <CardHead title="Sức khỏe tồn kho" href="/quan-tri/ton-kho" linkLabel="Tồn kho"
-          hint="Số SKU hiện tại theo tồn khả dụng: hết hàng là 0, sắp hết là bằng hoặc dưới ngưỡng tối thiểu của SKU, ổn định là trên ngưỡng. Là tình trạng hôm nay, không phụ thuộc kỳ Report." />
-        {!stock || stockTotal === 0 ? <Empty>Chưa lấy được số liệu tồn kho.</Empty> : (
+        <CardHead title="Sức khỏe tồn kho" href={canStock ? "/quan-tri/ton-kho" : undefined} linkLabel="Tồn kho"
+          hint="Số SKU hiện tại theo tồn khả dụng: hết hàng là 0, sắp hết là bằng hoặc dưới ngưỡng tối thiểu của SKU, ổn định là trên ngưỡng. Là tình trạng hôm nay, không phụ thuộc kỳ báo cáo." />
+        {!stock ? <Empty>{data.stockError === "denied" ? t("Không có quyền xem tồn kho.") : t("Không tải được tồn kho.")}</Empty> : stockTotal === 0 ? <Empty>{t("Chưa có SKU trong kho.")}</Empty> : (
           <>
             <div className="s1-stack" role="img" aria-label={`Tồn kho: ${stock.outOfStock} hết hàng, ${stock.lowStock} sắp hết, ${stock.healthyStock} ổn định`}>
               {[{ n: stock.outOfStock, tone: "red", label: "Hết hàng" }, { n: stock.lowStock, tone: "amber", label: "Sắp hết" }, { n: stock.healthyStock, tone: "green", label: "Ổn định" }]

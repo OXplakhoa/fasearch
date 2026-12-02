@@ -1,11 +1,13 @@
 import type { NextRequest } from "next/server";
 import { authCookie, authError, readJsonObject, requireJsonPost } from "@/lib/server/customer-auth";
 import { adminIdentity, BE } from "@/lib/server/admin-bff";
+import { DEMO_READ_ONLY_MESSAGE, DEMO_READ_ONLY_NUMERIC_CODE, isDemoReadOnlyPayload } from "@/lib/demo-guard";
 
 /** Guard codes whose messages are written for staff and may be forwarded verbatim. */
 const STAFF_GUARD = { min: 4401, max: 4408 };
 
-function refusal(status: number, code: number, upstream: string | null, noun: string): { message: string; code: number } {
+function refusal(status: number, code: number, upstream: string | null, noun: string, errorCode?: unknown): { message: string; code: number } {
+  if (isDemoReadOnlyPayload(status, { code, errorCode })) return { message: DEMO_READ_ONLY_MESSAGE, code: DEMO_READ_ONLY_NUMERIC_CODE };
   if (upstream && code >= STAFF_GUARD.min && code <= STAFF_GUARD.max) return { message: upstream, code };
   if (status === 401) return { message: "Phiên quản trị đã hết hạn. Đăng nhập lại rồi thử tiếp.", code: 401 };
   if (status === 403) return { message: `Tài khoản không có quyền xóa ${noun}.`, code: 403 };
@@ -55,13 +57,13 @@ export async function deleteWithReason(
         { headers: { "cache-control": "no-store" } },
       );
     }
-    let payload: { message?: string; code?: number } | null = null;
+    let payload: { message?: string; code?: number; errorCode?: unknown } | null = null;
     try {
-      payload = (await upstream.json()) as { message?: string; code?: number } | null;
+      payload = (await upstream.json()) as { message?: string; code?: number; errorCode?: unknown } | null;
     } catch {
       payload = null;
     }
-    const mapped = refusal(upstream.status, Number(payload?.code ?? 0), payload?.message ?? null, options.noun);
+    const mapped = refusal(upstream.status, Number(payload?.code ?? 0), payload?.message ?? null, options.noun, payload?.errorCode);
     return Response.json({ success: false, code: mapped.code, message: mapped.message, result: null }, {
       status: upstream.status,
       headers: { "cache-control": "no-store" },

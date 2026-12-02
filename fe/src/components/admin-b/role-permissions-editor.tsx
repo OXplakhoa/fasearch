@@ -6,26 +6,15 @@ import { InfoHint } from "./info-hint";
 import { CardSkeleton } from "./skeleton";
 import { useToast } from "./toast";
 import { useAdminIdentity } from "./admin-frame";
-import { getStaffPermissionAudit, getStaffPermissions, saveStaffPermissions, type PermissionAudit, type RolePermissions } from "@/lib/admin-role-permissions-client";
+import { getStaffPermissionAudit, getStaffPermissions, saveStaffPermissions, RolePermissionConflict, type PermissionAudit, type RolePermissions } from "@/lib/admin-role-permissions-client";
 import { formatDateTime } from "@/lib/admin-format";
+import { missingGrantPrerequisite } from "@/lib/admin-roles";
+import { useT } from "@/i18n/provider";
 import "./o1.css";
 
-/** Quyền thao tác cần quyền xem tương ứng thì mới dùng được (mục trên menu bị ẩn khi tắt quyền xem). */
-const NEEDS_VIEW: Record<string, string> = {
-  ORDER_UPDATE_STATUS: "ORDER_VIEW", ORDER_CANCEL: "ORDER_VIEW", ORDER_COLLECT_CASH: "ORDER_VIEW",
-  CUSTOMER_CREATE: "CUSTOMER_VIEW", CUSTOMER_EDIT: "CUSTOMER_VIEW", CUSTOMER_DELETE: "CUSTOMER_VIEW",
-  EMPLOYEE_CREATE: "EMPLOYEE_VIEW", EMPLOYEE_EDIT: "EMPLOYEE_VIEW", EMPLOYEE_DELETE: "EMPLOYEE_VIEW",
-  PRODUCT_EDIT: "PRODUCT_VIEW", PRODUCT_DELETE: "PRODUCT_VIEW", PRODUCT_PUBLISH: "PRODUCT_VIEW", PRODUCT_IMPORT: "PRODUCT_VIEW",
-  CATEGORY_MANAGE: "PRODUCT_VIEW", REVIEW_MODERATE: "PRODUCT_VIEW",
-  INVENTORY_RECEIPT_CREATE: "INVENTORY_VIEW", STOCKTAKE_CREATE: "INVENTORY_VIEW",
-  PROMOTION_MANAGE: "PROMOTION_VIEW", LOYALTY_POLICY_MANAGE: "LOYALTY_POLICY_VIEW", LOYALTY_ADJUST: "CUSTOMER_VIEW",
-  TRASH_RESTORE: "TRASH_VIEW",
-};
-
 const HINTS: Record<string, string> = {
-  POS_USE: "Bán tại quầy cũng cần Xem đơn hàng, Xem khách hàng (tìm khách theo số điện thoại) và Hủy đơn (hủy đơn Draft).",
   ORDER_COLLECT_CASH: "Ghi nhận khách đã trả tiền mặt cho đơn COD đang giao.",
-  DATA_EXPORT: "Chỉ Export được dữ liệu mà Quản lý cũng có quyền xem (sản phẩm, tồn kho, đơn hàng, khách hàng).",
+  DATA_EXPORT: "Chỉ xuất được dữ liệu mà Quản lý cũng có quyền xem (sản phẩm, tồn kho, đơn hàng, khách hàng, báo cáo).",
   LOYALTY_ADJUST: "Quyền mới, mặc định tắt. Cộng/trừ điểm thủ công và tính lại điểm cho đơn thiếu điểm.",
   EMPLOYEE_EDIT: "Quản lý không sửa, xóa hoặc khôi phục được hồ sơ của Quản trị viên và không liên kết tài khoản đăng nhập, kể cả khi bật quyền.",
   TRASH_RESTORE: "Không gồm tab Tài khoản và hồ sơ của Quản trị viên: luôn chỉ Quản trị viên.",
@@ -42,6 +31,7 @@ const ADMIN_ONLY = [
 const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x));
 
 export function RolePermissionsEditor() {
+  const t = useT();
   const toast = useToast();
   const me = useAdminIdentity();
   const [data, setData] = useState<RolePermissions | null>(null);
@@ -54,6 +44,7 @@ export function RolePermissionsEditor() {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [stale, setStale] = useState(false);
   const busyRef = useRef(false);
 
   const loadAudit = useCallback((signal?: AbortSignal) => {
@@ -65,7 +56,7 @@ export function RolePermissionsEditor() {
   useEffect(() => {
     const c = new AbortController();
     getStaffPermissions(c.signal)
-      .then((res) => { if (c.signal.aborted) return; const s = new Set(res.enabled); setData(res); setSaved(s); setDraft(new Set(s)); setError(""); })
+      .then((res) => { if (c.signal.aborted) return; const s = new Set(res.enabled); setData(res); setSaved(s); setDraft(new Set(s)); setError(""); setStale(false); })
       .catch((e) => { if (!c.signal.aborted) setError(e instanceof Error ? e.message : "Không tải được phân quyền."); });
     loadAudit(c.signal);
     return () => c.abort();
@@ -76,7 +67,7 @@ export function RolePermissionsEditor() {
     data?.groups.forEach((g) => g.permissions.forEach((p) => m.set(p.code, p.label)));
     return m;
   }, [data]);
-  const label = useCallback((code: string) => labels.get(code) ?? code, [labels]);
+  const label = useCallback((code: string) => t.text(labels.get(code) ?? code), [labels, t]);
   const order = useMemo(() => data?.groups.flatMap((g) => g.permissions.map((p) => p.code)) ?? [], [data]);
   const added = useMemo(() => order.filter((c) => draft.has(c) && !saved.has(c)), [order, draft, saved]);
   const removed = useMemo(() => order.filter((c) => !draft.has(c) && saved.has(c)), [order, draft, saved]);
@@ -97,15 +88,20 @@ export function RolePermissionsEditor() {
   }
 
   async function save() {
-    if (busyRef.current) return;
+    if (busyRef.current || stale || !data) return;
     busyRef.current = true; setBusy(true); setSaveError("");
     try {
-      const res = await saveStaffPermissions(order.filter((c) => draft.has(c)));
+      const res = await saveStaffPermissions(order.filter((c) => draft.has(c)), data.revision);
       const s = new Set(res.enabled);
       setData(res); setSaved(s); setDraft(new Set(s)); setConfirming(false);
       toast.success(sameSet(s, saved) ? "Không có thay đổi." : "Đã lưu phân quyền Quản lý. Có hiệu lực từ thao tác kế tiếp của họ.");
       loadAudit();
     } catch (e) {
+      if (e instanceof RolePermissionConflict) {
+        setStale(true);
+        setConfirming(false);
+        return;
+      }
       setSaveError(e instanceof Error ? e.message : "Chưa lưu được phân quyền. Thử lại.");
     } finally {
       busyRef.current = false; setBusy(false);
@@ -143,15 +139,14 @@ export function RolePermissionsEditor() {
                 {g.permissions.map((p) => {
                   const on = draft.has(p.code);
                   const changed = on !== saved.has(p.code);
-                  const view = NEEDS_VIEW[p.code];
-                  const orphan = on && view && !draft.has(view);
+                  const missing = missingGrantPrerequisite(p.code, draft);
                   const id = `o1-${p.code}`;
                   return (
                     <tr key={p.code} className={changed ? "o1-changed" : undefined}>
                       <th scope="row">
-                        <label htmlFor={id} className="o1-label">{p.label}</label>
-                        {HINTS[p.code] ? <InfoHint label={`Giải thích: ${p.label}`}>{HINTS[p.code]}</InfoHint> : null}
-                        {orphan ? <span className="o1-warn">Cần bật “{label(view)}” để dùng được</span> : null}
+                        <label htmlFor={id} className="o1-label">{t.text(p.label)}</label>
+                        {HINTS[p.code] ? <InfoHint label={`Giải thích: ${t.text(p.label)}`}>{HINTS[p.code]}</InfoHint> : null}
+                        {missing ? <span className="o1-warn">{t("Cần bật “{0}” để dùng được", [label(missing)])}</span> : null}
                         {changed ? <span className="o1-pill">{on ? "Sẽ bật" : "Sẽ tắt"}</span> : null}
                       </th>
                       <td className="o1-col"><span className="o1-full" aria-label="Quản trị viên: có">✓</span></td>
@@ -169,10 +164,16 @@ export function RolePermissionsEditor() {
         </table>
       </div>
 
+      {stale ? (
+        <div className="catalog-error" role="alert">
+          <p>{t("Phân quyền đã thay đổi. Tải lại trước khi lưu.")}</p>
+          <button className="secondary" type="button" onClick={() => setNonce((n) => n + 1)}>{t("Tải lại phân quyền")}</button>
+        </div>
+      ) : null}
       <div className="action-bar o1-bar" role="region" aria-label="Lưu phân quyền">
         <span className={`o1-dirty${dirty ? " on" : ""}`} role="status">{dirty ? `${added.length + removed.length} thay đổi chưa lưu` : "Không có thay đổi"}</span>
         <button className="secondary" type="button" disabled={!dirty || busy} onClick={() => setDraft(new Set(saved))}>Hoàn tác</button>
-        <button className="primary" type="button" disabled={!dirty || busy} onClick={() => { setSaveError(""); setConfirming(true); }}>Lưu thay đổi</button>
+        <button className="primary" type="button" disabled={!dirty || busy || stale} onClick={() => { setSaveError(""); setConfirming(true); }}>Lưu thay đổi</button>
       </div>
 
       <section className="form-card o1-audit" aria-labelledby="o1-audit-title">

@@ -1,4 +1,5 @@
 /** Thùng rác: chỉ đọc và khôi phục. Không có lời gọi xóa vĩnh viễn nào ở client. */
+import { readBlocker, type TrashBlocker } from "./trash-blocker.ts";
 
 export type TrashKind = "products" | "variants" | "categories" | "customers" | "employees" | "accounts";
 
@@ -39,15 +40,17 @@ export type TrashPage = {
 export class TrashAdminError extends Error {
   status: number;
   code: number;
-  constructor(message: string, status: number, code = 0) {
+  blocker: TrashBlocker | null;
+  constructor(message: string, status: number, code = 0, blocker: TrashBlocker | null = null) {
     super(message);
     this.name = "TrashAdminError";
     this.status = status;
     this.code = code;
+    this.blocker = blocker;
   }
 }
 
-type Envelope<T> = { success?: boolean; message?: string; code?: number; result?: T };
+type Envelope<T> = { success?: boolean; message?: string; code?: number; result?: T; blocker?: unknown };
 
 async function parse<T>(response: Response): Promise<T> {
   let body: Envelope<T> | null = null;
@@ -57,7 +60,7 @@ async function parse<T>(response: Response): Promise<T> {
     body = null;
   }
   if (!response.ok || body?.success !== true) {
-    throw new TrashAdminError(body?.message || "Yêu cầu thùng rác thất bại.", response.status || 502, Number(body?.code ?? 0));
+    throw new TrashAdminError(body?.message || "Yêu cầu thùng rác thất bại.", response.status || 502, Number(body?.code ?? 0), readBlocker(body?.blocker));
   }
   return body.result as T;
 }

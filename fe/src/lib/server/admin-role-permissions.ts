@@ -26,5 +26,9 @@ export async function putStaffPermissions(request: NextRequest): Promise<Respons
   const parsed = await readJsonObject(request); if (!parsed.ok) return parsed.response;
   const list = parsed.body.permissions;
   if (!Array.isArray(list) || list.length > 200 || !list.every((c) => typeof c === "string" && CODE.test(c))) return authError("Danh sách quyền chưa hợp lệ.", 400, "INVALID_PERMISSIONS");
-  return forward(request, PATH, "PUT", { permissions: list });
+  const revision = parsed.body.expectedRevision;
+  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) {
+    return authError("Phiên bản phân quyền chưa hợp lệ.", 400, "INVALID_PERMISSIONS_REVISION");
+  }
+  return forward(request, PATH, "PUT", { permissions: list, expectedRevision: revision });
 }

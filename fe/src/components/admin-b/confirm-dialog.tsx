@@ -1,6 +1,8 @@
 "use client";
 
 import { AdminModal } from "./modal";
+import { useIsDemo } from "./use-admin-role";
+import { DEMO_READ_ONLY_TOOLTIP } from "@/lib/demo-guard";
 
 /**
  * One-step confirmation.
@@ -36,6 +38,7 @@ export function ConfirmDialog({
   onClose: () => void;
   children?: React.ReactNode;
 }) {
+  const isDemo = useIsDemo();
   return (
     <AdminModal
       open={open}
@@ -46,7 +49,7 @@ export function ConfirmDialog({
       footer={
         <>
           <button className="secondary" type="button" disabled={busy} onClick={onClose}>{cancelLabel}</button>
-          <button className={tone === "danger" ? "danger solid" : "primary"} type="button" disabled={busy} aria-busy={busy} onClick={onConfirm}>
+          <button className={tone === "danger" ? "danger solid" : "primary"} type="button" disabled={busy || isDemo} title={isDemo ? DEMO_READ_ONLY_TOOLTIP : undefined} data-demo-tooltip={isDemo ? DEMO_READ_ONLY_TOOLTIP : undefined} aria-busy={busy} onClick={onConfirm}>
             {busy ? "Đang xử lý…" : confirmLabel}
           </button>
         </>

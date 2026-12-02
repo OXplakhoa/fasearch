@@ -2,6 +2,7 @@
 
 import { createPortal } from "react-dom";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { DEMO_READ_ONLY_MESSAGE, DEMO_TOAST_EVENT, installDemoFetchInterceptor } from "@/lib/demo-guard";
 import { Icon } from "./icons";
 
 type ToastKind = "success" | "error";
@@ -66,6 +67,19 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     const id = nextId.current++;
     setItems((list) => [...list.slice(-3), { id, kind, message, leaving: false }]);
   }, []);
+
+  useEffect(() => {
+    const cleanup = installDemoFetchInterceptor();
+    const onDemo = (event: Event) => {
+      const detail = (event as CustomEvent<{ message?: string }>).detail;
+      push("error", detail?.message || DEMO_READ_ONLY_MESSAGE);
+    };
+    window.addEventListener(DEMO_TOAST_EVENT, onDemo);
+    return () => {
+      window.removeEventListener(DEMO_TOAST_EVENT, onDemo);
+      cleanup();
+    };
+  }, [push]);
 
   // A modal dialog makes everything outside itself inert, even the top layer. So while a modal is open
   // the toast stack is rendered inside the newest open dialog, and goes back to the page when it closes.

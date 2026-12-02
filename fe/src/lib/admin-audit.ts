@@ -1,14 +1,16 @@
 export const auditObjects: Record<string, string> = {
   PRODUCT: "Sản phẩm", SKU: "SKU", CATEGORY: "Danh mục", ORDER: "Đơn hàng", INVOICE: "Hóa đơn", PAYMENT: "Thu tiền",
-  RETURN: "Đổi/trả", RETURN_LINE: "Hàng trả", IMPORT_RECEIPT: "Phiếu nhập", EXPORT_RECEIPT: "Phiếu xuất", STOCKTAKE: "Kiểm kê",
+  RETURN: "Đổi/trả", REVIEW: "Đánh giá", RETURN_LINE: "Hàng trả", IMPORT_RECEIPT: "Phiếu nhập", EXPORT_RECEIPT: "Phiếu xuất", STOCKTAKE: "Kiểm kê",
   STOCK: "Tồn kho", IMPORT_LINE: "Chi tiết nhập", EXPORT_LINE: "Chi tiết xuất", STOCKTAKE_LINE: "Chi tiết kiểm kê",
   PROMOTION: "Khuyến mãi", VOUCHER: "Voucher", LOYALTY_POLICY: "Chính sách điểm", LOYALTY_POLICY_VERSION: "Phiên bản điểm",
   LOYALTY_TIER: "Hạng thành viên", PROMOTION_PRODUCT: "Phạm vi khuyến mãi",
+  SALE_CAMPAIGN: "Chiến dịch Sale", SALE_ITEM: "Sản phẩm Sale", PRODUCT_DRAFT: "Bản nháp sản phẩm", AI_SYNC: "Đồng bộ AI",
   LOYALTY_ENTRY: "Giao dịch điểm", CUSTOMER: "Khách hàng", EMPLOYEE: "Nhân sự", ACCOUNT: "Tài khoản", PERMISSION: "Phân quyền",
+  SYSTEM_BACKUP: "Sao lưu hệ thống",
 };
 export const auditActions: Record<string, string> = {
   CREATE: "Tạo mới", UPDATE: "Cập nhật", DELETE: "Xóa", RESTORE: "Khôi phục", STATUS_CHANGE: "Đổi trạng thái",
-  REFUND: "Hoàn tiền", POINT_ADJUST: "Điều chỉnh điểm", PERMISSION_CHANGE: "Đổi quyền",
+  REFUND: "Hoàn tiền", POINT_ADJUST: "Điều chỉnh điểm", PERMISSION_CHANGE: "Đổi quyền", DOWNLOAD: "Tải xuống",
 };
 export type AuditEntry = { id: number; occurredAt: string; actorId: number | null; actorUsername: string; actorRole: string; action: string; objectType: string; objectId: string; objectLabel: string; changes: Record<string, { before: unknown; after: unknown }> };
 export type AuditPage = { content: AuditEntry[]; pageNumber: number; pageSize: number; totalElements: number; totalPages: number; isLast: boolean };

@@ -59,8 +59,8 @@ class ReportError extends Error {
   }
 }
 
-async function callAdmin<T>(path: string): Promise<T> {
-  const response = await fetch(path, { cache: "no-store" });
+async function callAdmin<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(path, { cache: "no-store", signal });
   let envelope: { success?: boolean; message?: string; result?: unknown } | null = null;
   try {
     envelope = (await response.json()) as { success?: boolean; message?: string; result?: unknown };
@@ -100,8 +100,8 @@ function normPoint(raw: unknown): RevenuePoint {
   return { date: req(v.date, isStr, "date"), revenue: req(v.revenue, isNum, "revenue"), orders: req(v.orders, isNum, "orders") };
 }
 
-export async function fetchRevenue(query: string): Promise<RevenueResult> {
-  const result = await callAdmin<unknown>(`/api/admin/reports/revenue?${query}`);
+export async function fetchRevenue(query: string, signal?: AbortSignal): Promise<RevenueResult> {
+  const result = await callAdmin<unknown>(`/api/admin/reports/revenue?${query}`, signal);
   const v = req(result, isObj, "revenue");
   if (!Array.isArray(v.timeline)) throw new ReportError("Phản hồi báo cáo không đúng định dạng (timeline).", 502);
   return { summary: normSummary(v.summary), timeline: v.timeline.map(normPoint), coverage: isObj(v.coverage) ? (v.coverage as RevenueCoverage) : {} };
@@ -160,12 +160,16 @@ export function csvCell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "number") return String(value);
   const safe = /^[=+\-@\t\r\n]/.test(value) ? `'${value}` : value;
-  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  return /[",;\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/** Same Excel format as the BE exports: UTF-8 BOM + ";" so vi-VN Excel opens it in columns. Exported for unit proof. */
+export function csvText(header: string[], rows: Array<Array<string | number | null | undefined>>): string {
+  return "\ufeff" + [header, ...rows].map((r) => r.map(csvCell).join(";")).join("\r\n");
 }
 
 export function downloadCsv(filename: string, header: string[], rows: Array<Array<string | number | null | undefined>>): string {
-  const lines = [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
-  const blob = new Blob(["﻿" + lines], { type: "text/csv;charset=utf-8" });
+  const blob = new Blob([csvText(header, rows)], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -175,4 +179,23 @@ export function downloadCsv(filename: string, header: string[], rows: Array<Arra
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
   return filename;
+}
+
+/** Collect a bounded export only when every reported page is available. */
+export async function collectMovementExport(
+  fetchPage: (page: number) => Promise<MovementResult>,
+  maxPages: number,
+): Promise<MovementRow[]> {
+  const first = await fetchPage(0);
+  if (first.totalPages > maxPages) throw new Error("Bộ lọc có quá nhiều dòng để xuất. Hãy lọc theo SKU.");
+  const items = [...first.items];
+  for (let page = 1; page < first.totalPages; page++) {
+    const part = await fetchPage(page);
+    if (part.totalPages !== first.totalPages || part.totalElements !== first.totalElements || part.page !== page) {
+      throw new Error("Dữ liệu đã thay đổi khi xuất. Hãy thử lại.");
+    }
+    items.push(...part.items);
+  }
+  if (items.length !== first.totalElements) throw new Error("Không lấy đủ dữ liệu để xuất. Hãy thử lại.");
+  return items;
 }

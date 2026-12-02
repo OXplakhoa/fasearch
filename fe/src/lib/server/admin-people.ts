@@ -42,7 +42,7 @@ export async function accountUpdate(request: NextRequest, id: number): Promise<R
   return forward(request, `/api/v1/auth/accounts/${id}`, "PATCH", body);
 }
 function employeeFields(b: Record<string, unknown>, create: boolean): { ok: true; body: Record<string, unknown> } | { ok: false; response: Response } {
-  const firstName = typeof b.firstName === "string" ? b.firstName.trim() : undefined; const lastName = typeof b.lastName === "string" ? b.lastName.trim() : undefined; const phoneNumber = typeof b.phoneNumber === "string" ? b.phoneNumber.trim() : undefined; const cccd = typeof b.cccd === "string" ? b.cccd.trim() : undefined; const gender = typeof b.gender === "string" ? b.gender : undefined; const dob = typeof b.dob === "string" ? b.dob.trim() : undefined; const address = typeof b.address === "string" ? b.address.trim() : undefined; const accountId = b.accountId;
+  const firstName = typeof b.firstName === "string" ? b.firstName.trim() : undefined; const lastName = typeof b.lastName === "string" ? b.lastName.trim() : undefined; const phoneNumber = typeof b.phoneNumber === "string" ? b.phoneNumber.trim() : undefined; const cccd = typeof b.cccd === "string" ? b.cccd.trim() : undefined; const gender = typeof b.gender === "string" ? b.gender : undefined; const dob = typeof b.dob === "string" ? b.dob.trim() : undefined; const address = typeof b.address === "string" ? b.address.trim() : undefined; const accountId = b.accountId; const unlinkAccount = b.unlinkAccount;
   if (create && !lastName) return { ok: false, response: authError("Nhập tên trong hồ sơ nhân sự.", 400, "INVALID_LAST_NAME") };
   if (create && !phoneNumber) return { ok: false, response: authError("Nhập số điện thoại.", 400, "INVALID_PHONE") };
   if (create && !cccd) return { ok: false, response: authError("Nhập CCCD.", 400, "INVALID_CCCD") };
@@ -54,30 +54,30 @@ function employeeFields(b: Record<string, unknown>, create: boolean): { ok: true
   if (dob !== undefined && dob !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(dob)) return { ok: false, response: authError("Ngày sinh phải có dạng YYYY-MM-DD.", 400, "INVALID_DOB") };
   if (address !== undefined && address.length > 255) return { ok: false, response: authError("Địa chỉ tối đa 255 ký tự.", 400, "INVALID_ADDRESS") };
   if (accountId !== undefined && accountId !== null && (typeof accountId !== "number" || !Number.isSafeInteger(accountId) || accountId < 1)) return { ok: false, response: authError("Tài khoản liên kết chưa hợp lệ.", 400, "INVALID_ACCOUNT") };
-  if (accountId === null) return { ok: false, response: authError("Chưa hỗ trợ gỡ liên kết tài khoản.", 400, "UNLINK_UNSUPPORTED") };
-  const body: Record<string, unknown> = {}; if (firstName !== undefined) body.firstName = firstName; if (lastName !== undefined) body.lastName = lastName; if (phoneNumber !== undefined) body.phoneNumber = phoneNumber; if (cccd !== undefined) body.cccd = cccd; if (gender !== undefined && gender !== "") body.gender = gender; if (dob !== undefined && dob !== "") body.dob = dob; if (address !== undefined) body.address = address; if (accountId !== undefined) body.accountId = accountId;
+  if (accountId === null) return { ok: false, response: authError("Dùng thao tác gỡ liên kết để bỏ tài khoản.", 400, "INVALID_ACCOUNT") };
+  if (unlinkAccount !== undefined && typeof unlinkAccount !== "boolean") return { ok: false, response: authError("Yêu cầu gỡ liên kết chưa hợp lệ.", 400, "INVALID_UNLINK") };
+  if (unlinkAccount === true && (create || accountId !== undefined)) return { ok: false, response: authError("Không vừa gỡ vừa liên kết tài khoản.", 400, "INVALID_UNLINK") };
+  const body: Record<string, unknown> = {}; if (firstName !== undefined) body.firstName = firstName; if (lastName !== undefined) body.lastName = lastName; if (phoneNumber !== undefined) body.phoneNumber = phoneNumber; if (cccd !== undefined) body.cccd = cccd; if (gender !== undefined && gender !== "") body.gender = gender; if (dob !== undefined && dob !== "") body.dob = dob; if (address !== undefined) body.address = address; if (accountId !== undefined) body.accountId = accountId; if (unlinkAccount === true) body.unlinkAccount = true;
   return { ok: true, body };
 }
 async function eligibleInternalAccount(token: string, id: number, signal: AbortSignal): Promise<boolean> {
-  for (const role of ["STAFF", "ADMIN"]) {
-    for (let page = 0; page < 20; page++) {
-      try {
-        const response = await fetch(`${BE}/api/v1/auth/accounts?page=${page}&size=50&role=${role}&sort=id,desc`, { headers: { accept: "application/json", authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
-        if (!response.ok) return false;
-        const payload = await response.json() as { result?: { content?: Array<{ id?: number }>; last?: boolean } };
-        const result = payload.result;
-        if (!result || !Array.isArray(result.content)) return false;
-        if (result.content.some((account) => account.id === id)) return true;
-        if (result.last) break;
-      } catch { return false; }
-    }
+  for (let page = 0; page < 40; page++) {
+    try {
+      const response = await fetch(`${BE}/api/v1/auth/accounts?page=${page}&size=50&internal=true&sort=id,desc`, { headers: { accept: "application/json", authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+      if (!response.ok) return false;
+      const payload = await response.json() as { result?: { content?: Array<{ id?: number }>; last?: boolean } };
+      const result = payload.result;
+      if (!result || !Array.isArray(result.content)) return false;
+      if (result.content.some((account) => account.id === id)) return true;
+      if (result.last) return false;
+    } catch { return false; }
   }
   return false;
 }
 export async function employeeList(request: NextRequest, query: URLSearchParams): Promise<Response> { return forward(request, `/api/v1/users/employees?${query}`, "GET", undefined, false); }
 export async function employeeGet(request: NextRequest, id: number): Promise<Response> { return forward(request, `/api/v1/users/employees/${id}`, "GET", undefined, false); }
 export async function employeeCreate(request: NextRequest): Promise<Response> { const guard = requireJsonPost(request); if (guard) return guard; const parsed = await readJsonObject(request); if (!parsed.ok) return parsed.response; const checked = employeeFields(parsed.body, true); if (!checked.ok) return checked.response; const current = await ctx(request, false); if ("response" in current) return current.response; if (current.role !== "ADMIN" && checked.body.accountId !== undefined) return authError("Chỉ Quản trị viên hệ thống được liên kết tài khoản nội bộ.", 403, "ADMIN_REQUIRED"); if (checked.body.accountId !== undefined && !(await eligibleInternalAccount(current.token, checked.body.accountId as number, request.signal))) return authError("Chỉ được liên kết tài khoản Quản lý/Quản trị viên đang tồn tại.", 400, "INVALID_ACCOUNT"); return forward(request, "/api/v1/users/employees", "POST", checked.body, false); }
-export async function employeeUpdate(request: NextRequest, id: number): Promise<Response> { const guard = requireJsonPost(request); if (guard) return guard; const parsed = await readJsonObject(request); if (!parsed.ok) return parsed.response; const checked = employeeFields(parsed.body, false); if (!checked.ok) return checked.response; const current = await ctx(request, false); if ("response" in current) return current.response; if (current.role !== "ADMIN" && checked.body.accountId !== undefined) return authError("Chỉ Quản trị viên hệ thống được liên kết tài khoản nội bộ.", 403, "ADMIN_REQUIRED"); if (checked.body.accountId !== undefined && !(await eligibleInternalAccount(current.token, checked.body.accountId as number, request.signal))) return authError("Chỉ được liên kết tài khoản Quản lý/Quản trị viên đang tồn tại.", 400, "INVALID_ACCOUNT"); return forward(request, `/api/v1/users/employees/${id}`, "PATCH", checked.body, false); }
+export async function employeeUpdate(request: NextRequest, id: number): Promise<Response> { const guard = requireJsonPost(request); if (guard) return guard; const parsed = await readJsonObject(request); if (!parsed.ok) return parsed.response; const checked = employeeFields(parsed.body, false); if (!checked.ok) return checked.response; const current = await ctx(request, false); if ("response" in current) return current.response; if (current.role !== "ADMIN" && (checked.body.accountId !== undefined || checked.body.unlinkAccount === true)) return authError("Chỉ Quản trị viên hệ thống được liên kết tài khoản nội bộ.", 403, "ADMIN_REQUIRED"); if (checked.body.accountId !== undefined && !(await eligibleInternalAccount(current.token, checked.body.accountId as number, request.signal))) return authError("Chỉ được liên kết tài khoản Quản lý/Quản trị viên đang tồn tại.", 400, "INVALID_ACCOUNT"); return forward(request, `/api/v1/users/employees/${id}`, "PATCH", checked.body, false); }
 export function idOf(raw: string): number | null { if (!/^[1-9]\d*$/.test(raw)) return null; const n = Number(raw); return Number.isSafeInteger(n) ? n : null; }
 
 /** Xóa mềm hồ sơ nhân sự kèm lý do; hồ sơ có tài khoản liên kết chỉ ADMIN xóa được (BE quyết định). */

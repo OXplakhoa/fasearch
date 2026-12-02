@@ -1,0 +1,30 @@
+/* Batch 8: order history, drafts worklist, label queue, trash dependencies. */
+.admB .od-history{list-style:none;margin:0;padding:0;display:grid;gap:var(--s-3);}
+.admB .od-history li,.admB .od-history li[class]{color:var(--ink);}
+.admB .od-history li{display:grid;grid-template-columns:12px minmax(0,1fr);gap:var(--s-2);position:relative;}
+.admB .od-history li::before{content:"";width:10px;height:10px;border-radius:50%;margin-top:6px;background:var(--t-gray);box-shadow:0 0 0 3px var(--t-gray-bg);}
+.admB .od-history li:not(:last-child)::after{content:"";position:absolute;left:4.5px;top:20px;bottom:calc(var(--s-3) * -1 + 2px);width:1px;background:var(--line-strong);}
+.admB .od-history li.t-blue::before{background:var(--t-blue);box-shadow:0 0 0 3px var(--t-blue-bg);}
+.admB .od-history li.t-violet::before{background:var(--t-violet);box-shadow:0 0 0 3px var(--t-violet-bg);}
+.admB .od-history li.t-amber::before{background:var(--t-amber);box-shadow:0 0 0 3px var(--t-amber-bg);}
+.admB .od-history li.t-cyan::before{background:var(--t-cyan);box-shadow:0 0 0 3px var(--t-cyan-bg);}
+.admB .od-history li.t-green::before{background:var(--t-green);box-shadow:0 0 0 3px var(--t-green-bg);}
+.admB .od-history li.t-red::before{background:var(--t-red);box-shadow:0 0 0 3px var(--t-red-bg);}
+.admB .od-history li.t-orange::before{background:var(--t-orange);box-shadow:0 0 0 3px var(--t-orange-bg);}
+.admB .od-history-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:var(--s-1) var(--s-3);}
+.admB .od-history-head strong{font-size:14px;}
+.admB .od-history-head time{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;}
+.admB .od-history-who{font-size:12px;color:var(--muted);margin:0;overflow-wrap:anywhere;}
+.admB .od-history-note{margin:var(--s-1) 0 0;font-size:13px;line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere;}
+.admB .tr-refusal{display:grid;gap:var(--s-2);}
+.admB .tr-refusal p{margin:0;}
+.admB .tr-blocker{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center;}
+.admB .dw-pager{display:flex;align-items:center;justify-content:flex-end;gap:var(--s-3);margin-top:var(--s-3);}
+.admB .dw-table .cell-title small{display:block;margin-top:2px;}
+.admB .dr-variants{margin-top:var(--s-4);}
+.admB .dr-variants .catalog-input{min-width:0;width:100%;}
+.admB .dr-variants .dr-stock{max-width:96px;}
+.admB .dw-table .row-actions{flex-wrap:wrap;}
+@media (max-width:720px){
+  .admB .dw-table .row-actions{justify-content:flex-start;}
+}

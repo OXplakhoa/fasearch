@@ -93,3 +93,8 @@ export function formatMoneyOrUnknown(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "Chưa rõ";
   return `${value.toLocaleString("vi-VN")}₫`;
 }
+
+/** Report CSV is built in the browser from data the viewer can already read; it still needs the export permission. */
+export function reportExportAllowed(can: (code: "DATA_EXPORT") => boolean): boolean {
+  return can("DATA_EXPORT");
+}

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdminShellB } from "@/components/admin-b/admin-shell";
 import { AccountForm } from "@/components/admin-b/account-form";
 import { DeleteReasonPanel } from "@/components/admin-b/delete-reason-panel";
@@ -15,47 +15,33 @@ import { deleteAccount, getAccountPage, roleLabel, statusLabel, type InternalAcc
 import { formatDateTime } from "@/lib/admin-format";
 const STATUSES = ["", "ACTIVE", "INACTIVE", "LOCKED"];
 const PAGE_SIZE = 10;
-const FETCH_SIZE = 50;
-const MAX_FETCH_PAGES = 20; // per role, so "Tất cả" is bounded at 1.000 tài khoản mỗi vai trò
 const STATUS_TONE = { ACTIVE: "green", INACTIVE: "gray", LOCKED: "red" } as const;
 export default function InternalAccountsPage() {
   const toast = useToast();
   const [tab, setTab] = useState<"accounts" | "roles">("accounts");
   const me = useAdminIdentity(); const allowed: boolean | null = me ? me.role === "ADMIN" : null;
-  const [rows, setRows] = useState<InternalAccount[]>([]); const [page, setPage] = useState(0); const [total, setTotal] = useState(0); const [serverPages, setServerPages] = useState(1); const [truncated, setTruncated] = useState(false);
+  const [rows, setRows] = useState<InternalAccount[]>([]); const [page, setPage] = useState(0); const [total, setTotal] = useState(0); const [serverPages, setServerPages] = useState(1);
   const [keyword, setKeyword] = useState(""); const [term, setTerm] = useState(""); const [role, setRole] = useState(""); const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [nonce, setNonce] = useState(0);
   const [formOpen, setFormOpen] = useState(false); const [editing, setEditing] = useState<InternalAccount | null>(null); const [formBusy, setFormBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<InternalAccount | null>(null); const [deleteIssue, setDeleteIssue] = useState(""); const [deleteBusy, setDeleteBusy] = useState(false);
   const timer = useRef<number | null>(null);
-  const fetchPage = role ? page : 0; // "Tất cả" pages on the client and must not refetch on a page click
   useEffect(() => {
     if (allowed !== true) return;
     const c = new AbortController();
     // "Tất cả" = Quản lý + Quản trị viên (the BE would otherwise also return customer accounts).
     void Promise.resolve().then(() => { if (!c.signal.aborted) { setLoading(true); setError(""); } });
-    const base = (r: string, p: number, size: number) => { const q = new URLSearchParams({ page: String(p), size: String(size), role: r }); if (term) q.set("keyword", term); if (status) q.set("status", status); return q.toString(); };
-    const run = role
-      // One role: real server paging.
-      ? getAccountPage(base(role, fetchPage, PAGE_SIZE), c.signal).then((res) => ({ list: res.content, total: res.totalElements, pages: Math.max(1, res.totalPages), cut: false }))
-      // Both roles: load every page of each role (bounded), then page on the client with real totals.
-      : Promise.all(["STAFF", "ADMIN"].map(async (r) => {
-        const list: InternalAccount[] = [];
-        let totalElements = 0;
-        for (let p = 0; p < MAX_FETCH_PAGES; p++) {
-          const res = await getAccountPage(base(r, p, FETCH_SIZE), c.signal);
-          totalElements = res.totalElements;
-          list.push(...res.content);
-          if (res.last || res.content.length === 0 || p + 1 >= res.totalPages) return { list, totalElements, cut: false };
-        }
-        return { list, totalElements, cut: list.length < totalElements };
-      })).then((parts) => ({ list: parts.flatMap((x) => x.list).sort((a, b) => b.id - a.id), total: parts.reduce((n, x) => n + x.totalElements, 0), pages: 1, cut: parts.some((x) => x.cut) }));
+    const q = new URLSearchParams({ page: String(page), size: String(PAGE_SIZE) });
+    if (role) q.set("role", role); else q.set("internal", "true");
+    if (term) q.set("keyword", term);
+    if (status) q.set("status", status);
+    const run = getAccountPage(q.toString(), c.signal).then((res) => ({ list: res.content, total: res.totalElements, pages: Math.max(1, res.totalPages) }));
     run
-      .then((res) => { if (!c.signal.aborted) { setRows(res.list); setTotal(res.total); setServerPages(res.pages); setTruncated(res.cut); } })
+      .then((res) => { if (!c.signal.aborted) { setRows(res.list); setTotal(res.total); setServerPages(res.pages); } })
       .catch((e) => { if (!c.signal.aborted) setError(e instanceof Error ? e.message : "Không tải được tài khoản nội bộ."); })
       .finally(() => { if (!c.signal.aborted) setLoading(false); });
     return () => c.abort();
-  }, [allowed, role, status, term, nonce, fetchPage]);
+  }, [allowed, role, status, term, nonce, page]);
   function onType(v: string) { setKeyword(v); if (timer.current) window.clearTimeout(timer.current); timer.current = window.setTimeout(() => { setPage(0); setTerm(v.trim()); }, 350); }
   const filtered = Boolean(keyword || role || status);
   function reset() { if (timer.current) window.clearTimeout(timer.current); setKeyword(""); setTerm(""); setRole(""); setStatus(""); setPage(0); }
@@ -67,9 +53,9 @@ export default function InternalAccountsPage() {
     catch (e) { setDeleteIssue(e instanceof Error && e.message ? e.message : "Chưa xóa được tài khoản. Thử lại."); }
     finally { setDeleteBusy(false); }
   }
-  const totalPages = role ? serverPages : Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const totalPages = serverPages;
   const current = Math.min(page, totalPages - 1);
-  const pageRows = useMemo(() => role ? rows : rows.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE), [rows, current, role]);
+  const pageRows = rows;
   if (allowed === false) return <AdminShellB active="internalAccounts" title="Tài khoản nội bộ"><div className="order-empty" role="alert"><strong>Không có quyền truy cập</strong><p>Chỉ Quản trị viên xem được tài khoản nội bộ.</p></div></AdminShellB>;
   return <AdminShellB active="internalAccounts" title="Tài khoản nội bộ">
     <PageHeader title="Tài khoản nội bộ"
@@ -99,7 +85,6 @@ export default function InternalAccountsPage() {
         <td data-label="Thao tác" className="num"><div className="row-actions end"><button className="secondary btn-sm" type="button" onClick={() => { setEditing(a); setFormOpen(true); }}>Sửa</button>{me?.id === a.id ? null : <button className="danger btn-sm" type="button" disabled={deleteBusy} onClick={() => { setDeleteIssue(""); setDeleteTarget(a); }}>Xóa</button>}</div></td>
       </tr>)}</tbody></table></div> : null}
       {rows.length > 0 ? <Pager page={current} totalPages={totalPages} total={total} unit="tài khoản" onPage={setPage} /> : null}
-      {truncated ? <p className="meta" role="status">Chỉ hiển thị {rows.length} trong {total} tài khoản. Dùng tìm kiếm hoặc lọc để thu hẹp.</p> : null}
     </>}
     </div>
     <AdminModal open={formOpen} title={editing ? `Sửa tài khoản ${editing.username}` : "Tạo tài khoản nội bộ"} size="md" busy={formBusy} onClose={() => { if (!formBusy) { setFormOpen(false); } }}

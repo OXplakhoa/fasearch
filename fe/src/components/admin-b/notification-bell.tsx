@@ -3,9 +3,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AuthIdentity } from "@/lib/customer-auth-client";
 import { hasPermission } from "@/lib/admin-roles";
 import { notificationApi, type BellResult } from "@/lib/notification-client";
+import { useT } from "@/i18n/provider";
 import "./n1.css";
 
 export function NotificationBell({ identity }: { identity: AuthIdentity }) {
+  const t = useT();
   const [data, setData] = useState<BellResult | null>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
@@ -59,7 +61,7 @@ export function NotificationBell({ identity }: { identity: AuthIdentity }) {
           setOpen(false);
           // A document navigation also reopens a return whose detail modal was already closed.
           window.location.assign(item.href);
-        }}>{item.title}<time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString("vi-VN")}</time></a>
+        }}>{t.text(item.title)}<time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString("vi-VN")}</time></a>
         {!item.read ? <button className="text-link" type="button" disabled={busy === item.id} onClick={() => void read(item.id)}>{busy === item.id ? "Đang lưu…" : "Đánh dấu đã đọc"}</button> : <span className="n1-read-label">Đã đọc</span>}
       </li>)}</ul>
     </section> : null}

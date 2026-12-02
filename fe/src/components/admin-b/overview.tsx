@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "@/i18n/provider";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "./icons";
@@ -9,7 +10,7 @@ import { PageHeader } from "./page-header";
 import { CardSkeleton, Skeleton } from "./skeleton";
 import { Num } from "./status-badge";
 import { useAdminCan } from "./use-admin-role";
-import { formatDate, formatDateTime, formatNumber } from "@/lib/admin-format";
+import { formatDateTime, formatNumber } from "@/lib/admin-format";
 import { DateInput } from "@/components/ui/date-input";
 
 type Counts = Record<string, number>;
@@ -93,6 +94,7 @@ function KpiLink({ href, label, value, tone, sub }: { href: string; label: strin
 }
 
 export function OverviewClient() {
+  const t = useT();
   const [stage, setStage] = useState("PENDING");
   const [end, setEnd] = useState(todayLocal());
   const [start, setStart] = useState(() => shift(todayLocal(), -6));
@@ -101,7 +103,7 @@ export function OverviewClient() {
 
   // Quản lý chỉ thấy (và chỉ tải) phần mình được bật quyền xem; ADMIN thấy tất cả.
   const can = useAdminCan(); const canOrders = can("ORDER_VIEW"); const canStock = can("INVENTORY_VIEW"); const canReport = can("REPORT_VIEW");
-  const ov = useLoad<Overview>((signal) => canOrders ? getJson("/api/admin/overview", signal, "Không tải được Dashboard.") : Promise.reject(new Error("Không có quyền")), [canOrders]);
+  const ov = useLoad<Overview>((signal) => canOrders ? getJson("/api/admin/overview", signal, "Không tải được Tổng quan.") : Promise.reject(new Error("Không có quyền")), [canOrders]);
   const stock = useLoad<StockSummary>((signal) => canStock ? getJson("/api/admin/stock-summary?limit=5", signal, "Không tải được tồn kho.") : Promise.reject(new Error("Không có quyền")), [canStock]);
   const rev = useLoad<{ cur: RevenueResult; prev: RevenueResult }>(async () => {
     if (!canReport) throw new Error("Không có quyền");
@@ -147,27 +149,19 @@ export function OverviewClient() {
 
   const hint = "Doanh thu tính theo đơn đã thanh toán, ngày theo giờ Việt Nam; mũi tên so với kỳ trước cùng độ dài. Đơn cần xử lý xếp đơn cũ nhất trước.";
 
-  return <AdminShellB active="overview" title="Dashboard">
-    <PageHeader title="Dashboard" hint={hint} actions={<div className="range-controls">
-      <div className="seg" role="group" aria-label="Khoảng thời gian">{PRESETS.map((p) => <button key={p.id} type="button" aria-pressed={activePreset === p.id} onClick={() => preset(p.days)}>{p.label}</button>)}</div>
-      <div className="range-dates">
-        <DateInput id="ov-start" aria-label="Từ ngày" className="catalog-input" value={start} max={end} onChange={(v) => apply(v, end)} />
-        <span aria-hidden="true">–</span>
-        <DateInput id="ov-end" aria-label="Đến ngày" className="catalog-input" value={end} min={start} onChange={(v) => apply(start, v)} />
-      </div>
-    </div>} />
-    {rangeError ? <p className="catalog-error" role="alert">{rangeError}</p> : null}
-    <div className="kpi-row">
+  return <AdminShellB active="overview" title="Tổng quan">
+    <PageHeader title="Tổng quan" hint={hint} />
+        <div className="kpi-row">
       {canReport ? <RevenueCard cur={rev.data?.cur ?? null} prev={rev.data?.prev ?? null} loading={rev.loading} error={rev.error} retry={rev.retry} /> : null}
       {canOrders ? <KpiLink href="/quan-tri/don-hang" label="Đơn cần xử lý" value={data ? data.queueTotal : null} tone="blue" sub={data ? `trong đó ${formatNumber(counts.PENDING ?? 0)} đơn mới tạo` : "Đang tải"} /> : null}
-      {canStock ? <KpiLink href="/quan-tri/ton-kho" label="Hết hàng" value={stock.data ? stock.data.outOfStock : null} tone="red" sub="SKU không còn khả dụng" /> : null}
-      {canStock ? <KpiLink href="/quan-tri/ton-kho" label="Sắp hết" value={stock.data ? stock.data.lowStock : null} tone="amber" sub="SKU dưới ngưỡng" /> : null}
+      {canStock ? <KpiLink href="/quan-tri/ton-kho?status=OUT_OF_STOCK" label="Hết hàng" value={stock.data ? stock.data.outOfStock : null} tone="red" sub="SKU không còn khả dụng" /> : null}
+      {canStock ? <KpiLink href="/quan-tri/ton-kho?status=LOW_STOCK" label="Sắp hết" value={stock.data ? stock.data.lowStock : null} tone="amber" sub={t("SKU ở ngưỡng hoặc thấp hơn")} /> : null}
     </div>
     <div className="ov-grid">
       <div className="ov-left">
         {canOrders ? <section className="ov-card" aria-labelledby="work-title">
           <div className="ov-card-head">
-            <h2 id="work-title">Đơn cần xử lý</h2>
+            <h2 id="work-title">Đơn cần xử lý</h2><span className="meta ov-now">Hiện tại</span>
             <div className="stage-tabs" role="tablist" aria-label="Trạng thái đơn cần xử lý">{STAGES.map((item, index) => <button key={item.code} id={`tab-${item.code}`} type="button" role="tab" aria-selected={stage === item.code} aria-controls="order-panel" tabIndex={stage === item.code ? 0 : -1} onClick={() => selectStage(item.code)} onKeyDown={(event) => onTabKey(event, index)}>{item.label}<span>{counts[item.code] ?? 0}</span></button>)}</div>
           </div>
           <div id="order-panel" role="tabpanel" aria-labelledby={`tab-${stage}`} className="ov-list">
@@ -181,7 +175,7 @@ export function OverviewClient() {
           {data && stageTotal > 0 ? <div className="ov-foot"><span className="meta">{Math.min(5, queue.length)}/{formatNumber(stageTotal)} đơn {stageInfo?.lower}, cũ nhất trước</span><Link className="text-link" href={`/quan-tri/don-hang?status=${stage}`}>Xem tất cả<Icon name="arrow-right" /></Link></div> : null}
         </section> : null}
         {canStock ? <section className="ov-card" aria-labelledby="stock-title">
-          <div className="ov-card-head"><h2 id="stock-title">Tồn kho cần chú ý</h2><Link className="text-link" href="/quan-tri/ton-kho">Xem tất cả<Icon name="arrow-right" /></Link></div>
+          <div className="ov-card-head"><h2 id="stock-title">Tồn kho cần chú ý</h2><span className="meta ov-now">Hiện tại</span><Link className="text-link" href="/quan-tri/ton-kho?status=ATTENTION&sort=AVAILABLE_ASC">Xem tất cả<Icon name="arrow-right" /></Link></div>
           <div className="ov-list">
             {stock.error ? <Retry title="Không tải được tồn kho" message={stock.error} onRetry={stock.retry} /> : !stock.data ? <div className="ov-skel">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} height={30} />)}</div> : stock.data.exceptions.length === 0 ? <div className="ov-empty"><strong>Tồn kho ổn định</strong></div> : stock.data.exceptions.slice(0, 5).map((r) => { const out = r.availableStock <= 0; const name = `${r.productName}${r.color ? ` · ${r.color}` : ""}${r.size ? ` · ${r.size}` : ""}`; return <Link className="ov-row ov-stock" key={r.skuId} href={`/quan-tri/ton-kho/${r.skuId}`} aria-label={`Mở tồn kho ${name}`}>
               <span className="ov-name" title={name}>{name}</span>
@@ -192,12 +186,21 @@ export function OverviewClient() {
         </section> : null}
       </div>
       {canReport ? <section className="ov-card ov-chart" aria-labelledby="chart-title">
-        <div className="ov-card-head"><h2 id="chart-title">Doanh thu theo ngày</h2><span className="meta">{formatDate(applied.start)} – {formatDate(applied.end)}</span></div>
+        <div className="ov-card-head ov-chart-head"><h2 id="chart-title">Doanh thu theo ngày</h2>
+          <div className="range-controls">
+      <div className="seg" role="group" aria-label="Khoảng thời gian">{PRESETS.map((p) => <button key={p.id} type="button" aria-pressed={activePreset === p.id} onClick={() => preset(p.days)}>{p.label}</button>)}</div>
+      <div className="range-dates">
+        <DateInput id="ov-start" aria-label="Từ ngày" className="catalog-input" value={start} max={end} onChange={(v) => apply(v, end)} />
+        <span aria-hidden="true">–</span>
+        <DateInput id="ov-end" aria-label="Đến ngày" className="catalog-input" value={end} min={start} onChange={(v) => apply(start, v)} />
+      </div>
+    </div></div>
+        {rangeError ? <p className="catalog-error" role="alert">{rangeError}</p> : null}
         <div className="ov-chart-body">
           {rev.error && !rev.data ? <Retry title="Không tải được doanh thu" message={rev.error} onRetry={rev.retry} /> : !rev.data ? <Skeleton height={300} /> : <BarChart title="Doanh thu theo ngày" data={chartData} tone="green" height={350} formatValue={(v) => `${formatNumber(v)} đ`} countUnit="đơn" valueHeader="Doanh thu" />}
         </div>
       </section> : null}
     </div>
-    {!canOrders && !canStock && !canReport ? <div className="order-empty"><strong>Chưa có mục nào để hiển thị</strong><p>Tài khoản Quản lý của bạn chưa được bật quyền xem đơn hàng, tồn kho hoặc Report.</p></div> : null}
+    {!canOrders && !canStock && !canReport ? <div className="order-empty"><strong>Chưa có mục nào để hiển thị</strong><p>Tài khoản Quản lý của bạn chưa được bật quyền xem đơn hàng, tồn kho hoặc báo cáo.</p></div> : null}
   </AdminShellB>;
 }

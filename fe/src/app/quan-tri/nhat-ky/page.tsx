@@ -41,9 +41,12 @@ const fieldNames: Record<string, string> = {
   phien_ban_doanh_so: "Phiên bản doanh số", quyen_loi_changed: "Đổi quyền lợi", hinh_anh_kh_changed: "Đổi ảnh khách hàng",
   hinh_anh_nv_changed: "Đổi ảnh nhân sự", hinh_anh_sp_changed: "Đổi ảnh sản phẩm", delivery_latitude_changed: "Đổi vị trí giao hàng",
   delivery_longitude_changed: "Đổi vị trí giao hàng", cancellation_reason_changed: "Đổi lý do hủy",
+  ten_danh_muc_en: "Tên danh mục (EN)", name_vi: "Tên (VI)", name_en: "Tên (EN)", starts_at: "Bắt đầu", ends_at: "Kết thúc", active: "Đang bật",
+  description_vi_changed: "Đổi mô tả (VI)", description_en_changed: "Đổi mô tả (EN)", product_id: "Mã sản phẩm", sale_price: "Giá Sale", percent_off: "Giảm (%)", quota: "Số lượng giới hạn",
+  trang_thai_ban_nhap: "Trạng thái bản nháp", nguon_url_changed: "Đổi nguồn", so_lan_thu: "Số lần thử",
 };
-const valueLabels: Record<string, string> = { PENDING: "Chờ xác nhận", CONFIRMED: "Đã xác nhận", PACKING: "Đang đóng gói", SHIPPING: "Đang giao", COMPLETED: "Hoàn tất", CANCELLED: "Đã hủy", RETURNED: "Đã trả hàng", ACTIVE: "Hoạt động", INACTIVE: "Ngừng hoạt động", LOCKED: "Đã khóa", DELETED: "Đã xóa", PAID: "Đã thanh toán", UNPAID: "Chưa thanh toán", REFUNDED: "Đã hoàn tiền", ENABLED: "Bật", DISABLED: "Tắt", APPROVED: "Đã duyệt", REJECTED: "Từ chối", RECEIVED: "Đã nhận hàng", HOAT_DONG: "Hoạt động", TAM_DUNG: "Tạm dừng", PENDING_APPROVAL: "Chờ duyệt", PUBLISHED: "Publish", UNPUBLISHED: "Unpublish", DRAFT: "Draft", OUT_OF_STOCK: "Hết hàng", DISCONTINUED: "Ngừng bán", DAMAGED: "Hàng lỗi", PHAN_TRAM: "Phần trăm", SO_TIEN: "Số tiền", FREE_SHIP: "Miễn phí giao hàng", WRONG_SIZE: "Sai kích cỡ", DEFECTIVE: "Lỗi sản phẩm", NOT_AS_DESCRIBED: "Không giống mô tả", CHANGE_MIND: "Đổi ý", OTHER: "Khác", ADJUST: "Điều chỉnh", EARN: "Tích điểm", REDEEM: "Sử dụng điểm", HOLD: "Giữ điểm", RELEASE: "Trả điểm giữ chỗ", OPENING: "Số dư đầu kỳ", RETURN_REVERSE: "Thu hồi điểm trả hàng", RETURN_REDEEM: "Hoàn điểm đã dùng" };
-const moneyFields = new Set(["gia_ban", "tong_tien", "tong_tien_thuc_tra", "refund_amount", "phi_van_chuyen", "tien_giam", "points_discount", "so_tien", "merchandise_amount", "shipping_amount", "gia_nhap", "thanh_tien", "earn_currency_per_point", "redeem_currency_per_point", "nguong_doanh_so"]);
+const valueLabels: Record<string, string> = { PENDING: "Chờ xác nhận", CONFIRMED: "Đã xác nhận", PACKING: "Đang đóng gói", SHIPPING: "Đang giao", COMPLETED: "Hoàn tất", CANCELLED: "Đã hủy", RETURNED: "Đã trả hàng", ACTIVE: "Hoạt động", INACTIVE: "Ngừng hoạt động", LOCKED: "Đã khóa", DELETED: "Đã xóa", PAID: "Đã thanh toán", UNPAID: "Chưa thanh toán", REFUNDED: "Đã hoàn tiền", ENABLED: "Bật", DISABLED: "Tắt", APPROVED: "Đã duyệt", REJECTED: "Từ chối", RECEIVED: "Đã nhận hàng", HOAT_DONG: "Hoạt động", TAM_DUNG: "Tạm dừng", PENDING_APPROVAL: "Chờ duyệt", PUBLISHED: "Publish", UNPUBLISHED: "Unpublish", DRAFT: "Draft", OUT_OF_STOCK: "Hết hàng", DISCONTINUED: "Ngừng bán", DAMAGED: "Hàng lỗi", PHAN_TRAM: "Phần trăm", SO_TIEN: "Số tiền", FREE_SHIP: "Miễn phí giao hàng", WRONG_SIZE: "Sai kích cỡ", DEFECTIVE: "Lỗi sản phẩm", NOT_AS_DESCRIBED: "Không giống mô tả", CHANGE_MIND: "Đổi ý", OTHER: "Khác", ADJUST: "Điều chỉnh", EARN: "Tích điểm", REDEEM: "Sử dụng điểm", HOLD: "Điểm tạm giữ", RELEASE: "Trả điểm giữ chỗ", OPENING: "Số dư đầu kỳ", RETURN_REVERSE: "Thu hồi điểm trả hàng", RETURN_REDEEM: "Hoàn điểm đã dùng" };
+const moneyFields = new Set(["sale_price", "gia_ban", "tong_tien", "tong_tien_thuc_tra", "refund_amount", "phi_van_chuyen", "tien_giam", "points_discount", "so_tien", "merchandise_amount", "shipping_amount", "gia_nhap", "thanh_tien", "earn_currency_per_point", "redeem_currency_per_point", "nguong_doanh_so"]);
 function AuditValue({ field, value }: { field: string; value: unknown }) {
   if (value === null || value === undefined) return <>—</>;
   if (typeof value === "boolean") return <>{value ? "Có" : "Không"}</>;
@@ -84,15 +87,15 @@ export default function AuditPageView() {
     setExportBusy(true);
     try {
       const response = await fetch(`/api/admin/audit/export?${query}`, { cache: "no-store" });
-      if (!response.ok) { const payload = await response.json(); throw new Error(payload.message || "Không Export CSV được."); }
+      if (!response.ok) { const payload = await response.json(); throw new Error(payload.message || "Không Xuất CSV được."); }
       const url = URL.createObjectURL(await response.blob()); const link = document.createElement("a");
       link.href = url; link.download = "activity-log.csv"; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast.success("Đã Export CSV nhật ký hoạt động.");
-    } catch (error) { toast.error(error instanceof Error ? error.message : "Không Export CSV được."); }
+      toast.success("Đã Xuất CSV nhật ký hoạt động.");
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Không Xuất CSV được."); }
     finally { setExportBusy(false); }
   };
   return <AdminShellB active="audit" title="Nhật ký hoạt động"><div className="r3-audit">
-    <PageHeader title="Nhật ký hoạt động" hint="Xem người thực hiện và thay đổi của từng nghiệp vụ. Bộ lọc ngày tính theo giờ Việt Nam." actions={<><button className="secondary" onClick={() => setRefresh(v => v + 1)} disabled={state.busy}>Làm mới</button>{can("DATA_EXPORT") && allowed ? <button className="primary" onClick={() => void exportCsv()} disabled={exportBusy || state.busy}>{exportBusy ? "Đang xuất…" : "Export CSV"}</button> : null}</>} />
+    <PageHeader title="Nhật ký hoạt động" hint="Xem người thực hiện và thay đổi của từng nghiệp vụ. Bộ lọc ngày tính theo giờ Việt Nam." actions={<><button className="secondary" onClick={() => setRefresh(v => v + 1)} disabled={state.busy}>Làm mới</button>{can("DATA_EXPORT") && allowed ? <button className="primary" onClick={() => void exportCsv()} disabled={exportBusy || state.busy}>{exportBusy ? "Đang xuất…" : "Xuất CSV"}</button> : null}</>} />
     {!allowed ? <p role="alert">Bạn không có quyền xem nhật ký hoạt động.</p> : <>
       <div className="r3-audit-filters">
         <label>Tìm đối tượng<input type="search" placeholder="Tên hoặc mã đối tượng" maxLength={200} value={filters.q} onChange={e => change("q", e.target.value)} /></label>

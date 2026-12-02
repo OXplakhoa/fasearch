@@ -1,6 +1,7 @@
 "use client";
 
 import "@/components/admin-b/f5.css";
+import { useT } from "@/i18n/provider";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DateInput } from "@/components/ui/date-input";
 import { AdminShellB } from "@/components/admin-b/admin-shell";
@@ -10,15 +11,16 @@ import { PageHeader } from "@/components/admin-b/page-header";
 import { ReportOverview } from "@/components/admin-b/report-overview";
 import { REPORT_PRESETS, presetOf } from "@/lib/admin-reports-overview";
 import { Pager } from "@/components/admin-b/pagination";
+import { useAdminCan } from "@/components/admin-b/use-admin-role";
 import { CardSkeleton, TableSkeleton } from "@/components/admin-b/skeleton";
 import { Num } from "@/components/admin-b/status-badge";
 import { formatNumber } from "@/lib/admin-format";
 import {
-  downloadCsv, fetchMovement, fetchRevenue, fetchTopProducts,
+  collectMovementExport, downloadCsv, fetchMovement, fetchRevenue, fetchTopProducts,
   type MovementResult, type RevenueResult, type TopProductRow,
 } from "@/lib/reports-client";
 import {
-  buildMovementQuery, buildRevenueQuery, buildTopQuery, normalizeTopN, reportCsvName, validateReportRange,
+  buildMovementQuery, buildRevenueQuery, buildTopQuery, normalizeTopN, reportCsvName, reportExportAllowed, validateReportRange,
   type ReportFilters, type RevenuePeriod, type TopType,
 } from "@/lib/reports";
 
@@ -59,6 +61,9 @@ type Filters = ReportFilters & { topN: number; loaiTop: TopType; thang: string }
 const XNT_EXPORT_MAX_PAGES = 50;
 
 export default function ReportsPage() {
+  const t = useT();
+  const can = useAdminCan();
+  const canExport = reportExportAllowed(can);
   const [tab, setTab] = useState<Tab>("tong-hop");
   const [compare, setCompare] = useState(true);
   const [f, setF] = useState<Filters>({
@@ -104,7 +109,7 @@ export default function ReportsPage() {
       const st = (e as { status?: number })?.status ?? 0;
       setFailure({
         status: st,
-        message: st === 401 ? "Phiên đăng nhập đã hết. Đăng nhập lại." : st === 403 ? "Tài khoản không có quyền xem Report (cần Quản trị viên hoặc Quản lý)." : e instanceof Error ? e.message : "Không tải được báo cáo.",
+        message: st === 401 ? "Phiên đăng nhập đã hết. Đăng nhập lại." : st === 403 ? "Tài khoản không có quyền xem báo cáo (cần Quản trị viên hoặc Quản lý)." : e instanceof Error ? e.message : "Không tải được báo cáo.",
       });
       setTimeout(() => errorRef.current?.focus(), 0);
     } finally {
@@ -144,7 +149,7 @@ export default function ReportsPage() {
   const activePreset = presetOf(f.tuNgay, f.denNgay);
 
   async function csv() {
-    if (!ready || tab === "tong-hop") return;
+    if (!ready || tab === "tong-hop" || !canExport) return;
     setCsvBusy(true);
     setCsvError("");
     try {
@@ -160,22 +165,15 @@ export default function ReportsPage() {
         downloadCsv(name, ["Hạng", "Mã sản phẩm", "Tên sản phẩm", "Danh mục", "SL bán ròng", "Doanh thu ròng", "Tồn khả dụng"],
           ready.sanPham.map((r) => [r.rank, r.productId, r.productName, r.categoryName ?? "", r.totalQuantitySold, r.totalRevenue, r.currentInventory ?? ""]));
       } else if (tab === "xuat-nhap-ton" && ready.xnt) {
-        // The screen shows one page; the file holds every page of the current month and SKU filter (bounded).
-        const items: typeof ready.xnt.items = [];
-        let totalPages = 1;
-        let totalElements = 0;
-        for (let p = 0; p < Math.min(totalPages, XNT_EXPORT_MAX_PAGES); p++) {
-          const part = await fetchMovement(buildMovementQuery({ tuNgay: f.tuNgay, denNgay: f.denNgay, page: p, size: 100, month: f.thang, sku: f.sku }));
-          items.push(...part.items);
-          totalPages = part.totalPages;
-          totalElements = part.totalElements;
-        }
-        if (totalPages > XNT_EXPORT_MAX_PAGES) setCsvError(`File chỉ gồm ${formatNumber(items.length)} dòng đầu trong ${formatNumber(totalElements)} dòng. Lọc theo SKU để lấy phần còn lại.`);
+        const items = await collectMovementExport(
+          (page) => fetchMovement(buildMovementQuery({ tuNgay: f.tuNgay, denNgay: f.denNgay, page, size: 100, month: f.thang, sku: f.sku })),
+          XNT_EXPORT_MAX_PAGES,
+        );
         downloadCsv(name, ["SKU", "TenSP", "Mau", "Co", "MaVach", "Nhap", "Ban", "Hong", "TonHienTai"],
           items.map((r) => [r.skuId, r.productName, r.color ?? "", r.size ?? "", r.barcode ?? "", r.totalImport ?? "", r.totalSold, r.totalDamaged ?? "", r.closingStock ?? ""]));
       }
     } catch (e) {
-      setCsvError(e instanceof Error ? e.message : "Tải CSV thất bại.");
+      setCsvError(e instanceof Error ? t.text(e.message) : "Tải CSV thất bại.");
     } finally {
       setCsvBusy(false);
     }
@@ -190,14 +188,14 @@ export default function ReportsPage() {
       : "Nhập và Hỏng lấy từ phiếu nhập và phiếu xuất hỏng đã hoàn tất trong tháng; Xuất bán lấy từ hóa đơn đã thu, nên hàng hỏng không bị tính hai lần. Không có dữ liệu tồn đầu tháng nên cột này không hiển thị; Tồn cuối là số khả dụng hiện tại, không phải tồn cuối tháng.";
 
   return (
-    <AdminShellB active="reports" title="Report">
+    <AdminShellB active="reports" title="Báo cáo">
       <PageHeader
-        title="Report"
+        title="Báo cáo"
         hint={hint}
-        actions={overviewTab ? undefined : <button className="secondary" type="button" disabled={csvBusy || !ready} onClick={csv} title={tab === "xuat-nhap-ton" ? "Xuất mọi dòng theo bộ lọc hiện tại, không chỉ trang đang xem" : undefined}>{csvBusy ? "Đang export…" : "Export CSV"}</button>}
+        actions={overviewTab || !canExport ? undefined : <button className="secondary" type="button" disabled={csvBusy || !ready} onClick={csv} title={tab === "xuat-nhap-ton" ? "Xuất mọi dòng theo bộ lọc hiện tại, không chỉ trang đang xem" : undefined}>{csvBusy ? "Đang xuất…" : "Xuất CSV"}</button>}
       />
       <div className="rp-toolbar">
-        <div className="stage-tabs report-tabs" role="tablist" aria-label="Loại Report">
+        <div className="stage-tabs report-tabs" role="tablist" aria-label="Loại báo cáo">
           {TABS.map((item, index) => (
             <button
               key={item.key}
@@ -214,7 +212,7 @@ export default function ReportsPage() {
             </button>
           ))}
         </div>
-        <div className="rp-filters" role="group" aria-label="Bộ lọc Report">
+        <div className="rp-filters" role="group" aria-label="Bộ lọc báo cáo">
           <div className="seg" role="group" aria-label="Khoảng thời gian">
             {PRESETS.map((p) => (
               <button key={p.id} type="button" aria-pressed={activePreset === p.id} onClick={() => { const [a, b] = p.range(); setF((prev) => ({ ...prev, tuNgay: a, denNgay: b, page: 0 })); }}>{p.label}</button>
@@ -262,7 +260,7 @@ export default function ReportsPage() {
         {overviewTab && !rangeError ? <ReportOverview from={f.tuNgay} to={f.denNgay} compare={compare} onOpenTab={(t) => setTab(t)} /> : null}
         {!overviewTab && failure ? (
           <div ref={errorRef} tabIndex={-1} className="order-empty" role="alert">
-            <strong>Không tải được Report</strong>
+            <strong>Không tải được báo cáo</strong>
             <p>{failure.message}</p>
             <button className="secondary" type="button" onClick={load}>Thử lại</button>
           </div>

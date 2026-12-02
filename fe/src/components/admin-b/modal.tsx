@@ -24,6 +24,7 @@ export function AdminModal({
   onClose,
   footer,
   busy = false,
+  closeLabel = "Đóng",
   headerActions,
   children,
 }: {
@@ -34,6 +35,7 @@ export function AdminModal({
   onClose: () => void;
   footer?: React.ReactNode;
   busy?: boolean;
+  closeLabel?: string;
   headerActions?: React.ReactNode;
   children?: React.ReactNode;
 }) {
@@ -82,7 +84,7 @@ export function AdminModal({
             </div>
             <div className="adm-modal-head-actions">
               {headerActions}
-              <button className="icon-btn" type="button" aria-label="Đóng" disabled={busy} onClick={onClose}><Icon name="x" size={18} /></button>
+              <button className="icon-btn" type="button" aria-label={closeLabel} disabled={busy} onClick={onClose}><Icon name="x" size={18} /></button>
             </div>
           </header>
           <div className="adm-modal-body">{children}</div>

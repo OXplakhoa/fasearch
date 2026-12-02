@@ -3369,3 +3369,74 @@ html[data-admin-theme="dark"]:has(.admB) body{background:#171c2b;}
   .admB .action-bar{flex-wrap:wrap;padding:var(--s-2) var(--s-3);}
   .admB .action-bar .pf-dirty:not(.on){display:none;}
 }
+
+/* Demo read-only badge and disabled-action tooltip. */
+.admB .demo-badge{
+  display:inline-flex;
+  align-items:center;
+  height:20px;
+  padding:0 7px;
+  border-radius:999px;
+  background:var(--accent-bg);
+  border:1px solid var(--accent-border);
+  color:var(--accent);
+  font-size:11px;
+  font-weight:600;
+  line-height:1;
+  letter-spacing:0.01em;
+}
+.admB [data-demo-tooltip]{
+  position:relative;
+  pointer-events:auto;
+  cursor:not-allowed;
+}
+.admB [data-demo-tooltip]::after{
+  content:attr(data-demo-tooltip);
+  position:absolute;
+  left:50%;
+  bottom:calc(100% + 8px);
+  transform:translateX(-50%) translateY(2px);
+  padding:5px 9px;
+  border-radius:6px;
+  background:#151a28;
+  color:#f5f7fb;
+  border:1px solid rgba(255,255,255,0.12);
+  box-shadow:var(--shadow-popover);
+  font-size:12px;
+  font-weight:500;
+  line-height:1.3;
+  white-space:nowrap;
+  width:max-content;
+  max-width:min(280px,calc(100vw - 32px));
+  display:none;
+  opacity:0;
+  pointer-events:none;
+  z-index:40;
+  transition:opacity 120ms ease,transform 120ms ease,display 120ms allow-discrete;
+}
+.admB.dark [data-demo-tooltip]::after,
+html[data-admin-theme="dark"] .admB [data-demo-tooltip]::after{
+  background:#f4f6fa;
+  color:#151a28;
+  border-color:rgba(27,32,48,0.15);
+}
+.admB [data-demo-tooltip]:hover::after,
+.admB [data-demo-tooltip]:focus-visible::after{
+  display:block;
+  opacity:1;
+  transform:translateX(-50%) translateY(0);
+}
+@starting-style{
+  .admB [data-demo-tooltip]:hover::after,
+  .admB [data-demo-tooltip]:focus-visible::after{opacity:0;transform:translateX(-50%) translateY(2px);}
+}
+@media (prefers-reduced-motion:reduce){
+  .admB [data-demo-tooltip]::after{transition:none;}
+}
+html[data-motion="off"] .admB [data-demo-tooltip]::after{transition:none;}
+.admB .ov-card-head h2 + .ov-now{margin-right:auto;}
+.admB .ov-chart-head{flex-wrap:wrap;padding-top:var(--s-2);padding-bottom:var(--s-2);}
+@media (max-width:680px){
+  .admB .orders-filters,.admB .status-pills{min-width:0;max-width:calc(100% + var(--s-4) * 2);}
+}
+

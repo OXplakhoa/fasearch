@@ -1,5 +1,7 @@
 "use client";
 
+import "@/components/admin-b/b8.css";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminShellB } from "@/components/admin-b/admin-shell";
 import { Pager } from "@/components/admin-b/pagination";
@@ -9,12 +11,16 @@ import { TableSkeleton } from "@/components/admin-b/skeleton";
 import { useToast } from "@/components/admin-b/toast";
 import { StatusBadge } from "@/components/admin-b/status-badge";
 import { useAdminRole, useAdminCan } from "@/components/admin-b/use-admin-role";
+import { useAdminIdentity } from "@/components/admin-b/admin-frame";
+import { useT } from "@/i18n/provider";
+import { blockerTarget, type TrashBlocker } from "@/lib/trash-blocker";
 import { roleLabel, statusLabel } from "@/lib/admin-people-client";
 import { formatDateTime } from "@/lib/admin-format";
 import {
   deletedByLabel,
   getTrashPage,
   restoreTrashItem,
+  TrashAdminError,
   type TrashItem,
   type TrashKind,
   type TrashPage,
@@ -104,6 +110,19 @@ function restoreNotice(item: TrashItem, kind: TrashKind): string {
   return `Đã khôi phục "${itemName(item, kind)}".`;
 }
 
+function BlockerAction({ blocker, role, permissions, onTab }: {
+  blocker: TrashBlocker; role: string | null; permissions: readonly string[] | undefined; onTab: (tab: TrashKind) => void;
+}) {
+  const t = useT();
+  const target = blockerTarget(blocker, role, permissions);
+  const name = blocker.kind === "PRODUCT" ? t("Sản phẩm") : blocker.kind === "VARIANT" ? "SKU" : blocker.kind === "CATEGORY" ? t("Danh mục")
+    : blocker.kind === "CUSTOMER" ? t("Khách hàng") : blocker.kind === "EMPLOYEE" ? t("Nhân sự") : t("Tài khoản");
+  const label = `${name} #${blocker.id}`;
+  if (!target) return <p className="tr-blocker meta">{label} · {t("Không đủ quyền mở")}</p>;
+  if (target.type === "tab") return <p className="tr-blocker"><button type="button" className="secondary btn-sm" onClick={() => onTab(target.tab)}>{t("Mở thùng rác")}: {label}</button></p>;
+  return <p className="tr-blocker"><Link className="secondary btn-sm" href={target.href}>{t("Mở")}: {label}</Link></p>;
+}
+
 export default function AdminTrashPage() {
   const role = useAdminRole(); const can = useAdminCan();
   const tabs = useMemo(() => ALL_TABS.filter((tab) => !tab.adminOnly || role === "ADMIN"), [role]);
@@ -112,6 +131,8 @@ export default function AdminTrashPage() {
   const [data, setData] = useState<TrashPage | null>(null);
   const [error, setError] = useState("");
   const [refusal, setRefusal] = useState("");
+  const [blocker, setBlocker] = useState<TrashBlocker | null>(null);
+  const identity = useAdminIdentity();
   const [confirming, setConfirming] = useState<TrashItem | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -172,6 +193,7 @@ export default function AdminTrashPage() {
     if (busyId !== null) return;
     setBusyId(item.id);
     setRefusal("");
+    setBlocker(null);
     try {
       await restoreTrashItem(kind, item.id);
       setConfirming(null);
@@ -183,6 +205,8 @@ export default function AdminTrashPage() {
           ? `Không khôi phục được "${itemName(item, kind)}": ${failure.message}`
           : `Không khôi phục được "${itemName(item, kind)}".`,
       );
+      const found = failure instanceof TrashAdminError ? failure.blocker : null;
+      if (found) { setBlocker(found); setConfirming(null); }
     } finally {
       setBusyId(null);
     }
@@ -225,7 +249,10 @@ export default function AdminTrashPage() {
           </button>
         </div>
       ) : null}
-      {refusal && !confirming ? <p className="catalog-error" role="alert">{refusal}</p> : null}
+      {refusal && !confirming ? <div className="catalog-error tr-refusal" role="alert">
+        <p>{refusal}</p>
+        {blocker ? <BlockerAction blocker={blocker} role={identity?.role ?? null} permissions={identity?.permissions} onTab={(tab) => changeTab(tab)} /> : null}
+      </div> : null}
 
       <ConfirmDialog
         open={confirming !== null}

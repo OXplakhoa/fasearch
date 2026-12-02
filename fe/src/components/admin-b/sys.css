@@ -1,0 +1,564 @@
+/* System health & backup/restore (ADMIN only). Scoped under .admB. */
+
+.admB .sys-wrap {
+  display: grid;
+  gap: var(--s-4);
+}
+
+.admB .sys-refresh-note {
+  font-size: var(--meta-size);
+  line-height: var(--meta-lh);
+  color: var(--muted);
+  margin-right: var(--s-2);
+}
+
+.admB .sys-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-3);
+}
+
+.admB .sys-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: var(--s-4);
+  min-width: 0;
+  display: grid;
+  gap: var(--s-2);
+  align-content: start;
+}
+
+.admB .sys-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  color: var(--muted);
+  font-size: var(--meta-size);
+  line-height: var(--meta-lh);
+  font-weight: 500;
+}
+
+.admB .sys-card-head .icon {
+  color: var(--muted);
+  flex: none;
+}
+
+.admB .sys-metric-val {
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.admB .sys-metric-sub {
+  font-size: var(--meta-size);
+  line-height: var(--meta-lh);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums lining-nums;
+  overflow-wrap: anywhere;
+}
+
+.admB .sys-meter {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--subtle);
+  overflow: hidden;
+}
+
+.admB .sys-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 220ms var(--ease-out);
+}
+
+.admB .sys-meter > span.ok {
+  background: var(--success);
+}
+
+.admB .sys-meter > span.low {
+  background: var(--warning);
+}
+
+.admB .sys-meter > span.out {
+  background: var(--danger);
+}
+
+.admB .sys-disk-list {
+  display: grid;
+  gap: var(--s-2);
+}
+
+.admB .sys-disk-item {
+  display: grid;
+  gap: 4px;
+}
+
+.admB .sys-disk-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--s-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.admB .sys-disk-row strong {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.admB .sys-disk-row span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.admB .sys-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: var(--s-4);
+  align-items: start;
+}
+
+.admB .sys-stack {
+  display: grid;
+  gap: var(--s-4);
+  min-width: 0;
+}
+
+.admB .sys-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.admB .sys-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.admB .sys-panel-head h2 {
+  font-size: var(--h3-size);
+  line-height: var(--h3-lh);
+  font-weight: 600;
+}
+
+.admB .sys-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.admB .sys-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: var(--table-size);
+  line-height: var(--table-lh);
+}
+
+.admB .sys-table th,
+.admB .sys-table td {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.admB .sys-table thead th {
+  background: var(--subtle);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.admB .sys-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.admB .sys-table td.num,
+.admB .sys-table th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+}
+
+.admB .sys-table .sys-file {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.admB .sys-table td.nowrap,
+.admB .sys-table th.nowrap {
+  white-space: nowrap;
+}
+
+.admB .sys-table .sys-err {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.admB .sys-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.admB .sys-actions .btn-sm {
+  white-space: nowrap;
+}
+
+.admB .sys-table th.actions-col {
+  text-align: right;
+}
+
+.admB .sys-dl {
+  margin: 0;
+  padding: var(--s-2) var(--s-4);
+  display: grid;
+}
+
+.admB .sys-dl-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.admB .sys-dl-row:last-child {
+  border-bottom: 0;
+}
+
+.admB .sys-dl-row dt {
+  color: var(--muted);
+}
+
+.admB .sys-dl-row dd {
+  margin: 0;
+  font-weight: 500;
+  color: var(--ink);
+  text-align: right;
+  font-variant-numeric: tabular-nums lining-nums;
+  overflow-wrap: anywhere;
+}
+
+.admB .sys-integrations {
+  padding: var(--s-2) var(--s-4);
+  display: grid;
+}
+
+.admB .sys-int-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.admB .sys-int-row:last-child {
+  border-bottom: 0;
+}
+
+.admB .sys-int-name {
+  display: grid;
+  gap: 2px;
+}
+
+.admB .sys-int-name strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.admB .sys-int-name small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.admB .sys-restore-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.admB .sys-restore-banner.running {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+}
+
+.admB .sys-restore-banner.completed {
+  border-color: var(--success);
+  background: var(--success-bg);
+}
+
+.admB .sys-restore-banner.failed {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.admB .sys-restore-banner-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.admB .sys-restore-banner-info strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.admB .sys-restore-banner-info small {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.admB .sys-warn {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--warning);
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.admB .sys-form {
+  display: grid;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+}
+
+.admB .sys-form label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.admB .sys-form input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.admB .sys-steps {
+  list-style: none;
+  margin: var(--s-3) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-2);
+}
+
+.admB .sys-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--subtle);
+  font-size: 13px;
+}
+
+.admB .sys-step.active {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+}
+
+.admB .sys-step.done {
+  border-color: var(--success);
+}
+
+.admB .sys-empty {
+  padding: var(--s-6) var(--s-4);
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 1120px) {
+  .admB .sys-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admB .sys-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .admB .sys-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admB .sys-services-table thead,
+  .admB .sys-backups-table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .admB .sys-services-table,
+  .admB .sys-services-table tbody,
+  .admB .sys-services-table tr,
+  .admB .sys-services-table td {
+    display: block;
+    width: 100%;
+  }
+  .admB .sys-services-table tr {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 10px;
+    align-items: center;
+  }
+  .admB .sys-services-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .admB .sys-services-table td {
+    padding: 0;
+    border-bottom: 0;
+  }
+  .admB .sys-services-table td.sys-svc-name {
+    grid-column: 1;
+  }
+  .admB .sys-services-table td.sys-svc-status {
+    grid-column: 2;
+    justify-self: end;
+  }
+  .admB .sys-services-table td.sys-svc-latency {
+    grid-column: 1;
+    text-align: left;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .admB .sys-services-table td.sys-svc-detail {
+    grid-column: 2;
+    justify-self: end;
+    text-align: right;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+
+  .admB .sys-backups-table,
+  .admB .sys-backups-table tbody,
+  .admB .sys-backups-table tr,
+  .admB .sys-backups-table td {
+    display: block;
+    width: 100%;
+  }
+  .admB .sys-backups-table tr {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 8px 10px;
+    align-items: center;
+  }
+  .admB .sys-backups-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .admB .sys-backups-table td {
+    padding: 0;
+    border-bottom: 0;
+    white-space: normal;
+  }
+  .admB .sys-backups-table td.sys-bk-file {
+    grid-column: 1 / -1;
+  }
+  .admB .sys-backups-table td.sys-bk-kind {
+    grid-column: 1;
+    width: auto;
+  }
+  .admB .sys-backups-table td.sys-bk-status {
+    grid-column: 2;
+    width: auto;
+  }
+  .admB .sys-backups-table td.sys-bk-size {
+    grid-column: 3;
+    width: auto;
+    text-align: right;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .admB .sys-backups-table td.sys-bk-by {
+    grid-column: 1 / 3;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .admB .sys-backups-table td.sys-bk-time {
+    grid-column: 3;
+    text-align: right;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .admB .sys-backups-table td.sys-bk-actions {
+    grid-column: 1 / -1;
+    margin-top: 2px;
+  }
+  .admB .sys-backups-table td.sys-bk-empty {
+    grid-column: 1 / -1;
+  }
+  .admB .sys-actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admB .sys-meter > span {
+    transition: none;
+  }
+}
+
+html[data-motion="off"] .admB .sys-meter > span {
+  transition: none;
+}
+
+.admB .sys-wrap[hidden] {
+  display: none;
+}
+
+.admB .sys-poll-error {
+  color: var(--danger);
+  margin: 0;
+  font-size: 13px;
+}

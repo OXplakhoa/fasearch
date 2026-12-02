@@ -3,7 +3,7 @@
 import { useContext, useLayoutEffect } from "react";
 import { AdminTitleContext } from "./admin-frame";
 
-type ActiveKey = "overview" | "orders" | "customers" | "employees" | "internalAccounts" | "products" | "categories" | "stock" | "imports" | "exports" | "stocktakes" | "promotions" | "loyalty" | "reports" | "audit" | "trash";
+type ActiveKey = "overview" | "orders" | "customers" | "employees" | "internalAccounts" | "products" | "categories" | "stock" | "imports" | "exports" | "stocktakes" | "promotions" | "loyalty" | "reports" | "audit" | "trash" | "system";
 
 /**
  * Thin page wrapper. The persistent frame (auth, theme, sidebar, appbar, toasts) lives in

@@ -1,6 +1,8 @@
 "use client";
 
 import { AdminModal } from "./modal";
+import { useIsDemo } from "./use-admin-role";
+import { DEMO_READ_ONLY_TOOLTIP } from "@/lib/demo-guard";
 
 /**
  * Hộp thoại xóa mềm dùng chung cho sản phẩm, SKU và danh mục.
@@ -31,6 +33,7 @@ export function DeleteReasonPanel({
   onConfirm: (reason: string) => void;
   alternative?: { label: string; hint: string; onClick: () => void };
 }) {
+  const isDemo = useIsDemo();
   const id = "delete-reason";
   return (
     <AdminModal
@@ -43,12 +46,12 @@ export function DeleteReasonPanel({
       footer={
         <>
           {alternative ? (
-            <button className="secondary" type="button" disabled={busy} onClick={alternative.onClick} title={alternative.hint} style={{ marginRight: "auto" }}>
+            <button className="secondary" type="button" disabled={busy || isDemo} title={isDemo ? DEMO_READ_ONLY_TOOLTIP : alternative.hint} data-demo-tooltip={isDemo ? DEMO_READ_ONLY_TOOLTIP : undefined} onClick={alternative.onClick} style={{ marginRight: "auto" }}>
               {alternative.label}
             </button>
           ) : null}
           <button className="secondary" type="button" onClick={onClose} disabled={busy}>Hủy</button>
-          <button className="danger solid" type="submit" form="delete-reason-form" disabled={busy}>
+          <button className="danger solid" type="submit" form="delete-reason-form" disabled={busy || isDemo} title={isDemo ? DEMO_READ_ONLY_TOOLTIP : undefined} data-demo-tooltip={isDemo ? DEMO_READ_ONLY_TOOLTIP : undefined}>
             {busy ? "Đang xử lý…" : "Xóa và chuyển vào thùng rác"}
           </button>
         </>
