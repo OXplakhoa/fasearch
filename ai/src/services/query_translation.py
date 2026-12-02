@@ -1,7 +1,7 @@
-"""Dịch câu query tiếng Việt sang tiếng Anh trước khi encode CLIP.
+"""Dịch truy vấn tiếng Việt và tiếng Nhật sang tiếng Anh trước khi mã hóa CLIP.
 
 Luồng (theo TASK ai-vi-translate-20261105, đại diện duyệt offline mặc định):
-  1. Phát hiện ngôn ngữ: tiếng Việt nếu có dấu HOẶC chứa token Việt
+  1. Phát hiện tiếng Nhật qua kana hoặc kanji. Phát hiện tiếng Việt nếu có dấu HOẶC chứa token Việt
      không dấu thường gặp (``ao``, ``quan``, ``giay``, ``vay``, ``mau`` ...).
      Tiếng Anh/ngôn ngữ khác giữ nguyên.
   2. Glossary thời trang (file data ``fashion_glossary_vi_en.json``, dễ mở rộng):
@@ -10,6 +10,7 @@ Luồng (theo TASK ai-vi-translate-20261105, đại diện duyệt offline mặc
      như "red cap" vì alias ``cap``/``cặp`` nghĩa là bag).
   3. Phần còn lại dịch bằng MarianMT ``Helsinki-NLP/opus-mt-vi-en`` (CPU,
      lazy-load một lần, có timeout guard); cache LRU theo query chuẩn hóa.
+     Truy vấn tiếng Nhật dùng MarianMT ``Helsinki-NLP/opus-mt-ja-en``.
   4. Dùng text tiếng Anh cho CLIP text search và phần text multimodal.
      Response bổ sung field non-breaking ``translated_query``/``query_language``.
   5. Lỗi/timeout -> fallback về query gốc, KHÔNG bao giờ 500.
@@ -19,7 +20,8 @@ Cờ cấu hình qua env:
   Chế độ ``google`` đọc ``GOOGLE_TRANSLATE_API_KEY`` từ env nếu có
   (đã cài adapter nhưng mặc định TẮT; không gọi khi thiếu key).
   ``QUERY_TRANSLATION_TIMEOUT_S`` (mặc định 20), ``QUERY_TRANSLATION_MODEL``
-  (mặc định Helsinki-NLP/opus-mt-vi-en), ``QUERY_TRANSLATION_CACHE_SIZE``.
+  (mặc định Helsinki-NLP/opus-mt-vi-en), ``QUERY_TRANSLATION_JA_MODEL``
+  (mặc định Helsinki-NLP/opus-mt-ja-en), ``QUERY_TRANSLATION_CACHE_SIZE``.
 """
 
 import json
@@ -31,13 +33,17 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Dict, List, Literal, Optional, Tuple
+
+if TYPE_CHECKING:
+    from transformers import MarianMTModel, MarianTokenizer
 
 logger = logging.getLogger(__name__)
 
 GLOSSARY_PATH = Path(__file__).resolve().parent / "fashion_glossary_vi_en.json"
 
 DEFAULT_MT_MODEL = "Helsinki-NLP/opus-mt-vi-en"
+DEFAULT_JA_MT_MODEL = "Helsinki-NLP/opus-mt-ja-en"
 DEFAULT_TIMEOUT_S = 20.0
 DEFAULT_CACHE_SIZE = 512
 
@@ -58,6 +64,11 @@ _VI_DIACRITIC_RE = re.compile(
     r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]",
     re.IGNORECASE,
 )
+_JA_SCRIPT_RE = re.compile(
+    r"[\u3041-\u309f\u30a1-\u30ff\uff66-\uff9f\u31f0-\u31ff"
+    r"\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
+    r"\U00020000-\U0002ebef\U0002f800-\U0002fa1f\U00030000-\U000323af]"
+)
 
 
 @dataclass(frozen=True)
@@ -66,7 +77,7 @@ class QueryTranslation:
 
     original_query: str
     translated_query: str
-    query_language: str  # "vi" | "en"
+    query_language: Literal["vi", "en", "ja"]
     engine: str  # off|passthrough|glossary|offline|google|fallback
 
 
@@ -74,11 +85,13 @@ def _normalize(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "").strip())
 
 
-def detect_query_language(query: str) -> str:
-    """Trả về "vi" nếu có dấu tiếng Việt hoặc token Việt không dấu; else "en"."""
+def detect_query_language(query: str) -> Literal["vi", "en", "ja"]:
+    """Nhận diện tiếng Nhật qua kana hoặc kanji và tiếng Việt qua dấu hoặc từ khóa."""
     text = _normalize(query)
     if not text:
         return "en"
+    if _JA_SCRIPT_RE.search(text):
+        return "ja"
     if _VI_DIACRITIC_RE.search(text):
         return "vi"
     tokens = set(re.findall(r"[a-z0-9]+", text.lower()))
@@ -209,69 +222,66 @@ def translation_timeout() -> float:
         return DEFAULT_TIMEOUT_S
 
 
-def translation_model_id() -> str:
+def translation_model_id(language: Literal["vi", "ja"] = "vi") -> str:
+    if language == "ja":
+        return os.getenv("QUERY_TRANSLATION_JA_MODEL", DEFAULT_JA_MT_MODEL).strip() or DEFAULT_JA_MT_MODEL
     return os.getenv("QUERY_TRANSLATION_MODEL", DEFAULT_MT_MODEL).strip() or DEFAULT_MT_MODEL
 
 
 # ---- MarianMT (lazy, CPU, timeout guard) ----
 
-_mt_tokenizer = None
-_mt_model = None
+_mt_models: Dict[str, Optional[Tuple["MarianTokenizer", "MarianMTModel"]]] = {}
 _mt_lock = threading.Lock()
-_mt_failed = False
 
 
 def _offline_env() -> bool:
     return os.getenv("HF_HUB_OFFLINE", "") == "1" or os.getenv("TRANSFORMERS_OFFLINE", "") == "1"
 
 
-def _load_marianmt() -> bool:
-    """Nạp model một lần. Trả về True nếu sẵn sàng; False -> caller fallback."""
-    global _mt_tokenizer, _mt_model, _mt_failed
-    if _mt_model is not None:
-        return True
-    if _mt_failed:
-        return False
+def _load_marianmt(model_id: Optional[str] = None) -> Optional[Tuple["MarianTokenizer", "MarianMTModel"]]:
+    """Nạp từng mô hình một lần và ghi nhớ lỗi tải trong vòng đời tiến trình."""
+    resolved_id = model_id or translation_model_id("vi")
     with _mt_lock:
-        if _mt_model is not None:
-            return True
-        if _mt_failed:
-            return False
+        if resolved_id in _mt_models:
+            return _mt_models[resolved_id]
         try:
             from transformers import MarianMTModel, MarianTokenizer
 
-            model_id = translation_model_id()
             kwargs = {"local_files_only": True} if _offline_env() else {}
-            _mt_tokenizer = MarianTokenizer.from_pretrained(model_id, **kwargs)
-            _mt_model = MarianMTModel.from_pretrained(model_id, **kwargs)
-            _mt_model.eval()
+            tokenizer = MarianTokenizer.from_pretrained(resolved_id, **kwargs)
+            model = MarianMTModel.from_pretrained(resolved_id, **kwargs)
+            model.eval()
             try:
                 import torch  # noqa: F401  (giữ nguyên hành vi: thiếu torch -> bỏ qua .to)
 
-                _mt_model.to("cpu")
+                model.to("cpu")
             except Exception:
                 pass
-            logger.info(f"[*] Đã nạp model dịch {model_id} (CPU)")
-            return True
+            _mt_models[resolved_id] = (tokenizer, model)
+            logger.info(f"[*] Đã nạp model dịch {resolved_id} (CPU)")
         except Exception as e:
-            _mt_failed = True
+            _mt_models[resolved_id] = None
             logger.warning(f"Dịch offline không khả dụng ({e}); fallback query gốc")
-            return False
+        return _mt_models[resolved_id]
 
 
-def _marian_translate(text: str, timeout: float) -> Optional[str]:
-    if not _load_marianmt():
+def _marian_translate(
+    text: str, timeout: float, language: Literal["vi", "ja"] = "vi",
+) -> Optional[str]:
+    model_id = translation_model_id(language)
+    loaded = _load_marianmt() if language == "vi" and model_id == DEFAULT_MT_MODEL else _load_marianmt(model_id)
+    if not loaded:
         return None
-    assert _mt_tokenizer is not None and _mt_model is not None
+    tokenizer, model = loaded
     try:
         import torch
 
-        batch = _mt_tokenizer([text], return_tensors="pt", padding=True, truncation=True)
+        batch = tokenizer([text], return_tensors="pt", padding=True, truncation=True)
         with torch.no_grad():
             with ThreadPoolExecutor(max_workers=1) as pool:
-                future = pool.submit(_mt_model.generate, **batch)
+                future = pool.submit(model.generate, **batch)
                 generated = future.result(timeout=timeout)
-        out = _mt_tokenizer.batch_decode(generated, skip_special_tokens=True)
+        out = tokenizer.batch_decode(generated, skip_special_tokens=True)
         result = _normalize(out[0]) if out else ""
         return result or None
     except (FutureTimeoutError, TimeoutError):
@@ -283,17 +293,14 @@ def _marian_translate(text: str, timeout: float) -> Optional[str]:
 
 
 def reset_marianmt_for_tests() -> None:
-    """Reset singleton MarianMT (chỉ dùng cho unit test)."""
-    global _mt_tokenizer, _mt_model, _mt_failed
+    """Xóa bộ nhớ đệm mô hình MarianMT (chỉ dùng cho unit test)."""
     with _mt_lock:
-        _mt_tokenizer = None
-        _mt_model = None
-        _mt_failed = False
+        _mt_models.clear()
 
 
 # ---- Google Cloud Translation adapter (mặc định TẮT) ----
 
-def _google_translate(text: str, timeout: float) -> Optional[str]:
+def _google_translate(text: str, timeout: float, source: Literal["vi", "ja"] = "vi") -> Optional[str]:
     """Dịch qua Google Cloud Translation. Thiếu key -> None (không gọi mạng)."""
     import urllib.parse
     import urllib.request
@@ -304,7 +311,7 @@ def _google_translate(text: str, timeout: float) -> Optional[str]:
         return None
     try:
         payload = urllib.parse.urlencode({
-            "q": text, "source": "vi", "target": "en",
+            "q": text, "source": source, "target": "en",
             "format": "text", "key": api_key,
         }).encode("utf-8")
         req = urllib.request.Request(
@@ -332,11 +339,22 @@ def _cache_size() -> int:
 @lru_cache(maxsize=DEFAULT_CACHE_SIZE)
 def _translate_cached(normalized: str, mode: str) -> QueryTranslation:
     lang = detect_query_language(normalized)
-    if mode == "off" or lang != "vi":
+    if mode == "off" or lang == "en":
         return QueryTranslation(
             original_query=normalized, translated_query=normalized,
             query_language=lang, engine="off" if mode == "off" else "passthrough",
         )
+    if lang == "ja":
+        timeout = translation_timeout()
+        if mode == "google":
+            result = _google_translate(normalized, timeout, "ja")
+            if result and not _JA_SCRIPT_RE.search(result):
+                return QueryTranslation(normalized, result, lang, "google")
+            return QueryTranslation(normalized, normalized, lang, "fallback")
+        result = _marian_translate(normalized, timeout, lang)
+        if result and not _JA_SCRIPT_RE.search(result):
+            return QueryTranslation(normalized, result, lang, "offline")
+        return QueryTranslation(normalized, normalized, lang, "fallback")
     # 1. Glossary trước: nếu kết quả đã hoàn toàn tiếng Anh thì dùng luôn.
     #    (MarianMT huấn luyện trên câu Việt đầy đủ; cho nó ăn text EN+VI trộn
     #    làm hỏng cả token Anh sẵn có, vd "sneakers" -> "soneers".)

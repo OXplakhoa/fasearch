@@ -9,6 +9,7 @@ numpy>=1.26.0
 pandas>=2.2.0
 matplotlib>=3.9.0
 transformers==4.46.3
+sentencepiece>=0.2.0
 
 # database
 qdrant-client==1.12.1

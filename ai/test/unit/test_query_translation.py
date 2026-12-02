@@ -1,4 +1,4 @@
-"""Unit test dịch query VI -> EN cho CLIP (TASK ai-vi-translate-20261105).
+"""Unit test dịch query tiếng Việt và tiếng Nhật sang tiếng Anh cho CLIP.
 
 Chạy từ thư mục `ai/`:  python -m pytest test/unit/test_query_translation.py -v
 Không cần Docker/GPU/tải model: MarianMT không có sẵn trong môi trường test
@@ -238,3 +238,188 @@ def test_vietnamese_search_service_uses_english_for_clip(client, seeded, fake_pr
 def test_search_still_400_on_blank_query_despite_translation(client, seeded):
     res = client.post("/api/search/text", json={"query": "   ", "limit": 5})
     assert res.status_code == 400
+
+
+@pytest.mark.parametrize("query", ["しろい", "シャツ", "黒靴", "ﾃﾞﾆﾑ", "Áo Nike のシャツ", "𠮷田"])
+def test_japanese_script_takes_precedence_over_vietnamese_tokens(query: str) -> None:
+    assert detect_query_language(query) == "ja"
+
+
+def test_japanese_translation_uses_separate_model_and_normalized_cache(monkeypatch) -> None:
+    calls = []
+
+    def fake_mt(text: str, timeout: float, language: str = "vi") -> str:
+        calls.append((text, language))
+        return "white shirt" if language == "ja" else "leather handbag"
+
+    monkeypatch.setattr(qt, "_marian_translate", fake_mt)
+    japanese = translate_query("  白い   シャツ ")
+    assert japanese == QueryTranslation("白い シャツ", "white shirt", "ja", "offline")
+    assert translate_query("白い シャツ") == japanese
+    assert translate_query("túi xách da").translated_query == "leather handbag"
+    assert calls == [("白い シャツ", "ja"), ("túi xách da", "vi")]
+
+
+@pytest.mark.parametrize("output", [None, "", "white シャツ"])
+def test_japanese_translation_falls_back_to_original(monkeypatch, output: str | None) -> None:
+    monkeypatch.setattr(qt, "_marian_translate", lambda text, timeout, language="vi": output)
+    assert translate_query("白いシャツ") == QueryTranslation("白いシャツ", "白いシャツ", "ja", "fallback")
+
+
+def test_off_mode_preserves_japanese_and_its_language(monkeypatch) -> None:
+    monkeypatch.setenv("QUERY_TRANSLATION", "off")
+    assert translate_query("白いシャツ") == QueryTranslation("白いシャツ", "白いシャツ", "ja", "off")
+
+
+def test_japanese_model_env_override_and_search_endpoint(monkeypatch, client, seeded) -> None:
+    monkeypatch.setenv("QUERY_TRANSLATION_JA_MODEL", "/tmp/custom-ja-en")
+    assert qt.translation_model_id("ja") == "/tmp/custom-ja-en"
+    assert qt.translation_model_id("vi") == qt.DEFAULT_MT_MODEL
+
+    monkeypatch.setattr(qt, "_marian_translate", lambda text, timeout, language="vi": "black jacket")
+    res = client.post("/api/search/text", json={"query": "黒いジャケット", "limit": 5})
+    assert res.status_code == 200
+    data = res.json()["data"]
+    assert data["query_language"] == "ja"
+    assert data["translated_query"] == "black jacket"
+
+
+def test_marian_translate_dispatches_model_by_language(monkeypatch) -> None:
+    import sys
+    import types
+
+    loaded_calls = []
+
+    class _FakeTokenizer:
+        def __call__(self, texts, return_tensors=None, padding=None, truncation=None):
+            return {"input_ids": [[1, 2]]}
+
+        def batch_decode(self, generated, skip_special_tokens=True):
+            return ["white shirt"]
+
+    class _FakeModel:
+        def generate(self, **batch):
+            return [[3, 4]]
+
+    def fake_load(model_id=None):
+        loaded_calls.append(model_id)
+        return _FakeTokenizer(), _FakeModel()
+
+    fake_torch = types.ModuleType("torch")
+
+    class _NoGrad:
+        def __enter__(self):
+            return None
+
+        def __exit__(self, *args):
+            return False
+
+    fake_torch.no_grad = lambda: _NoGrad()
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setattr(qt, "_load_marianmt", fake_load)
+
+    assert qt._marian_translate("白いシャツ", 5.0, "ja") == "white shirt"
+    assert qt._marian_translate("áo thun", 5.0, "vi") == "white shirt"
+    assert loaded_calls == [qt.DEFAULT_JA_MT_MODEL, None]
+
+
+def test_load_marianmt_memoizes_failures_per_model_id(monkeypatch) -> None:
+    import sys
+    import types
+
+    attempts = []
+
+    class _FakeTok:
+        @classmethod
+        def from_pretrained(cls, model_id, **kwargs):
+            attempts.append(("tok", model_id, kwargs))
+            if model_id == qt.DEFAULT_JA_MT_MODEL:
+                raise OSError("missing ja model")
+            return cls()
+
+    class _FakeMod:
+        @classmethod
+        def from_pretrained(cls, model_id, **kwargs):
+            attempts.append(("mod", model_id, kwargs))
+            return cls()
+
+        def eval(self):
+            return self
+
+        def to(self, device):
+            return self
+
+    fake_transformers = types.ModuleType("transformers")
+    fake_transformers.MarianTokenizer = _FakeTok
+    fake_transformers.MarianMTModel = _FakeMod
+    monkeypatch.setitem(sys.modules, "transformers", fake_transformers)
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+
+    assert qt._load_marianmt(qt.DEFAULT_JA_MT_MODEL) is None
+    assert qt._load_marianmt(qt.DEFAULT_JA_MT_MODEL) is None
+    vi_loaded = qt._load_marianmt()
+    assert vi_loaded is not None
+    assert qt._load_marianmt() is vi_loaded
+    assert attempts == [
+        ("tok", qt.DEFAULT_JA_MT_MODEL, {"local_files_only": True}),
+        ("tok", qt.DEFAULT_MT_MODEL, {"local_files_only": True}),
+        ("mod", qt.DEFAULT_MT_MODEL, {"local_files_only": True}),
+    ]
+
+
+def test_japanese_google_mode_fallback_and_source_payload(monkeypatch) -> None:
+    import io
+    import json
+    import urllib.parse
+    import urllib.request
+
+    monkeypatch.setenv("QUERY_TRANSLATION", "google")
+    monkeypatch.delenv("GOOGLE_TRANSLATE_API_KEY", raising=False)
+
+    def fail_urlopen(*args, **kwargs):
+        raise AssertionError("network must not be called without API key")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fail_urlopen)
+    assert translate_query("白いシャツ") == QueryTranslation("白いシャツ", "白いシャツ", "ja", "fallback")
+
+    qt._translate_cached.cache_clear()
+    monkeypatch.setenv("GOOGLE_TRANSLATE_API_KEY", "test-key")
+    seen = {}
+
+    class _FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({"data": {"translations": [{"translatedText": "white shirt"}]}}).encode("utf-8")
+
+    def fake_urlopen(req, timeout=None):
+        seen["url"] = req.full_url
+        seen["form"] = urllib.parse.parse_qs(req.data.decode("utf-8"))
+        seen["timeout"] = timeout
+        return _FakeResp()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    res = translate_query("白いシャツ")
+    assert res == QueryTranslation("白いシャツ", "white shirt", "ja", "google")
+    assert seen["form"]["source"] == ["ja"]
+    assert seen["form"]["target"] == ["en"]
+    assert seen["form"]["q"] == ["白いシャツ"]
+
+
+def test_multimodal_search_translates_japanese_query(monkeypatch, client, seeded) -> None:
+    from conftest import make_image_bytes
+
+    monkeypatch.setattr(qt, "_marian_translate", lambda text, timeout, language="vi": "white shirt")
+    res = client.post(
+        "/api/search/multimodal",
+        files={"file": ("a.png", make_image_bytes(), "image/png")},
+        data={"query": "白いシャツ", "limit": "5", "text_weight": "0.5"},
+    )
+    assert res.status_code == 200
+    data = res.json()["data"]
+    assert data["query_language"] == "ja"
+    assert data["translated_query"] == "white shirt"
