@@ -1,0 +1,55 @@
+/* Một toast hành động (thêm giỏ / hoàn tác). Token --st-* kế thừa từ .hmPalette. */
+.actionToast {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(440px, calc(100vw - 32px));
+  padding: 10px 10px 10px 12px;
+  border: 1px solid var(--st-line, #dedfd7);
+  border-radius: 12px;
+  color: var(--st-ink, #1b1c1a);
+  background: var(--st-raised, #fff);
+  box-shadow: 0 14px 40px -12px rgba(20, 22, 40, 0.35), 0 2px 6px rgba(20, 22, 40, 0.08);
+  opacity: 0;
+  transform: translate(-50%, 12px);
+  transition: opacity 180ms var(--ease-out, ease-out), transform 220ms var(--ease-out, ease-out);
+  pointer-events: none;
+}
+.actionToast.is-open { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.actionToast.is-lifted { bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
+.actionToast-thumb { flex: 0 0 auto; width: 44px; height: 56px; object-fit: cover; border-radius: 6px; background: var(--st-select, #f1f0ea); }
+.actionToast-text { min-width: 0; flex: 1 1 auto; }
+.actionToast-eyebrow { display: flex; align-items: center; gap: 5px; margin: 0 0 3px; font-size: 12px; font-weight: 600; color: var(--st-ok-text, #24663c); }
+.actionToast-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actionToast-detail { margin: 2px 0 0; font-size: 12.5px; line-height: 1.3; color: var(--st-ink-soft, #5f655c); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actionToast-action {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  background: var(--st-brand, #3730d8);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 120ms var(--ease-out, ease-out), background-color 150ms ease;
+}
+.actionToast-action:active { transform: scale(0.97); }
+@media (hover: hover) and (pointer: fine) { .actionToast-action:hover { background: var(--st-brand-hover, #2d27bc); } }
+.actionToast-action:focus-visible { outline: 2px solid var(--st-focus, #3730d8); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .actionToast { transform: translate(-50%, 0); transition: opacity 120ms linear; }
+}
+html[data-motion="off"] .actionToast { transform: translate(-50%, 0); transition: none; }

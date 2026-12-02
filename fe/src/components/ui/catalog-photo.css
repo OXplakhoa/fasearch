@@ -1,0 +1,18 @@
+img[data-catalog-photo]:not([data-photo-loaded]) {
+  color: transparent;
+}
+
+img[data-catalog-photo][data-photo-error] {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) img[data-catalog-photo][data-photo-loaded] {
+    animation: catalog-photo-in 150ms var(--ease-out, ease-out);
+  }
+}
+
+@keyframes catalog-photo-in {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
+}

@@ -55,7 +55,7 @@ export async function beWrite(
     const csrfRaw = await fetch("/api/auth/csrf", { cache: "no-store", signal });
     if (!csrfRaw.ok) {
       return Response.json(
-        { success: false, code: 401, message: "Phiên đăng nhập đã hết hiệu lực. Đăng nhập lại trước khi thay đổi dữ liệu.", result: null },
+        { success: false, code: 401, message: "Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục.", result: null },
         { status: 401 },
       );
     }
@@ -65,14 +65,14 @@ export async function beWrite(
     };
     if (!csrf || csrf.success !== true || typeof csrf.result?.headerName !== "string" || typeof csrf.result?.token !== "string") {
       return Response.json(
-        { success: false, code: 502, message: "Không lấy được mã CSRF. Thử lại.", result: null },
+        { success: false, code: 502, message: "Chưa thực hiện được. Tải lại trang rồi thử lại nhé.", result: null },
         { status: 502 },
       );
     }
     token = { headerName: csrf.result.headerName, token: csrf.result.token };
   } catch {
     return Response.json(
-      { success: false, code: 502, message: "Không kết nối được máy chủ xác thực.", result: null },
+      { success: false, code: 502, message: "Mạng đang chập chờn. Thử lại nhé.", result: null },
       { status: 502 },
     );
   }

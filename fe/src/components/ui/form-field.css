@@ -1,0 +1,55 @@
+/* Trạng thái lỗi dùng chung cho form Customer (xem form-field.tsx).
+ * Chỉ dùng token Customer --st-* (sáng/tối đã định nghĩa ở customer-palette.css),
+ * cùng bộ màu với khối thông báo lỗi `.auth-status.is-error`. */
+
+/* Dấu bắt buộc: dấu * màu brand (indigo), đặt sát nhãn. */
+.fa-req {
+  margin-left: 3px;
+  color: var(--st-brand-text, #3730d8);
+  font-weight: 600;
+}
+.fa-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Ô sai: viền danger + nền phớt hồng; khi focus, vòng focus cũng đổi sang danger. */
+.fa-form :is(input, select, textarea)[aria-invalid="true"] {
+  border-color: var(--st-err-text, #a6293a);
+  background-color: color-mix(in srgb, var(--st-err-bg, #f9eaec) 65%, var(--st-surface, #fff));
+}
+.fa-form :is(input, select, textarea)[aria-invalid="true"]:hover {
+  border-color: var(--st-err-text, #a6293a);
+}
+.fa-form :is(input, select, textarea)[aria-invalid="true"]:focus {
+  border-color: var(--st-err-text, #a6293a);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-err-text, #a6293a) 16%, transparent);
+}
+.fa-form :is(input, select, textarea)[aria-invalid="true"]:focus-visible {
+  outline-color: var(--st-err-text, #a6293a);
+}
+
+/* Dòng lỗi dưới ô thay cho gợi ý xám. */
+.fa-field-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--st-err-text, #a6293a);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+.fa-field-error svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+}

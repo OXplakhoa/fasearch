@@ -1,0 +1,324 @@
+/* Match the header theme button. Compact menu for desktop/auth headers; segmented control for mobile drawer. */
+.faLanguage {
+  --fl-seg: 34px;
+  --fl-pad: 3px;
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  height: 40px;
+  padding: var(--fl-pad);
+  border: 1px solid var(--st-line, color-mix(in srgb, currentColor 22%, transparent));
+  border-radius: 10px;
+  background: var(--st-surface, transparent);
+  color: var(--st-ink, inherit);
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), border-color 150ms ease;
+}
+.faLanguagePill {
+  position: absolute;
+  z-index: -1;
+  top: var(--fl-pad);
+  left: var(--fl-pad);
+  width: var(--fl-seg);
+  height: calc(100% - var(--fl-pad) * 2);
+  border-radius: 7px;
+  background: var(--st-ink, currentColor);
+  transform: translate3d(0, 0, 0);
+  transition: transform 240ms cubic-bezier(0.32, 0.72, 0, 1);
+  pointer-events: none;
+}
+.faLanguage[data-language="en"] .faLanguagePill { transform: translate3d(var(--fl-seg), 0, 0); }
+.faLanguage[data-language="ja"] .faLanguagePill { transform: translate3d(calc(2 * var(--fl-seg)), 0, 0); }
+.faLanguage button {
+  width: var(--fl-seg);
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--st-ink-soft, inherit);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 200ms ease;
+  position: relative;
+}
+/* Use a 44px touch target for every segment. */
+@media (pointer: coarse), (max-width: 990px) {
+  .faLanguage { --fl-seg: 44px; }
+  .faLanguage button::before {
+    content: "";
+    position: absolute;
+    top: -6px;
+    bottom: -6px;
+    left: 0;
+    right: 0;
+  }
+}
+.faLanguage button[aria-pressed="true"] { color: var(--st-surface, Canvas); cursor: default; }
+.faLanguage button:focus-visible { outline: 2px solid var(--st-focus, currentColor); outline-offset: 2px; }
+.faLanguage button[aria-disabled="true"] { cursor: progress; }
+@media (hover: hover) and (pointer: fine) {
+  .faLanguage:hover { border-color: var(--st-control-border, var(--st-line, currentColor)); }
+  .faLanguage button[aria-pressed="false"]:hover { color: var(--st-ink, inherit); }
+}
+/* Press feedback on the whole control so labels and pill stay aligned. */
+.faLanguage:has(button[aria-pressed="false"]:active:not([aria-disabled="true"])) { transform: scale(0.96); }
+
+/* ---------- Compact Language Menu (Desktop + Auth Header) ---------- */
+.faLangMenu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.faLangTrigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 40px;
+  min-width: 60px;
+  padding: 0 9px 0 11px;
+  border: 1px solid var(--st-line, color-mix(in srgb, currentColor 22%, transparent));
+  border-radius: 10px;
+  background: var(--st-surface, transparent);
+  color: var(--st-ink, inherit);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.faLangCode {
+  min-width: 2.1ch;
+  text-align: center;
+}
+
+.faLangChev {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  color: var(--st-ink-soft, currentColor);
+  transition: transform 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), color 140ms ease;
+}
+
+.faLangTrigger[aria-expanded="true"] {
+  background: var(--st-select);
+  border-color: color-mix(in srgb, var(--st-brand, currentColor) 48%, var(--st-line, currentColor));
+}
+
+.faLangTrigger[aria-expanded="true"] .faLangChev {
+  transform: rotate(180deg);
+  color: var(--st-ink, inherit);
+}
+
+.faLangTrigger:focus-visible {
+  outline: 2px solid var(--st-focus, var(--st-brand, currentColor));
+  outline-offset: 2px;
+}
+
+.faLangTrigger:active {
+  transform: scale(0.97);
+}
+
+.faLangTrigger[aria-busy="true"] {
+  cursor: progress;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .faLangTrigger:hover {
+    background: var(--st-select);
+    border-color: var(--st-control-border, var(--st-line, currentColor));
+  }
+  .faLangTrigger:hover .faLangChev {
+    color: var(--st-ink, inherit);
+  }
+}
+
+.faLangPop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 176px;
+  padding: 6px;
+  border: 1px solid var(--st-line);
+  border-radius: 14px;
+  background: var(--st-raised, var(--st-surface));
+  color: var(--st-ink);
+  box-shadow: 0 18px 44px rgb(16 18 20 / 0.14), 0 2px 8px rgb(16 18 20 / 0.05);
+  display: grid;
+  gap: 2px;
+  transform-origin: top right;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+    transform 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+@starting-style {
+  .faLangPop {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.97);
+  }
+}
+
+html[data-theme="dark"] .faLangPop {
+  box-shadow: 0 22px 54px rgb(0 0 0 / 0.56), 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .faLangPop {
+    box-shadow: 0 22px 54px rgb(0 0 0 / 0.56), 0 0 0 1px rgb(255 255 255 / 0.06);
+  }
+}
+
+.faLangOpt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--st-ink);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.25;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.faLangOptCode {
+  width: 22px;
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--st-ink-soft);
+}
+
+.faLangOptName {
+  flex: 1;
+}
+
+.faLangCheck {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--st-brand-text);
+}
+
+.faLangOpt[aria-checked="true"] {
+  font-weight: 600;
+  color: var(--st-brand-text);
+  background: color-mix(in srgb, var(--st-select) 65%, transparent);
+}
+
+.faLangOpt[aria-checked="true"] .faLangOptCode {
+  color: var(--st-brand-text);
+}
+
+.faLangOpt:focus-visible {
+  outline: 2px solid var(--st-focus, var(--st-brand));
+  outline-offset: -2px;
+  background: var(--st-select);
+}
+
+.faLangOpt:active {
+  transform: scale(0.985);
+}
+
+.faLangOpt[aria-disabled="true"] {
+  cursor: progress;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .faLangOpt:hover {
+    background: var(--st-select);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .faLanguage,
+  .faLanguagePill,
+  .faLanguage button,
+  .faLangTrigger,
+  .faLangChev,
+  .faLangPop,
+  .faLangOpt {
+    transition: none;
+  }
+  .faLanguage:has(button:active),
+  .faLangTrigger:active,
+  .faLangOpt:active {
+    transform: none;
+  }
+}
+
+html[data-motion="off"] .faLanguage,
+html[data-motion="off"] .faLanguagePill,
+html[data-motion="off"] .faLanguage button,
+html[data-motion="off"] .faLangTrigger,
+html[data-motion="off"] .faLangChev,
+html[data-motion="off"] .faLangPop,
+html[data-motion="off"] .faLangOpt {
+  transition: none !important;
+}
+
+html[data-motion="off"] .faLanguage:has(button:active),
+html[data-motion="off"] .faLangTrigger:active,
+html[data-motion="off"] .faLangOpt:active {
+  transform: none;
+}
+
+.chAuthHeader .faLanguage,
+.chAuthHeader .faLangMenu {
+  margin-left: auto;
+  margin-right: 6px;
+}
+
+@media (max-width: 990px) {
+  .chRight > .faLanguage,
+  .chRight > .faLangMenu {
+    display: none;
+  }
+  .chMobile nav .faLanguage {
+    justify-self: start;
+    margin: 6px 12px 8px;
+  }
+}
+
+@media (min-width: 991px) {
+  .chMobile nav .faLanguage {
+    display: none;
+  }
+}

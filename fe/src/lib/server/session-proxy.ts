@@ -15,6 +15,8 @@ export async function forwardSessionRequest(
   const csrf = request.headers.get("x-csrf-token");
   if (sessionId) headers.set("cookie", `FASEARCH_SESSION=${sessionId}`);
   if (csrf) headers.set("x-csrf-token", csrf);
+  const clientIp = request.headers.get("cf-connecting-ip")?.trim() ?? "";
+  if (/^[0-9a-fA-F:.]{2,45}$/.test(clientIp)) headers.set("cf-connecting-ip", clientIp);
   if (body !== undefined && contentType) headers.set("content-type", contentType);
 
   try {

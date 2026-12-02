@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/provider";
 
 import { useEffect, useRef, useState } from "react";
 import "./date-input.css";
@@ -40,6 +41,7 @@ type Props = {
  * Nút lịch mở bộ chọn ngày của trình duyệt khi có hỗ trợ.
  */
 export function DateInput({ id, value, onChange, className, min, max, disabled, required, autoComplete, ...aria }: Props) {
+  const t = useT();
   const [text, setText] = useState(isoToVnDate(value));
   const [bad, setBad] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -105,7 +107,7 @@ export function DateInput({ id, value, onChange, className, min, max, disabled, 
         aria-label={aria["aria-label"]}
         aria-invalid={aria["aria-invalid"] ?? (bad ? true : undefined)}
       />
-      <button type="button" className="dateInputBtn" onClick={openPicker} disabled={disabled} aria-label="Mở lịch chọn ngày" tabIndex={-1}>
+      <button type="button" className="dateInputBtn" onClick={openPicker} disabled={disabled} aria-label={t("Mở lịch chọn ngày")} tabIndex={-1}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
       </button>
       <input

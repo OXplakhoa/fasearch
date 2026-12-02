@@ -1,4 +1,5 @@
 "use client";
+import { useT } from "@/i18n/provider";
 
 import { useEffect, useState } from "react";
 import {
@@ -19,6 +20,7 @@ import {
  *   lệch hydration: ban đầu luôn là "system" rồi cập nhật sau mount.
  */
 export function ThemeControl({ className = "" }: { className?: string }) {
+  const t = useT();
   const [choice, setChoice] = useState<ThemeChoice>("system");
 
   useEffect(() => {
@@ -49,15 +51,15 @@ export function ThemeControl({ className = "" }: { className?: string }) {
 
   return (
     <label className={`stTheme ${className}`.trim()}>
-      <span className="stThemeLabel">Giao diện</span>
+      <span className="stThemeLabel">{t("Giao diện")}</span>
       <select
         className="stThemeSelect"
         value={choice}
         onChange={(e) => onChange(e.target.value as ThemeChoice)}
-        aria-label="Giao diện"
+        aria-label={t("Giao diện")}
       >
         {THEME_CHOICES.map((c) => (
-          <option key={c} value={c}>{THEME_CHOICE_LABELS[c]}</option>
+          <option key={c} value={c}>{t.text(THEME_CHOICE_LABELS[c])}</option>
         ))}
       </select>
     </label>

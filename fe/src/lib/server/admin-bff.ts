@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { authCookie, fetchMyInfo } from "@/lib/server/customer-auth";
 
 const BE = process.env.FASEARCH_BACKEND_URL?.replace(/\/+$/, "") || "http://127.0.0.1:18126";
-type Identity = { id: number; role: string; status: string };
+type Identity = { id: number; role: string; status: string; isDemo: boolean };
 
 function headers(token: string): Record<string, string> {
   return { accept: "application/json", authorization: `Bearer ${token}` };
@@ -16,10 +16,11 @@ export async function adminIdentity(request: NextRequest): Promise<{ identity: I
     const id = typeof payload?.result?.id === "number" ? payload.result.id : 0;
     const role = typeof payload?.result?.role === "string" ? payload.result.role : "";
     const status = typeof payload?.result?.status === "string" ? payload.result.status : "";
+    const isDemo = payload?.result?.isDemo === true;
     if (!response.ok || (role !== "ADMIN" && role !== "STAFF") || status !== "ACTIVE") {
       return { response: Response.json({ success: false, code: 403, message: "Tài khoản không có quyền quản trị.", result: null }, { status: 403, headers: { "cache-control": "no-store" } }) };
     }
-    return { identity: { id, role, status } };
+    return { identity: { id, role, status, isDemo } };
   } catch {
     return { response: Response.json({ success: false, code: 503, message: "Không xác minh được quyền quản trị.", result: null }, { status: 503, headers: { "cache-control": "no-store" } }) };
   }

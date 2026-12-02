@@ -1,0 +1,17 @@
+/* +84 nằm trong khung ô; ô vẫn giữ nguyên viền, nền và focus của form chứa nó. */
+.fa-phone { position: relative; display: block; min-width: 0; }
+.fa-phone-cc {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  display: flex;
+  align-items: center;
+  padding-inline: 13px 10px;
+  margin-block: 10px;
+  border-inline-end: 1px solid var(--st-line, color-mix(in srgb, currentColor 18%, transparent));
+  color: var(--st-ink-soft, inherit);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.fa-phone > input[type="tel"] { width: 100%; padding-inline-start: 66px; font-variant-numeric: tabular-nums; }

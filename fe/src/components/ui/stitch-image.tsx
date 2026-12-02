@@ -1,31 +1,35 @@
 "use client";
 
 import { useState } from "react";
+import { CatalogPhoto } from "./catalog-photo";
 
 // Remote Stitch photography with a neutral fallback. A failed hotlink hides
 // the <img> (leaving the tinted frame) instead of showing a broken glyph.
 export function StitchImage({
   src,
   alt,
+  sizes,
   className,
-  eager = false,
+  priority = false,
 }: {
   src?: string;
   alt: string;
+  sizes: string;
   className?: string;
-  eager?: boolean;
+  priority?: boolean;
 }) {
-  const [failed, setFailed] = useState(false);
-  if (!src || failed) return null;
+  const [failed, setFailed] = useState<string>();
+  if (!src || failed === src) return null;
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
+    <CatalogPhoto
       src={src}
       alt={alt}
+      sizes={sizes}
+      minWidth={160}
       className={className}
-      loading={eager ? "eager" : "lazy"}
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      loading={priority ? "eager" : "lazy"}
+      fetchPriority={priority ? "high" : undefined}
+      onError={() => setFailed(src)}
     />
   );
 }

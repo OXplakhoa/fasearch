@@ -26,6 +26,7 @@
   --font-sans:
     var(--font-be-vietnam-pro), "Be Vietnam Pro", "Segoe UI", system-ui,
     -apple-system, sans-serif;
+  --font-editorial: var(--font-editorial-display), var(--font-sans);
   --shadow-card:
     0 10px 25px -5px rgb(17 24 39 / 0.06), 0 8px 10px -6px rgb(17 24 39 / 0.04);
 
@@ -78,6 +79,13 @@
   --accent-border: #ffd9c7;
   --fav-bg: rgb(255 255 255 / 0.92);
   --header-bg: rgb(255 255 255 / 0.96);
+}
+
+html:lang(ja) {
+  --font-sans:
+    var(--font-be-vietnam-pro), "Be Vietnam Pro", var(--font-noto-sans-jp),
+    "Hiragino Sans", "Yu Gothic", "Noto Sans CJK JP", "Noto Sans JP",
+    "Meiryo", "IPAGothic", system-ui, sans-serif;
 }
 
 * {
@@ -184,4 +192,52 @@ html[data-motion="off"] .qty-tick {
   animation: none !important;
   transform: none !important;
   transition: opacity 120ms linear !important;
+}
+
+/* Storefront form fields share one focus style: high-contrast border colour
+   (>=3:1 non-text contrast in light and dark mode) plus a soft indigo halo and
+   transparent 2px outline so Windows High Contrast / forced-colors still shows a ring. */
+:is(.catPage, .acctPage, .commercePage, .chHeader, .sfMain, .fa-form, .aiPage) {
+  --fa-focus-line: #3730d8;
+  --fa-focus-halo: rgb(55 48 216 / 25%);
+  --fa-focus-halo-kbd: rgb(55 48 216 / 38%);
+}
+:is([data-theme="dark"]) :is(.catPage, .acctPage, .commercePage, .chHeader, .sfMain, .fa-form, .aiPage) {
+  --fa-focus-line: #a9a4ff;
+  --fa-focus-halo: rgb(169 164 255 / 25%);
+  --fa-focus-halo-kbd: rgb(169 164 255 / 40%);
+}
+:is(.catPage, .acctPage, .commercePage, .chHeader, .sfMain, .fa-form, .aiPage) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]):not(.chSearchInput), select, textarea):focus {
+  border-color: var(--fa-focus-line) !important;
+  outline: 2px solid transparent !important;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 3px var(--fa-focus-halo) !important;
+}
+:is(.catPage, .acctPage, .commercePage, .chHeader, .sfMain, .fa-form, .aiPage) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]):not(.chSearchInput), select, textarea):focus-visible {
+  box-shadow: 0 0 0 3px var(--fa-focus-halo-kbd) !important;
+}
+:is(.catPage, .acctPage, .commercePage, .chHeader, .sfMain, .fa-form, .aiPage) :is(input, select, textarea)[aria-invalid="true"]:focus {
+  border-color: var(--st-err-text, #a6293a) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-err-text, #a6293a) 22%, transparent) !important;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) :is(.catPage, .acctPage, .commercePage, .chHeader, .sfMain, .fa-form, .aiPage) {
+    --fa-focus-line: #a9a4ff;
+    --fa-focus-halo: rgb(169 164 255 / 25%);
+    --fa-focus-halo-kbd: rgb(169 164 255 / 40%);
+  }
+}
+/* Header search: the wrapper carries the single focus style, the inner input stays bare. */
+.chHeader .chSearchInput:focus,
+.chHeader .chSearchInput:focus-visible { outline: none; box-shadow: none; }
+.chSearchFieldWrap:focus-within {
+  border-color: var(--fa-focus-line, var(--st-brand));
+  box-shadow: 0 0 0 3px var(--fa-focus-halo, rgb(55 48 216 / 25%));
+}
+@media (forced-colors: active) {
+  :is(.catPage, .acctPage, .commercePage, .chHeader, .sfMain, .fa-form, .aiPage) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]):not(.chSearchInput), select, textarea):focus {
+    outline: 2px solid Highlight !important;
+    outline-offset: 1px;
+  }
+  .chSearchFieldWrap:focus-within { outline: 2px solid Highlight; outline-offset: 1px; }
 }

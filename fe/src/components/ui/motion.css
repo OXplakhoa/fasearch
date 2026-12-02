@@ -153,3 +153,37 @@
   outline: 2px solid var(--st-focus, var(--accent));
   outline-offset: -3px;
 }
+
+/* ---- uxanim (wave 3): phản hồi bấm còn thiếu --------------------------------
+ * Nút form đăng nhập/đăng ký/quên mật khẩu/tài khoản (.auth-button), nút áp
+ * voucher ở thanh toán (.co-btn). Cùng công thức P1: scale(.97) 160ms
+ * --ease-out, hover chỉ đổi màu và chỉ trên chuột; disabled đứng yên.
+ * Giảm chuyển động: globals.css rút transition về 0.01ms (màu vẫn đổi). */
+:is(.authPage, .acctPage) .auth-button,
+.commercePage .co-btn {
+  transition: transform 160ms var(--ease-out), background-color 150ms ease, border-color 150ms ease;
+}
+:is(.authPage, .acctPage) .auth-button:not(:disabled):active,
+.commercePage .co-btn:not(:disabled):active {
+  transform: scale(0.97);
+}
+@media (hover: hover) and (pointer: fine) {
+  .authPage .auth-button:not(.is-primary):not(:disabled):hover {
+    border-color: var(--st-line-strong, var(--st-ink-soft));
+  }
+  .authPage .auth-button.is-primary:not(:disabled):hover,
+  .commercePage .co-btn:not(:disabled):hover {
+    background-color: var(--st-brand-hover, #2d28b5);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.authPage, .acctPage) .auth-button:not(:disabled):active,
+  .commercePage .co-btn:not(:disabled):active { transform: none; }
+}
+html[data-motion="off"] :is(.authPage, .acctPage) .auth-button:not(:disabled):active,
+html[data-motion="off"] .commercePage .co-btn:not(:disabled):active { transform: none; }
+.authPage .auth-button:focus-visible,
+.commercePage .co-btn:focus-visible {
+  outline: 2px solid var(--st-focus, var(--st-brand));
+  outline-offset: 2px;
+}

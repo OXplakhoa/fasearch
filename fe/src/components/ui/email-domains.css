@@ -1,0 +1,15 @@
+.fa-email-domains { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.fa-email-domains button {
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--st-line, color-mix(in srgb, currentColor 18%, transparent));
+  border-radius: 999px;
+  background: var(--st-surface, transparent);
+  color: var(--st-ink, inherit);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+@media (hover: hover) { .fa-email-domains button:hover { border-color: var(--st-ink-soft, currentColor); } }
+.fa-email-domains button:active { background: var(--st-select, transparent); }
