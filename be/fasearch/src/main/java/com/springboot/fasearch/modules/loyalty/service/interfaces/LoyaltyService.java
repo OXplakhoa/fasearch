@@ -41,11 +41,19 @@ public interface LoyaltyService {
     /** Writes the missing EARN entry (key earn:{orderId}) through the normal earn code path. */
     EarnRecalcResponse recalculateEarn(Long orderId);
     PageResponse<LoyaltyPolicyResponse> policies(int page, int size);
+
+    /** The policy checkout uses now (enabled one, else the latest); null when none is configured. */
+    LoyaltyPolicyResponse currentPolicyResponse();
     LoyaltyPolicyResponse createPolicy(LoyaltyPolicyCreateRequest request);
     LoyaltyPolicyResponse updatePolicy(Long policyId, LoyaltyPolicyUpdateRequest request);
     LegacyOpeningResponse openLegacyBalance(LegacyOpeningRequest request);
     List<SalesTierResponse> salesTiers();
     SalesTierResponse updateSalesTier(Long tierId, SalesTierUpdateRequest request);
+    record PricingTier(String name, BigDecimal discountPercent, BigDecimal freeShippingThreshold) {
+        public static final PricingTier NONE = new PricingTier(null, BigDecimal.ZERO, null);
+    }
+
+    PricingTier pricingTier(Long customerId, boolean lockCustomer);
     QuoteSnapshot quote(Long customerId, int requestedPoints, BigDecimal remainingMerchandise,
             List<LoyaltyMath.Line> lines);
     QuoteSnapshot quoteForCommit(Long customerId, int requestedPoints, BigDecimal remainingMerchandise,

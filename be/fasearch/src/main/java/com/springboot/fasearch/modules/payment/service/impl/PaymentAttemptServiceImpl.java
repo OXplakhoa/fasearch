@@ -12,7 +12,9 @@ import com.springboot.fasearch.common.enums.PaymentMethodType;
 import com.springboot.fasearch.common.enums.PaymentStatus;
 import com.springboot.fasearch.exception.AppException;
 import com.springboot.fasearch.exception.ErrorCode;
+import com.springboot.fasearch.modules.order.entity.CheckoutPaymentMode;
 import com.springboot.fasearch.modules.order.entity.Order;
+import com.springboot.fasearch.modules.payment.service.OrderPaymentRules;
 import com.springboot.fasearch.modules.order.repository.OrderRepository;
 import com.springboot.fasearch.modules.payment.dto.PaymentEventCommand;
 import com.springboot.fasearch.modules.payment.dto.request.PaymentAttemptCreateReq;
@@ -22,6 +24,8 @@ import com.springboot.fasearch.modules.payment.entity.PaymentAttemptStatus;
 import com.springboot.fasearch.modules.payment.entity.PaymentEvent;
 import com.springboot.fasearch.modules.payment.entity.PaymentEventStatus;
 import com.springboot.fasearch.modules.payment.entity.PaymentProvider;
+import com.springboot.fasearch.modules.payment.entity.ProviderEventOutcome;
+import com.springboot.fasearch.modules.payment.entity.ProviderEventResult;
 import com.springboot.fasearch.modules.payment.repository.PaymentAttemptRepository;
 import com.springboot.fasearch.modules.payment.repository.PaymentEventRepository;
 import com.springboot.fasearch.modules.payment.entity.Invoice;
@@ -54,57 +58,52 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
     private final PaymentRepository paymentRepository;
     private final CheckoutBenefitService checkoutBenefitService;
     private final LoyaltyService loyaltyService;
+    private final com.springboot.fasearch.modules.order.service.impl.OrderStatusHistory statusHistory;
 
     @Override
     @Transactional
     public PaymentAttemptRes create(PaymentAttemptCreateReq request) {
         Customer customer = currentCustomer();
-        // Ownership and payability are checked on a plain read, so a caller can never row-lock another
-        // customer's order. The row lock below is taken only when a new attempt may actually be written.
-        Order order = orderRepository.findById(request.getOrderId())
-                .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
-        if (order.getCustomer() == null || !order.getCustomer().getId().equals(customer.getId())) {
-            throw new AppException(ErrorCode.FORBIDDEN);
-        }
-        if (order.getStatus() == OrderStatus.CANCELLED || order.getStatus() == OrderStatus.RETURNED
-                || order.getStatus() == OrderStatus.COMPLETED) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn hàng không thể thanh toán.");
-        }
-        if (order.getTotalAmount() == null || order.getTotalAmount().signum() <= 0) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn không còn phải thu cần được ghi nhận thu nội bộ.");
-        }
+        Order order = orderRepository.findOwnedByIdForUpdate(request.getOrderId(), customer.getId())
+                .orElseThrow(() -> new AppException(orderRepository.existsById(request.getOrderId())
+                        ? ErrorCode.FORBIDDEN : ErrorCode.ORDER_NOT_FOUND));
         PaymentProvider provider = request.getProvider();
+        if (!OrderPaymentRules.acceptsProvider(order, provider)
+                || !OrderPaymentRules.providerPayableStage(order.getStatus())
+                || order.getTotalAmount() == null || order.getTotalAmount().signum() <= 0) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn không thể thanh toán qua cổng đã chọn.");
+        }
+
         String key = request.getIdempotencyKey().strip();
-        // The client keeps sending one stable key per order/provider. The newest attempt of that key family
-        // is the live one: an open (or settled/under-review) attempt is returned unchanged, so retries stay
-        // idempotent; only a terminal FAILED/CANCELLED/EXPIRED attempt is replaced by a fresh one.
         PaymentAttempt latest = resolveLatest(order, provider, key);
         if (latest != null && !isRetryable(latest.getStatus())) {
             return response(latest);
         }
-        // A new attempt may be written: serialize per order so two re-pay clicks open at most one attempt,
-        // then re-resolve because another request may have created one while this one waited for the lock.
-        Order locked = orderRepository.findByIdForUpdate(order.getId())
-                .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
-        latest = resolveLatest(locked, provider, key);
-        if (latest == null) {
-            return response(attemptRepository.save(newAttempt(locked, provider, key)));
-        }
-        if (!isRetryable(latest.getStatus())) {
-            return response(latest);
-        }
-        if (invoiceRepository.findByOrderId(locked.getId()).isPresent()) {
+        if (invoiceRepository.findByOrderId(order.getId()).isPresent()) {
             throw new AppException(ErrorCode.ORDER_ALREADY_PAID);
+        }
+
+        // A second key must not open another charge while an existing charge is unresolved.
+        for (PaymentAttempt previous : attemptRepository.findByOrder_Id(order.getId())) {
+            if (!isRetryable(previous.getStatus())) {
+                throw new AppException(ErrorCode.DATA_CONFLICT, "Đơn đã có lần thanh toán cần hoàn tất hoặc đối soát.");
+            }
+        }
+        if (order.getCheckoutPaymentMode() == null) {
+            order.setCheckoutPaymentMode(CheckoutPaymentMode.valueOf(provider.name()));
+        }
+        if (latest == null) {
+            return response(attemptRepository.save(newAttempt(order, provider, key)));
         }
         String prefix = retryPrefix(key);
         long sequence = attemptRepository.countByProviderAndOrder_IdAndIdempotencyKeyStartingWith(
-                provider, locked.getId(), prefix) + 1;
+                provider, order.getId(), prefix) + 1;
         String retryKey = prefix + sequence;
         while (attemptRepository.findByProviderAndIdempotencyKey(provider, retryKey).isPresent()) {
             sequence++;
             retryKey = prefix + sequence;
         }
-        return response(attemptRepository.save(newAttempt(locked, provider, retryKey)));
+        return response(attemptRepository.save(newAttempt(order, provider, retryKey)));
     }
 
     // Newest attempt of the key family (the key itself, then "<key>~r<n>"), or null when the key is unused.
@@ -159,19 +158,22 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
 
     @Override
     @Transactional
-    public void attachProviderSession(Long id, String reference, String checkoutUrl) {
-        PaymentAttempt attempt = attemptRepository.findById(id)
+    public PaymentAttemptRes attachProviderSession(Long id, String reference, String checkoutUrl) {
+        PaymentAttempt attempt = attemptRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy lần thanh toán."));
+        if (attempt.getProviderCheckoutUrl() != null && !attempt.getProviderCheckoutUrl().isBlank()) {
+            return response(attempt);
+        }
         attempt.setProviderReference(reference);
         attempt.setProviderSessionId(reference);
         attempt.setProviderCheckoutUrl(checkoutUrl);
         attempt.setUpdatedAt(LocalDateTime.now());
-        attemptRepository.save(attempt);
+        return response(attemptRepository.save(attempt));
     }
 
     @Override
     @Transactional
-    public void recordProviderEvent(PaymentEventCommand command) {
+    public ProviderEventResult recordProviderEvent(PaymentEventCommand command) {
         PaymentAttempt attempt = attemptRepository.findByProviderAndProviderReferenceForUpdate(
                 command.provider(), command.providerReference())
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy lần thanh toán."));
@@ -182,20 +184,35 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
         PaymentEvent existing = eventRepository.findByProviderAndProviderEventId(
                 command.provider(), command.providerEventId()).orElse(null);
         if (existing != null) {
-            if (existing.getPayloadSha256().equals(command.payloadSha256())) return;
+            if (existing.getPayloadSha256().equals(command.payloadSha256())) {
+                return isTerminal(attempt.getStatus())
+                        ? ProviderEventResult.ALREADY_CONFIRMED
+                        : ProviderEventResult.DUPLICATE;
+            }
             throw new AppException(ErrorCode.DATA_CONFLICT, "Dữ liệu sự kiện từ nhà cung cấp đã thay đổi.");
         }
-        if (command.outcome() == com.springboot.fasearch.modules.payment.entity.ProviderEventOutcome.SUCCESS) {
-            settleVerifiedSuccess(attempt, command);
-            return;
+        if (command.outcome() == ProviderEventOutcome.SUCCESS) {
+            return settleVerifiedSuccess(attempt, command);
+        }
+        if (isTerminal(attempt.getStatus())) {
+            eventRepository.save(PaymentEvent.builder()
+                    .provider(command.provider()).providerEventId(command.providerEventId())
+                    .attempt(attempt).order(attempt.getOrder()).payloadSha256(command.payloadSha256())
+                    .status(PaymentEventStatus.DUPLICATE).receivedAt(LocalDateTime.now())
+                    .processedAt(LocalDateTime.now()).build());
+            return ProviderEventResult.ALREADY_CONFIRMED;
         }
         PaymentEventStatus eventStatus = PaymentEventStatus.PROCESSED;
         PaymentAttemptStatus next = attempt.getStatus();
-        if (command.outcome() == com.springboot.fasearch.modules.payment.entity.ProviderEventOutcome.FAILURE) {
+        if (command.outcome() == ProviderEventOutcome.PENDING) {
+            if (next == PaymentAttemptStatus.CREATED) {
+                next = PaymentAttemptStatus.PENDING;
+            }
+        } else if (command.outcome() == ProviderEventOutcome.FAILURE) {
             next = PaymentAttemptStatus.FAILED;
-        } else if (command.outcome() == com.springboot.fasearch.modules.payment.entity.ProviderEventOutcome.CANCELLED) {
+        } else if (command.outcome() == ProviderEventOutcome.CANCELLED) {
             next = PaymentAttemptStatus.CANCELLED;
-        } else if (command.outcome() == com.springboot.fasearch.modules.payment.entity.ProviderEventOutcome.EXPIRED) {
+        } else if (command.outcome() == ProviderEventOutcome.EXPIRED) {
             next = PaymentAttemptStatus.EXPIRED;
         }
         attempt.setStatus(next);
@@ -206,48 +223,59 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
                 .attempt(attempt).order(attempt.getOrder()).payloadSha256(command.payloadSha256())
                 .status(eventStatus).receivedAt(LocalDateTime.now())
                 .processedAt(LocalDateTime.now()).build());
+        return ProviderEventResult.APPLIED;
     }
 
-    private void settleVerifiedSuccess(PaymentAttempt attempt, PaymentEventCommand command) {
+    private static boolean isTerminal(PaymentAttemptStatus status) {
+        return status == PaymentAttemptStatus.SETTLED
+                || status == PaymentAttemptStatus.FAILED
+                || status == PaymentAttemptStatus.CANCELLED
+                || status == PaymentAttemptStatus.EXPIRED
+                || status == PaymentAttemptStatus.REVIEW_REQUIRED;
+    }
+
+    private ProviderEventResult settleVerifiedSuccess(PaymentAttempt attempt, PaymentEventCommand command) {
+        if (attempt.getStatus() == PaymentAttemptStatus.SETTLED
+                || attempt.getStatus() == PaymentAttemptStatus.REVIEW_REQUIRED) {
+            eventRepository.save(PaymentEvent.builder()
+                    .provider(command.provider()).providerEventId(command.providerEventId())
+                    .attempt(attempt).order(attempt.getOrder()).payloadSha256(command.payloadSha256())
+                    .status(PaymentEventStatus.DUPLICATE).receivedAt(LocalDateTime.now())
+                    .processedAt(LocalDateTime.now()).build());
+            return ProviderEventResult.ALREADY_CONFIRMED;
+        }
         Order order = orderRepository.findByIdForUpdate(attempt.getOrder().getId())
                 .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
-        if (order.getStatus() == OrderStatus.CANCELLED || order.getStatus() == OrderStatus.RETURNED
-                || order.getStatus() == OrderStatus.COMPLETED) {
-            markReview(attempt, command, "order already closed; no automatic fulfillment or refund");
-            return;
+        if (!OrderPaymentRules.acceptsProvider(order, attempt.getProvider())
+                || !OrderPaymentRules.providerPayableStage(order.getStatus())) {
+            markReview(attempt, command, "order channel, mode or stage does not allow settlement");
+            return ProviderEventResult.APPLIED;
         }
         if (attempt.getStatus() == PaymentAttemptStatus.CANCELLED
                 || attempt.getStatus() == PaymentAttemptStatus.EXPIRED) {
             markReview(attempt, command, "late provider success after cancel/expiry; manual review required");
-            return;
+            return ProviderEventResult.APPLIED;
         }
-        if (attempt.getAmount() == null || attempt.getAmount().signum() <= 0) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn không còn phải thu cần được ghi nhận thu nội bộ.");
+        if (order.getTotalAmount() == null || order.getTotalAmount().signum() <= 0
+                || attempt.getAmount() == null || attempt.getAmount().compareTo(order.getTotalAmount()) != 0) {
+            markReview(attempt, command, "provider amount no longer matches the payable order total");
+            return ProviderEventResult.APPLIED;
         }
         if (invoiceRepository.findByOrderId(order.getId()).isPresent()) {
-            attempt.setStatus(PaymentAttemptStatus.SETTLED);
-            attempt.setUpdatedAt(LocalDateTime.now());
-            attemptRepository.save(attempt);
-            eventRepository.save(PaymentEvent.builder()
-                    .provider(command.provider()).providerEventId(command.providerEventId())
-                    .attempt(attempt).order(order).payloadSha256(command.payloadSha256())
-                    .status(PaymentEventStatus.DUPLICATE).receivedAt(LocalDateTime.now())
-                    .processedAt(LocalDateTime.now()).build());
-            return;
-        }
-        if (order.getStatus() != OrderStatus.PENDING && order.getStatus() != OrderStatus.CONFIRMED
-                && order.getStatus() != OrderStatus.PACKING && order.getStatus() != OrderStatus.SHIPPING) {
-            markReview(attempt, command, "order not in payable state");
-            return;
+            markReview(attempt, command, "a different settlement already exists for the order");
+            return ProviderEventResult.APPLIED;
         }
         PaymentMethodType methodType = attempt.getProvider()
-                == com.springboot.fasearch.modules.payment.entity.PaymentProvider.VNPAY
+                == PaymentProvider.VNPAY
                 ? PaymentMethodType.VNPAY_QR : PaymentMethodType.STRIPE;
         PaymentMethod paymentMethod = paymentMethodRepository.findByTypeAndStatus(methodType, "ACTIVE")
                 .orElseThrow(() -> new AppException(ErrorCode.PAYMENT_PROVIDER_NOT_CONFIGURED));
-        BigDecimal totalAmount = order.getTotalAmount() == null ? BigDecimal.ZERO : order.getTotalAmount();
-        if (totalAmount.signum() <= 0) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn không còn phải thu cần được ghi nhận thu nội bộ.");
+        BigDecimal totalAmount = order.getTotalAmount();
+        checkoutBenefitService.consume(order.getId());
+        if (order.getLoyaltyQuoteFingerprint() != null) {
+            loyaltyService.settleOrder(order, totalAmount);
+        } else {
+            loyaltyService.settleLegacyEarn(order, totalAmount);
         }
         invoiceRepository.lockInvoiceCodeGeneration(0x4641534541524348L);
         String dateStr = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"));
@@ -258,7 +286,7 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
             countToday++;
             invoiceCode = String.format("%s%03d", prefix, countToday);
         }
-        BigDecimal vatAmount = totalAmount.multiply(BigDecimal.valueOf(0.08)).setScale(2, java.math.RoundingMode.HALF_UP);
+        BigDecimal vatAmount = com.springboot.fasearch.common.util.VatMath.includedIn(totalAmount);
         Invoice invoice = Invoice.builder()
                 .invoiceCode(invoiceCode)
                 .order(order)
@@ -284,12 +312,7 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
         if (order.getStatus() == OrderStatus.PENDING) {
             order.setStatus(OrderStatus.CONFIRMED);
             orderRepository.save(order);
-        }
-        checkoutBenefitService.consume(order.getId());
-        if (order.getLoyaltyQuoteFingerprint() != null) {
-            loyaltyService.settleOrder(order, totalActualPaid(invoice));
-        } else {
-            loyaltyService.settleLegacyEarn(order, totalActualPaid(invoice));
+            statusHistory.record(order.getId(), OrderStatus.CONFIRMED, null, null);
         }
         attempt.setStatus(PaymentAttemptStatus.SETTLED);
         attempt.setUpdatedAt(LocalDateTime.now());
@@ -299,6 +322,7 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
                 .attempt(attempt).order(order).payloadSha256(command.payloadSha256())
                 .status(PaymentEventStatus.PROCESSED).receivedAt(LocalDateTime.now())
                 .processedAt(LocalDateTime.now()).build());
+        return ProviderEventResult.APPLIED;
     }
 
     private BigDecimal totalActualPaid(Invoice invoice) {

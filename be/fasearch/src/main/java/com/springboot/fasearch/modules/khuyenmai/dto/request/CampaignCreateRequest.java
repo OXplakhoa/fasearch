@@ -21,4 +21,5 @@ public class CampaignCreateRequest {
     @NotNull private LocalDateTime ngayKetThuc;
     @Size(max = 1000) private String dieuKienApDung;
     private Set<@NotNull Long> maSpApDung;
+    @jakarta.validation.Valid private VoucherRules rules;
 }

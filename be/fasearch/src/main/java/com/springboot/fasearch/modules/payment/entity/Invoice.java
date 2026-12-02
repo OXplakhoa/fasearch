@@ -12,6 +12,7 @@ import com.springboot.fasearch.modules.order.entity.Order;
 import com.springboot.fasearch.modules.user.entity.Employee;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -65,7 +66,7 @@ public class Invoice {
     @Builder.Default
     private BigDecimal cashChange = BigDecimal.ZERO;
 
-    @Enumerated(EnumType.STRING)
+    @Convert(converter = PaymentMethodTypeConverter.class)
     @Column(name = "payment_method_code", length = 30)
     private PaymentMethodType paymentMethodCode;
 

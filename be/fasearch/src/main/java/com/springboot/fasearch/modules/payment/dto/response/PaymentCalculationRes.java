@@ -15,6 +15,10 @@ import lombok.Setter;
 @Builder
 public class PaymentCalculationRes {
 
+    private String tierName;
+    private BigDecimal tierDiscountPercent;
+    private BigDecimal tierDiscount;
+    private BigDecimal tierShippingDiscount;
     private BigDecimal subTotal;
     private Integer redeemedPoints;
     private BigDecimal voucherDiscount;

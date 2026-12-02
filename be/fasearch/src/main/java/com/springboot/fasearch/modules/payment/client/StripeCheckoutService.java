@@ -198,6 +198,7 @@ public class StripeCheckoutService {
         try {
             String body = RestClient.builder().baseUrl(API).build().post()
                     .uri("/v1/checkout/sessions")
+                    .header("Idempotency-Key", "fasearch-checkout-" + attempt.getId())
                     .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                     .header("Authorization", "Bearer " + secretKey)
                     .body(form)
@@ -225,12 +226,14 @@ public class StripeCheckoutService {
         return base + separator + "orderId=" + attempt.getOrderId() + "&attemptId=" + attempt.getId();
     }
 
+    public static boolean configured(String mode, String secretKey, String successUrl, String cancelUrl) {
+        return "test".equalsIgnoreCase(mode) && secretKey != null && secretKey.startsWith("sk_test_")
+                && org.springframework.util.StringUtils.hasText(successUrl) && org.springframework.util.StringUtils.hasText(cancelUrl);
+    }
+
     private void requireConfigured() {
-        if (!"test".equalsIgnoreCase(mode) || secretKey == null || !secretKey.startsWith("sk_test_")) {
+        if (!configured(mode, secretKey, successUrl, cancelUrl)) {
             throw new AppException(ErrorCode.PAYMENT_PROVIDER_NOT_CONFIGURED, "Chưa cấu hình chế độ thử nghiệm Stripe.");
-        }
-        if (successUrl == null || successUrl.isBlank() || cancelUrl == null || cancelUrl.isBlank()) {
-            throw new AppException(ErrorCode.PAYMENT_PROVIDER_NOT_CONFIGURED, "Chưa cấu hình URL trả về của Stripe.");
         }
     }
 }

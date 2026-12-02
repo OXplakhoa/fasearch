@@ -21,6 +21,10 @@ import lombok.Setter;
 @Builder
 public class PaymentProcessReq {
 
+    public enum Intent { POS, ONLINE_COD }
+
+    private Intent intent;
+
     @NotNull(message = "Mã đơn hàng không được để trống")
     private Long orderId;
 
@@ -31,6 +35,7 @@ public class PaymentProcessReq {
     @DecimalMin(value = "0.0", inclusive = true, message = "Số tiền thanh toán phải lớn hơn hoặc bằng 0")
     private BigDecimal amountPaid;
 
+    @Size(max = 1000)
     private String note;
 
     @Size(max = 50)

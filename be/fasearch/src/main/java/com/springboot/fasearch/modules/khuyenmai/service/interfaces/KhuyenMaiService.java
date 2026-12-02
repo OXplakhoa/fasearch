@@ -13,7 +13,12 @@ import com.springboot.fasearch.shared.PageResponse;
 public interface KhuyenMaiService {
     CampaignResponse create(CampaignCreateRequest request);
     CampaignResponse update(Long id, CampaignUpdateRequest request);
-    CampaignResponse get(Long id);
+    CampaignResponse get(Long id, boolean includeCodes);
+    default CampaignResponse get(Long id) { return get(id, true); }
+
+    PageResponse<CodeResponse> listCodes(Long id, String query, PageRequest page);
+    CodeResponse setCodeStatus(Long id, Long codeId,
+            com.springboot.fasearch.modules.khuyenmai.dto.request.CodeStatusReq request);
     PageResponse<CampaignResponse> list(String status, String effectiveState, String type, String query, PageRequest page);
 
     default PageResponse<CampaignResponse> list(String status, String type, String query, PageRequest page) {

@@ -13,4 +13,5 @@ public class CodeResponse {
     private Integer daSuDung;
     private Integer soLuongGiuCho;
     private String trangThai;
+    private long revision;
 }

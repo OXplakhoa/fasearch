@@ -33,6 +33,7 @@ import com.springboot.fasearch.modules.khuyenmai.service.VoucherMath;
 import com.springboot.fasearch.modules.khuyenmai.service.interfaces.CheckoutBenefitService;
 import com.springboot.fasearch.modules.loyalty.service.LoyaltyMath;
 import com.springboot.fasearch.modules.loyalty.service.interfaces.LoyaltyService;
+import com.springboot.fasearch.modules.loyalty.service.interfaces.LoyaltyService.PricingTier;
 import com.springboot.fasearch.modules.order.entity.CartItem;
 import com.springboot.fasearch.modules.order.entity.Order;
 import com.springboot.fasearch.modules.order.entity.OrderDetail;
@@ -44,48 +45,80 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class CheckoutBenefitServiceImpl implements CheckoutBenefitService {
     private record PricedLine(Long skuId, Long productId, String productName, int quantity,
-            BigDecimal unitPrice, BigDecimal subtotal) {}
+            BigDecimal unitPrice, BigDecimal subtotal, BigDecimal originalUnitPrice, Integer saleRemaining) {}
     private record Plan(MaGiamGia voucher, KhuyenMai campaign, List<PricedLine> lines,
-            Map<Long, BigDecimal> discounts, BigDecimal discount, String fingerprint) {}
+            Map<Long, BigDecimal> discounts, BigDecimal discount, TierBenefit tierBenefit, String fingerprint) {}
 
     private final KhuyenMaiRepository campaignRepository;
     private final MaGiamGiaRepository codeRepository;
     private final VoucherUsageRepository usageRepository;
     private final LoyaltyService loyaltyService;
+    private final com.springboot.fasearch.modules.sale.service.SalePricingService salePricing;
 
     @Override
     @Transactional(readOnly = true)
     public CartQuoteResponse quote(List<CartItem> items, Long customerId, String voucherCode, int redeemedPoints) {
-        return quotePlan(plan(cartLines(items), voucherCode, false), null, customerId, redeemedPoints);
+        return quotePlan(plan(cartLines(items), customerId, voucherCode, false, null, true), null, customerId, redeemedPoints);
     }
 
     @Override
     @Transactional(readOnly = true)
     public CartQuoteResponse quoteOrder(List<OrderDetail> lines, Long orderId, Long customerId,
             String voucherCode, int redeemedPoints) {
-        return quotePlan(plan(orderLines(lines), voucherCode, false), orderId, customerId, redeemedPoints);
+        return quoteOrder(lines, orderId, customerId, voucherCode, redeemedPoints, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CartQuoteResponse quotePosDraft(Order order, String voucherCode, int redeemedPoints) {
+        Long customerId = order.getCustomer() == null ? null : order.getCustomer().getId();
+        // Refresh sale prices without changing the stored draft.
+        List<OrderDetail> live = order.getDetails().stream().map(detail -> OrderDetail.builder()
+                .id(detail.getId()).variant(detail.getVariant()).quantity(detail.getQuantity())
+                .unitPrice(detail.getUnitPrice()).build()).toList();
+        salePricing.repriceLines(live);
+        return quoteOrder(live, order.getId(), customerId, voucherCode, redeemedPoints,
+                CheckoutBenefitService.posTierSnapshot(order));
+    }
+
+    private CartQuoteResponse quoteOrder(List<OrderDetail> lines, Long orderId, Long customerId,
+            String voucherCode, int redeemedPoints, PricingTier fixedTier) {
+        return quotePlan(plan(orderLines(lines), customerId, voucherCode, false, fixedTier, false),
+                orderId, customerId, redeemedPoints);
+    }
+
+    @Override
+    @Transactional
+    public TierBenefit pricePosDraft(List<OrderDetail> lines, Long customerId) {
+        return priceTier(orderLines(lines), loyaltyService.pricingTier(customerId, true), false);
     }
 
     private CartQuoteResponse quotePlan(Plan plan, Long orderId, Long customerId, int redeemedPoints) {
         BigDecimal subtotal = subtotal(plan.lines());
-        BigDecimal remaining = money(subtotal.subtract(plan.discount()));
+        BigDecimal remaining = money(subtotal.subtract(plan.tierBenefit().discount()).subtract(plan.discount()));
         LoyaltyService.QuoteSnapshot points = loyaltyService.quote(customerId, redeemedPoints, remaining, postVoucherLines(plan));
         BigDecimal due = money(remaining.subtract(points.pointsDiscount()));
         List<CartQuoteLineResponse> responseLines = plan.lines().stream().map(line ->
                 CartQuoteLineResponse.builder().skuId(line.skuId()).productName(line.productName())
                         .quantity(line.quantity()).unitPrice(money(line.unitPrice())).totalPrice(money(line.subtotal()))
+                        .originalUnitPrice(line.originalUnitPrice() == null ? null : money(line.originalUnitPrice()))
+                        .saleRemaining(line.saleRemaining())
+                        .tierDiscountAmount(plan.tierBenefit().discountBySku().getOrDefault(line.skuId(), BigDecimal.ZERO.setScale(2)))
                         .discountAmount(plan.discounts().getOrDefault(line.skuId(), BigDecimal.ZERO.setScale(2)))
                         .pointsDiscountAmount(points.pointsDiscountBySku().getOrDefault(line.skuId(), BigDecimal.ZERO.setScale(2)))
                         .build()).toList();
         return CartQuoteResponse.builder().orderId(orderId).items(responseLines).subTotal(money(subtotal))
                 .voucherCode(plan.voucher() == null ? null : plan.voucher().getCode())
                 .freeShipping(plan.campaign() != null && "FREE_SHIP".equals(plan.campaign().getDiscountType()))
+                .tierName(plan.tierBenefit().tier().name())
+                .tierDiscountPercent(plan.tierBenefit().tier().discountPercent())
+                .tierDiscount(plan.tierBenefit().discount()).tierFreeShipping(plan.tierBenefit().freeShipping())
                 .voucherDiscount(plan.discount()).remainingMerchandiseAmount(remaining)
                 .redeemedPoints(points.redeemedPoints()).pointsDiscount(points.pointsDiscount())
                 .allowedRedeemedPoints(points.allowedRedeemedPoints()).availablePoints(points.availablePoints())
                 .policyStatus(points.policyStatus()).loyaltyPolicyId(points.policyId())
                 .loyaltyPolicyVersion(points.policyVersion()).redeemCurrencyPerPoint(points.redeemRate())
-                .merchandiseAmountDue(due).quoteFingerprint(combinedFingerprint(plan.fingerprint(), points, customerId, due))
+                .merchandiseAmountDue(due).vatAmount(com.springboot.fasearch.common.util.VatMath.includedIn(due)).quoteFingerprint(combinedFingerprint(plan.fingerprint(), points, customerId, due))
                 .build();
     }
 
@@ -94,19 +127,26 @@ public class CheckoutBenefitServiceImpl implements CheckoutBenefitService {
     public Application prepareCheckout(List<OrderDetail> orderLines, Long customerId, String voucherCode,
             int redeemedPoints, String quoteFingerprint, BigDecimal expectedMerchandiseAmountDue) {
         return prepare(orderLines, customerId, voucherCode, redeemedPoints, quoteFingerprint,
-                expectedMerchandiseAmountDue, true);
+                expectedMerchandiseAmountDue, true, null);
     }
 
     @Override
     @Transactional
     public Application preparePosPayment(List<OrderDetail> orderLines, Long customerId, String voucherCode,
             int redeemedPoints, String quoteFingerprint) {
-        return prepare(orderLines, customerId, voucherCode, redeemedPoints, quoteFingerprint, null, false);
+        return preparePosPayment(orderLines, customerId, voucherCode, redeemedPoints, quoteFingerprint, null);
+    }
+
+    @Override
+    @Transactional
+    public Application preparePosPayment(List<OrderDetail> orderLines, Long customerId, String voucherCode,
+            int redeemedPoints, String quoteFingerprint, PricingTier fixedTier) {
+        return prepare(orderLines, customerId, voucherCode, redeemedPoints, quoteFingerprint, null, false, fixedTier);
     }
 
     private Application prepare(List<OrderDetail> orderLines, Long customerId, String voucherCode,
             int redeemedPoints, String quoteFingerprint, BigDecimal expectedMerchandiseAmountDue,
-            boolean requireExpectedAmount) {
+            boolean requireExpectedAmount, PricingTier fixedTier) {
         boolean hasFingerprint = quoteFingerprint != null && !quoteFingerprint.isBlank();
         boolean hasExpected = expectedMerchandiseAmountDue != null;
         if (requireExpectedAmount ? hasFingerprint != hasExpected : hasExpected) {
@@ -116,9 +156,9 @@ public class CheckoutBenefitServiceImpl implements CheckoutBenefitService {
         if ((hasVoucher || redeemedPoints > 0) && !hasFingerprint) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Cần báo giá mới cho ưu đãi khi thanh toán.");
         }
-        Plan plan = plan(orderLines(orderLines), voucherCode, true);
+        Plan plan = plan(orderLines(orderLines), customerId, voucherCode, true, fixedTier, requireExpectedAmount);
         BigDecimal subtotal = subtotal(plan.lines());
-        BigDecimal remaining = money(subtotal.subtract(plan.discount()));
+        BigDecimal remaining = money(subtotal.subtract(plan.tierBenefit().discount()).subtract(plan.discount()));
         LoyaltyService.QuoteSnapshot points = loyaltyService.quoteForCommit(customerId, redeemedPoints,
                 remaining, postVoucherLines(plan));
         BigDecimal due = money(remaining.subtract(points.pointsDiscount()));
@@ -127,7 +167,7 @@ public class CheckoutBenefitServiceImpl implements CheckoutBenefitService {
                 || (hasExpected && expectedMerchandiseAmountDue.compareTo(due) != 0))) {
             throw new AppException(ErrorCode.QUOTE_CHANGED);
         }
-        return new Application(plan.voucher(), plan.campaign(), plan.discounts(), plan.discount(), fingerprint, points);
+        return new Application(plan.voucher(), plan.campaign(), plan.discounts(), plan.discount(), fingerprint, points, plan.tierBenefit());
     }
 
     @Override
@@ -198,7 +238,8 @@ public class CheckoutBenefitServiceImpl implements CheckoutBenefitService {
         usageRepository.save(usage);
     }
 
-    private Plan plan(List<PricedLine> inputLines, String rawCode, boolean lock) {
+    private Plan plan(List<PricedLine> inputLines, Long customerId, String rawCode, boolean lock,
+            PricingTier fixedTier, boolean delivery) {
         List<PricedLine> lines = new ArrayList<>(inputLines);
         lines.sort(Comparator.comparing(PricedLine::skuId));
         Map<Long, BigDecimal> discounts = new TreeMap<>();
@@ -226,32 +267,86 @@ public class CheckoutBenefitServiceImpl implements CheckoutBenefitService {
             if (voucher.getIssued() != null && count(voucher.getUsed()) + count(voucher.getHeld()) >= voucher.getIssued()) {
                 throw new AppException(ErrorCode.VOUCHER_EXHAUSTED);
             }
+            Integer customerLimit = campaign.getCustomerUseLimit();
+            if (customerLimit != null) {
+                if (customerId == null) {
+                    throw new AppException(lock ? ErrorCode.QUOTE_CHANGED : ErrorCode.VOUCHER_NOT_APPLICABLE);
+                }
+                // Every new hold takes the campaign lock, including holds for a different code in this campaign.
+                if (usageRepository.countCustomerUses(campaign.getId(), customerId) >= customerLimit) {
+                    throw new AppException(ErrorCode.VOUCHER_EXHAUSTED);
+                }
+            }
+        }
+        // Match the hold/release lock order: voucher and campaign, then customer.
+        PricingTier tier = fixedTier == null ? loyaltyService.pricingTier(customerId, lock) : fixedTier;
+        TierBenefit tierBenefit = priceTier(lines, tier, delivery);
+        if (campaign != null) {
+            boolean excludeSales = campaign.isExcludeSaleItems();
             try {
                 VoucherMath.Result result = VoucherMath.calculate(lines.stream()
-                        .map(line -> new VoucherMath.Line(line.skuId(), line.productId(), line.subtotal())).toList(),
-                        campaign.getProductScope(), campaign.getDiscountType(), campaign.getDiscountValue());
+                        .filter(line -> !excludeSales || line.originalUnitPrice() == null)
+                        .map(line -> new VoucherMath.Line(line.skuId(), line.productId(), afterTier(line, tierBenefit))).toList(),
+                        campaign.getProductScope(), campaign.getDiscountType(), campaign.getDiscountValue(),
+                        campaign.getMinimumSubtotal(), campaign.getMaximumDiscount());
                 discounts.putAll(result.discountBySku());
                 discount = result.discount();
             } catch (IllegalArgumentException e) {
                 throw new AppException(lock ? ErrorCode.QUOTE_CHANGED : ErrorCode.VOUCHER_NOT_APPLICABLE);
             }
         }
-        return new Plan(voucher, campaign, lines, discounts, discount,
-                fingerprint(lines, normalizedCode, voucher, campaign));
+        return new Plan(voucher, campaign, lines, discounts, discount, tierBenefit,
+                fingerprint(lines, normalizedCode, voucher, campaign, tierBenefit));
+    }
+
+    private TierBenefit priceTier(List<PricedLine> lines, PricingTier tier, boolean delivery) {
+        BigDecimal subtotal = subtotal(lines);
+        BigDecimal discount = BigDecimal.ZERO.setScale(2);
+        Map<Long, BigDecimal> bySku = Map.of();
+        if (tier.discountPercent().signum() > 0 && subtotal.signum() > 0) {
+            VoucherMath.Result result = VoucherMath.calculate(lines.stream()
+                    .map(line -> new VoucherMath.Line(line.skuId(), line.productId(), line.subtotal())).toList(),
+                    Set.of(), "PHAN_TRAM", tier.discountPercent());
+            discount = result.discount();
+            bySku = result.discountBySku();
+        }
+        boolean freeShipping = delivery && tier.freeShippingThreshold() != null
+                && subtotal.subtract(discount).compareTo(tier.freeShippingThreshold()) >= 0;
+        return new TierBenefit(tier, bySku, discount, freeShipping);
+    }
+
+    private BigDecimal afterTier(PricedLine line, TierBenefit tierBenefit) {
+        return line.subtotal().subtract(tierBenefit.discountBySku().getOrDefault(line.skuId(), BigDecimal.ZERO));
     }
 
     private List<PricedLine> cartLines(List<CartItem> items) {
         if (items == null || items.isEmpty()) throw new AppException(ErrorCode.CART_EMPTY);
-        return items.stream().map(item -> line(item.getVariant(), item.getQuantity())).toList();
+        var sales = salePricing.resolveCart(items);
+        return items.stream().map(item -> {
+            var sale = sales.get(item.getVariant().getProduct().getId());
+            return sale(cartLine(item.getVariant(), item.getQuantity(), sale == null ? null : sale.salePrice()),
+                    item.getVariant(), sale == null ? null : sale.itemId(), sale == null ? null : sale.remaining());
+        }).toList();
     }
 
     private List<PricedLine> orderLines(List<OrderDetail> details) {
         if (details == null || details.isEmpty()) throw new AppException(ErrorCode.CART_EMPTY);
-        return details.stream().map(detail -> line(detail.getVariant(), detail.getQuantity(), detail.getUnitPrice())).toList();
+        Map<Long, Integer> remaining = salePricing.remainingByItem(details.stream()
+                .map(OrderDetail::getSaleItemId).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet()));
+        return details.stream().map(detail -> sale(line(detail.getVariant(), detail.getQuantity(), detail.getUnitPrice()),
+                detail.getVariant(), detail.getSaleItemId(), remaining.get(detail.getSaleItemId()))).toList();
     }
 
-    private PricedLine line(ProductVariant variant, int quantity) {
-        BigDecimal base = variant.getProduct().getPrice();
+    /** Marks a line as a sale line: carries the regular unit price (and units left, when limited) for display only. */
+    private PricedLine sale(PricedLine line, ProductVariant variant, Long saleItemId, Integer remaining) {
+        if (saleItemId == null) return line;
+        BigDecimal surcharge = variant.getAdditionalPrice() == null ? BigDecimal.ZERO : variant.getAdditionalPrice();
+        return new PricedLine(line.skuId(), line.productId(), line.productName(), line.quantity(), line.unitPrice(),
+                line.subtotal(), money(variant.getProduct().getPrice().add(surcharge)), remaining);
+    }
+
+    private PricedLine cartLine(ProductVariant variant, int quantity, BigDecimal saleBase) {
+        BigDecimal base = saleBase == null ? variant.getProduct().getPrice() : saleBase;
         BigDecimal surcharge = variant.getAdditionalPrice() == null ? BigDecimal.ZERO : variant.getAdditionalPrice();
         return line(variant, quantity, base.add(surcharge));
     }
@@ -262,10 +357,11 @@ public class CheckoutBenefitServiceImpl implements CheckoutBenefitService {
         }
         BigDecimal unit = money(unitPrice);
         return new PricedLine(variant.getId(), variant.getProduct().getId(), variant.getProduct().getProductName(),
-                quantity, unit, money(unit.multiply(BigDecimal.valueOf(quantity))));
+                quantity, unit, money(unit.multiply(BigDecimal.valueOf(quantity))), null, null);
     }
 
-    private String fingerprint(List<PricedLine> lines, String normalizedCode, MaGiamGia voucher, KhuyenMai campaign) {
+    private String fingerprint(List<PricedLine> lines, String normalizedCode, MaGiamGia voucher, KhuyenMai campaign,
+            TierBenefit tierBenefit) {
         StringBuilder value = new StringBuilder("cart-v1|");
         for (PricedLine line : lines) value.append(line.skuId()).append(':').append(line.productId()).append(':')
                 .append(line.quantity()).append(':').append(money(line.unitPrice()).toPlainString()).append(';');
@@ -275,6 +371,18 @@ public class CheckoutBenefitServiceImpl implements CheckoutBenefitService {
                 .append(campaign.getStatus()).append('|').append(campaign.getDiscountType()).append('|')
                 .append(campaign.getDiscountValue().toPlainString()).append('|')
                 .append(campaign.getStartAt()).append('|').append(campaign.getEndAt());
+        if (voucher != null && voucher.getStatusRevision() > 0) value.append("|code-revision=").append(voucher.getStatusRevision());
+        if (campaign != null && campaign.isExcludeSaleItems()) {
+            for (PricedLine line : lines) {
+                if (line.originalUnitPrice() != null) value.append("|sale-sku=").append(line.skuId());
+            }
+        }
+        PricingTier tier = tierBenefit.tier();
+        if (tier.name() != null) {
+            value.append("|tier=").append(tier.name().length()).append(':').append(tier.name())
+                    .append('|').append(moneyText(tier.discountPercent()))
+                    .append('|').append(tierBenefit.freeShipping());
+        }
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(value.toString().getBytes(StandardCharsets.UTF_8)));
@@ -285,7 +393,7 @@ public class CheckoutBenefitServiceImpl implements CheckoutBenefitService {
 
     private List<LoyaltyMath.Line> postVoucherLines(Plan plan) {
         return plan.lines().stream().map(line -> new LoyaltyMath.Line(line.skuId(),
-                money(line.subtotal().subtract(plan.discounts().getOrDefault(line.skuId(), BigDecimal.ZERO.setScale(2))))))
+                money(afterTier(line, plan.tierBenefit()).subtract(plan.discounts().getOrDefault(line.skuId(), BigDecimal.ZERO)))))
                 .toList();
     }
 

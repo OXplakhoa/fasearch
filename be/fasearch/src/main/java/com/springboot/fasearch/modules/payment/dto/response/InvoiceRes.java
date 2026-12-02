@@ -19,6 +19,10 @@ import lombok.Setter;
 @Builder
 public class InvoiceRes {
 
+    private String tierName;
+    private BigDecimal tierDiscountPercent;
+    private BigDecimal tierDiscount;
+    private BigDecimal tierShippingDiscount;
     private Long invoiceId;
     private String invoiceCode;
     private Long orderId;

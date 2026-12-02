@@ -41,8 +41,9 @@ public class StripeCheckoutController {
                     ProviderCheckoutRes.builder().attemptId(attempt.getId()).checkoutUrl(attempt.getCheckoutUrl()).build());
         }
         StripeCheckoutService.StripeSession session = stripeCheckoutService.createSession(attempt);
-        paymentAttemptService.attachProviderSession(attempt.getId(), session.id(), session.url());
+        PaymentAttemptRes attached = paymentAttemptService.attachProviderSession(attempt.getId(), session.id(), session.url());
+        String checkoutUrl = attached != null && attached.getCheckoutUrl() != null ? attached.getCheckoutUrl() : session.url();
         return ApiResponse.success(201, "Tạo Stripe Checkout thành công",
-                ProviderCheckoutRes.builder().attemptId(attempt.getId()).checkoutUrl(session.url()).build());
+                ProviderCheckoutRes.builder().attemptId(attempt.getId()).checkoutUrl(checkoutUrl).build());
     }
 }

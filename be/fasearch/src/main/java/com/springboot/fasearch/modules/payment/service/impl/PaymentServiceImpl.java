@@ -5,7 +5,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Comparator;
+import java.util.TreeMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -22,8 +22,7 @@ import com.springboot.fasearch.common.enums.PaymentStatus;
 import com.springboot.fasearch.common.enums.RoleType;
 import com.springboot.fasearch.exception.AppException;
 import com.springboot.fasearch.exception.ErrorCode;
-import com.springboot.fasearch.modules.inventory.entity.Inventory;
-import com.springboot.fasearch.modules.inventory.repository.InventoryRepository;
+import com.springboot.fasearch.modules.inventory.service.impl.StockMutationService;
 import com.springboot.fasearch.modules.khuyenmai.service.interfaces.CheckoutBenefitService;
 import com.springboot.fasearch.modules.khuyenmai.service.interfaces.CheckoutBenefitService.Application;
 import com.springboot.fasearch.modules.loyalty.service.interfaces.LoyaltyService;
@@ -32,6 +31,7 @@ import com.springboot.fasearch.modules.order.entity.OrderDetail;
 import com.springboot.fasearch.modules.order.repository.OrderRepository;
 import com.springboot.fasearch.modules.payment.dto.request.PaymentCalculateReq;
 import com.springboot.fasearch.modules.payment.dto.request.PaymentProcessReq;
+import com.springboot.fasearch.modules.payment.dto.request.PaymentReconcileReq;
 import com.springboot.fasearch.modules.payment.dto.response.InvoiceRes;
 import com.springboot.fasearch.modules.payment.dto.response.PaymentCalculationRes;
 import com.springboot.fasearch.modules.payment.dto.response.PaymentMethodRes;
@@ -39,9 +39,11 @@ import com.springboot.fasearch.modules.payment.entity.Invoice;
 import com.springboot.fasearch.modules.payment.entity.Payment;
 import com.springboot.fasearch.modules.payment.entity.PaymentMethod;
 import com.springboot.fasearch.modules.payment.repository.InvoiceRepository;
+import com.springboot.fasearch.modules.payment.repository.PaymentAttemptRepository;
 import com.springboot.fasearch.modules.payment.repository.PaymentMethodRepository;
 import com.springboot.fasearch.modules.payment.repository.PaymentRepository;
 import com.springboot.fasearch.modules.payment.service.interfaces.PaymentService;
+import com.springboot.fasearch.modules.payment.service.OrderPaymentRules;
 import com.springboot.fasearch.modules.payment.service.interfaces.PaymentService.PaymentResult;
 import com.springboot.fasearch.modules.user.entity.Customer;
 import com.springboot.fasearch.modules.user.entity.Employee;
@@ -63,9 +65,12 @@ public class PaymentServiceImpl implements PaymentService {
     private final PaymentMethodRepository paymentMethodRepository;
     private final InvoiceRepository invoiceRepository;
     private final PaymentRepository paymentRepository;
-    private final InventoryRepository inventoryRepository;
+    private final StockMutationService stockMutationService;
+    private final PaymentAttemptRepository attemptRepository;
     private final CheckoutBenefitService checkoutBenefitService;
     private final LoyaltyService loyaltyService;
+    private final com.springboot.fasearch.modules.sale.service.SalePricingService salePricing;
+    private final com.springboot.fasearch.modules.order.service.impl.OrderStatusHistory statusHistory;
 
     @Override
     @Transactional(readOnly = true)
@@ -78,14 +83,6 @@ public class PaymentServiceImpl implements PaymentService {
         // 1. Kiểm tra đơn hàng tồn tại
         Order order = orderRepository.findById(req.getOrderId())
                 .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
-
-        // 2. Chặn đơn ở trạng thái kết thúc không thể thanh toán
-        if (order.getStatus() == OrderStatus.CANCELLED) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn hàng đã bị hủy, không thể tính toán thanh toán");
-        }
-        if (order.getStatus() == OrderStatus.RETURNED) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn hàng đã được hoàn trả, không thể tính toán thanh toán");
-        }
 
         // 3. Phân quyền: Khách hàng chỉ được tính toán cho đơn của chính mình
         boolean isCustomer = auth.getAuthorities().stream()
@@ -100,9 +97,35 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         // 3b. Phân quyền nội bộ: giống processPayment, đơn POS cần POS_USE, đơn khác cần ORDER_COLLECT_CASH.
-        boolean posOrderCalc = order.getOrderCode() != null && order.getOrderCode().startsWith("POS-");
+        boolean posOrderCalc = order.isPos();
         if (!isCustomer && !SecurityUtils.hasPermission(posOrderCalc ? Permission.POS_USE : Permission.ORDER_COLLECT_CASH)) {
             throw new AppException(ErrorCode.ACCESS_DENIED);
+        }
+        if (!isCustomer && order.getCustomer() != null && SecurityUtils.isDemoAccount()) {
+            throw new AppException(ErrorCode.DEMO_READ_ONLY);
+        }
+
+        // 2. Chặn đơn ở trạng thái kết thúc không thể thanh toán
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn hàng đã bị hủy, không thể tính toán thanh toán");
+        }
+        if (order.getStatus() == OrderStatus.RETURNED) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn hàng đã được hoàn trả, không thể tính toán thanh toán");
+        }
+
+        if (posOrderCalc && order.getStatus() == OrderStatus.DRAFT) {
+            if (!order.isOpenPosDraft()) {
+                throw new AppException(ErrorCode.DATA_CONFLICT, "Nháp POS đã đóng hoặc hết hạn.");
+            }
+            var quote = checkoutBenefitService.quotePosDraft(order, req.getVoucherCode(),
+                    LoyaltyService.parsePoints(req.getRedeemedPoints()));
+            return PaymentCalculationRes.builder()
+                    .subTotal(quote.getSubTotal()).redeemedPoints(quote.getRedeemedPoints())
+                    .voucherDiscount(quote.getVoucherDiscount()).pointDiscount(quote.getPointsDiscount())
+                    .tierName(quote.getTierName()).tierDiscountPercent(quote.getTierDiscountPercent())
+                    .tierDiscount(quote.getTierDiscount()).tierShippingDiscount(BigDecimal.ZERO)
+                    .shippingFee(BigDecimal.ZERO).taxVat(quote.getVatAmount())
+                    .finalAmount(quote.getMerchandiseAmountDue()).build();
         }
 
         // 4. Tính tổng tiền hàng (subTotal)
@@ -122,6 +145,7 @@ public class PaymentServiceImpl implements PaymentService {
                     "Voucher must match the persisted order snapshot");
         }
 
+        BigDecimal tierDiscount = order.getTierDiscount() != null ? order.getTierDiscount() : BigDecimal.ZERO;
         BigDecimal pointDiscount;
         if (order.getLoyaltyQuoteFingerprint() != null) {
             if (req.getRedeemedPoints() != null && requestedPoints != (order.getRedeemedPoints() == null ? 0 : order.getRedeemedPoints())) {
@@ -145,7 +169,7 @@ public class PaymentServiceImpl implements PaymentService {
                 }
                 pointDiscount = BigDecimal.valueOf(requestedPoints).multiply(BigDecimal.valueOf(1000))
                         .setScale(2, RoundingMode.HALF_UP);
-                BigDecimal remaining = subTotal.subtract(voucherDiscount);
+                BigDecimal remaining = subTotal.subtract(tierDiscount).subtract(voucherDiscount);
                 if (remaining.signum() > 0 && pointDiscount.compareTo(remaining) > 0) pointDiscount = remaining;
             }
         }
@@ -154,14 +178,14 @@ public class PaymentServiceImpl implements PaymentService {
         BigDecimal shippingFee = order.getShippingFee() != null ? order.getShippingFee() : BigDecimal.ZERO;
 
         // 8. Tính tổng tiền thực trả (finalAmount)
-        BigDecimal netProductAmount = subTotal.subtract(voucherDiscount).subtract(pointDiscount);
+        BigDecimal netProductAmount = subTotal.subtract(tierDiscount).subtract(voucherDiscount).subtract(pointDiscount);
         if (netProductAmount.compareTo(BigDecimal.ZERO) < 0) {
             netProductAmount = BigDecimal.ZERO;
         }
         BigDecimal finalAmount = netProductAmount.add(shippingFee).setScale(2, RoundingMode.HALF_UP);
 
-        // 9. Thuế VAT 8% tính trên tổng tiền thực trả
-        BigDecimal taxVat = finalAmount.multiply(BigDecimal.valueOf(0.08)).setScale(2, RoundingMode.HALF_UP);
+        // 9. Giá đã bao gồm VAT 10%: VAT là phần nằm trong tổng tiền thực trả
+        BigDecimal taxVat = com.springboot.fasearch.common.util.VatMath.includedIn(finalAmount);
 
         return PaymentCalculationRes.builder()
                 .subTotal(subTotal.setScale(2, RoundingMode.HALF_UP))
@@ -170,6 +194,10 @@ public class PaymentServiceImpl implements PaymentService {
                         : (order.getVoucherCode() == null ? requestedPoints : 0))
                 .voucherDiscount(voucherDiscount.setScale(2, RoundingMode.HALF_UP))
                 .pointDiscount(pointDiscount.setScale(2, RoundingMode.HALF_UP))
+                .tierName(order.getTierName())
+                .tierDiscountPercent(order.getTierDiscountPercent())
+                .tierDiscount(tierDiscount)
+                .tierShippingDiscount(order.getTierShippingDiscount())
                 .shippingFee(shippingFee.setScale(2, RoundingMode.HALF_UP))
                 .taxVat(taxVat)
                 .finalAmount(finalAmount)
@@ -202,51 +230,29 @@ public class PaymentServiceImpl implements PaymentService {
         Order order = orderRepository.findByIdForUpdate(req.getOrderId())
                 .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
 
-        // 2. Chặn đơn hàng ở trạng thái kết thúc không thể thanh toán
-        if (order.getStatus() == OrderStatus.CANCELLED) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn hàng đã bị hủy, không thể thanh toán");
-        }
-        if (order.getStatus() == OrderStatus.RETURNED) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn hàng đã được hoàn trả, không thể thanh toán");
-        }
-
-        boolean posDraft = order.getStatus() == OrderStatus.DRAFT;
-        boolean posOrder = order.getOrderCode() != null && order.getOrderCode().startsWith("POS-");
-        int requestedPoints = LoyaltyService.parsePoints(req.getRedeemedPoints());
-        Invoice previousInvoice = invoiceRepository.findByOrderId(order.getId()).orElse(null);
-
-        // 4. Phân quyền: Khách hàng chỉ được thanh toán cho đơn của chính mình
-        boolean isCustomer = auth.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_" + RoleType.CUSTOMER.name()));
-
-        if (isCustomer) {
-            Customer currentCustomer = userRepository.findByAccount_Username(auth.getName())
-                    .orElseThrow(() -> new AppException(ErrorCode.CUSTOMER_NOT_FOUND));
-            if (order.getCustomer() == null || !order.getCustomer().getId().equals(currentCustomer.getId())) {
-                throw new AppException(ErrorCode.FORBIDDEN);
-            }
-        }
-
-        // 4b. Phân quyền nội bộ: thanh toán đơn POS cần quyền bán tại quầy, ghi nhận thu tiền đơn khác cần quyền thu COD.
-        if (!isCustomer && !SecurityUtils.hasPermission(posOrder ? Permission.POS_USE : Permission.ORDER_COLLECT_CASH)) {
+        boolean posOrder = order.isPos();
+        if (SecurityUtils.hasRole(RoleType.CUSTOMER.name())
+                || !SecurityUtils.hasPermission(posOrder ? Permission.POS_USE : Permission.ORDER_COLLECT_CASH)) {
             throw new AppException(ErrorCode.ACCESS_DENIED);
         }
-
-        // 5. Xác định nhân viên thu ngân (nếu là ADMIN hoặc STAFF tạo/thanh toán hóa đơn)
-        Employee employee = null;
-        if (!isCustomer) {
-            employee = employeeRepository.findByAccount_Username(auth.getName()).orElse(null);
+        if ((req.getIntent() != null && (req.getIntent() == PaymentProcessReq.Intent.POS) != posOrder)
+                || req.getPaymentMethodCode() != PaymentMethodType.CASH) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Phương thức thu tiền không phù hợp với đơn.");
         }
 
-        if (posOrder && isCustomer) throw new AppException(ErrorCode.FORBIDDEN);
+        boolean posDraft = posOrder && order.getStatus() == OrderStatus.DRAFT;
+        int requestedPoints = LoyaltyService.parsePoints(req.getRedeemedPoints());
+        boolean hasQuoteFingerprint = req.getQuoteFingerprint() != null && !req.getQuoteFingerprint().isBlank();
         boolean hasBenefitInput = (req.getVoucherCode() != null && !req.getVoucherCode().isBlank())
-                || requestedPoints > 0 || (req.getQuoteFingerprint() != null && !req.getQuoteFingerprint().isBlank());
+                || requestedPoints > 0 || hasQuoteFingerprint;
         if (!posOrder && hasBenefitInput) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Các trường ưu đãi POS chỉ được chấp nhận cho đơn POS.");
         }
+
+        Invoice previousInvoice = invoiceRepository.findByOrderId(order.getId()).orElse(null);
         if (previousInvoice != null) {
-            if (posOrder && previousInvoice.getStatus() == PaymentStatus.PAID
-                    && order.getLoyaltyQuoteFingerprint() != null) {
+            if (posOrder && order.getStatus() == OrderStatus.COMPLETED
+                    && previousInvoice.getStatus() == PaymentStatus.PAID && order.getLoyaltyQuoteFingerprint() != null) {
                 if (!matchesPosReplay(req, order, previousInvoice, requestedPoints)) {
                     throw new AppException(ErrorCode.IDEMPOTENCY_CONFLICT);
                 }
@@ -254,26 +260,31 @@ public class PaymentServiceImpl implements PaymentService {
             }
             throw new AppException(ErrorCode.ORDER_ALREADY_PAID);
         }
-
-        // 6. Kiểm tra phương thức thanh toán
-        PaymentMethod paymentMethod = paymentMethodRepository.findByTypeAndStatus(req.getPaymentMethodCode(), "ACTIVE")
-                .orElseThrow(() -> new AppException(ErrorCode.PAYMENT_METHOD_NOT_FOUND));
-        if (paymentMethod.getType() != PaymentMethodType.CASH) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Thanh toán không tiền mặt phải đi qua luồng thanh toán của nhà cung cấp.");
+        if (posDraft && !order.isOpenPosDraft()) {
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Nháp POS đã đóng hoặc hết hạn.");
         }
-        if (posDraft && paymentMethod.getType() != PaymentMethodType.CASH) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn Draft POS phải được thu bằng tiền mặt.");
+        if (posDraft && !hasQuoteFingerprint) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Cần báo giá mới để thu tiền đơn POS.");
         }
-        if (order.getVoucherCode() != null && isCustomer) throw new AppException(ErrorCode.FORBIDDEN);
-        if (!posDraft && order.getVoucherCode() != null && (order.getStatus() != OrderStatus.SHIPPING
-                || paymentMethod.getType() != PaymentMethodType.CASH)) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn Voucher COD chỉ được nhân viên thu bằng tiền mặt sau khi bàn giao.");
+        if (posOrder ? !posDraft : order.getStatus() != OrderStatus.SHIPPING) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn hàng không ở trạng thái có thể thanh toán.");
         }
+        if (!posOrder && !OrderPaymentRules.acceptsCod(order, attemptRepository.existsByOrder_Id(order.getId()))) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Phương thức thu tiền không phù hợp với đơn.");
+        }
+        Employee employee = employeeRepository.findByAccount_Username(auth.getName()).orElse(null);
+        PaymentMethod paymentMethod = activeCashMethod();
 
         if (posDraft) {
-            Application benefit = checkoutBenefitService.preparePosPayment(order.getDetails(),
-                    order.getCustomer() == null ? null : order.getCustomer().getId(), req.getVoucherCode(),
-                    requestedPoints, req.getQuoteFingerprint());
+            // Re-price at the live sale state; a changed price makes the quote fingerprint stale (409 4107).
+            salePricing.repriceLines(order.getDetails());
+            Long customerId = order.getCustomer() == null ? null : order.getCustomer().getId();
+            var fixedTier = CheckoutBenefitService.posTierSnapshot(order);
+            Application benefit = fixedTier == null
+                    ? checkoutBenefitService.preparePosPayment(order.getDetails(), customerId, req.getVoucherCode(),
+                            requestedPoints, req.getQuoteFingerprint())
+                    : checkoutBenefitService.preparePosPayment(order.getDetails(), customerId, req.getVoucherCode(),
+                            requestedPoints, req.getQuoteFingerprint(), fixedTier);
             BigDecimal subtotal = BigDecimal.ZERO;
             for (OrderDetail detail : order.getDetails()) {
                 BigDecimal lineTotal = detail.getUnitPrice().multiply(BigDecimal.valueOf(detail.getQuantity()));
@@ -286,62 +297,86 @@ public class PaymentServiceImpl implements PaymentService {
             order.setDiscountAmount(benefit.discount());
             order.setPointsDiscount(benefit.loyaltyQuote().pointsDiscount());
             checkoutBenefitService.applySnapshot(order, benefit);
+            CheckoutBenefitService.applyTierSnapshot(order, benefit.tierBenefit(), BigDecimal.ZERO);
             BigDecimal shipping = order.getShippingFee() == null ? BigDecimal.ZERO : order.getShippingFee();
-            order.setTotalAmount(subtotal.subtract(benefit.discount()).subtract(benefit.loyaltyQuote().pointsDiscount())
+            order.setTotalAmount(subtotal.subtract(benefit.tierBenefit().discount()).subtract(benefit.discount()).subtract(benefit.loyaltyQuote().pointsDiscount())
                     .add(shipping).setScale(2, RoundingMode.HALF_UP));
             checkoutBenefitService.recordHold(order.getId(), benefit);
-        } else if (order.getStatus() != OrderStatus.SHIPPING && order.getStatus() != OrderStatus.PENDING
-                && order.getStatus() != OrderStatus.CONFIRMED && order.getStatus() != OrderStatus.PACKING) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn hàng không ở trạng thái có thể thanh toán.");
         }
 
-        if (order.getTotalAmount() == null) {
+        BigDecimal totalAmount = requireRecordedTotal(order);
+        BigDecimal cashReceived = req.getAmountPaid().setScale(2, RoundingMode.HALF_UP);
+        if (req.getAmountPaid().compareTo(totalAmount) < 0) {
+            throw new AppException(ErrorCode.PAYMENT_AMOUNT_INSUFFICIENT);
+        }
+        if (totalAmount.signum() == 0 && cashReceived.signum() != 0) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn không phải thu cần ghi nhận số tiền bằng 0.");
+        }
+
+        // Keep voucher/customer locks ahead of SKU locks and invoice number allocation.
+        checkoutBenefitService.consume(order.getId());
+        if (order.getLoyaltyQuoteFingerprint() != null) {
+            loyaltyService.settleOrder(order, totalAmount);
+        } else {
+            loyaltyService.settleLegacyEarn(order, totalAmount);
+        }
+
+        if (posDraft) {
+            var changes = new TreeMap<Long, Long>();
+            for (OrderDetail detail : order.getDetails()) {
+                changes.merge(detail.getVariant().getId(), -(long) detail.getQuantity(), Long::sum);
+            }
+            stockMutationService.applyPhysicalChanges(changes, false);
+            salePricing.claimPricedLines(order.getDetails());
+            order.setStatus(OrderStatus.COMPLETED);
+            orderRepository.save(order);
+            statusHistory.record(order.getId(), OrderStatus.COMPLETED, auth.getName(), null);
+        } else {
+            orderRepository.save(order);
+        }
+        Invoice invoice = recordCashInvoice(order, employee, paymentMethod, cashReceived, req.getNote());
+        return new PaymentResult(invoiceResponse(invoice, order), false);
+    }
+
+    @Override
+    @Transactional
+    public InvoiceRes reconcileCash(PaymentReconcileReq req) {
+        if (SecurityUtils.hasRole(RoleType.CUSTOMER.name())
+                || !SecurityUtils.hasPermission(Permission.ORDER_COLLECT_CASH)) {
+            throw new AppException(ErrorCode.ACCESS_DENIED);
+        }
+        Order order = orderRepository.findByIdForUpdate(req.orderId())
+                .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
+        if (!OrderPaymentRules.canReconcile(order, invoiceRepository.findByOrderId(order.getId()).orElse(null),
+                attemptRepository.existsByOrder_Id(order.getId()))
+                || req.evidence() == null || req.evidence().isBlank()
+                || req.amountPaid() == null || req.amountPaid().compareTo(order.getTotalAmount()) != 0) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn không đủ điều kiện đối soát tiền mặt.");
+        }
+        checkoutBenefitService.requireConsumed(order.getId());
+        loyaltyService.requireConsumed(order);
+        String actor = SecurityUtils.getCurrentUsername().orElseThrow(() -> new AppException(ErrorCode.UNAUTHENTICATED));
+        Employee employee = employeeRepository.findByAccount_Username(actor).orElse(null);
+        Invoice invoice = recordCashInvoice(order, employee, activeCashMethod(), req.amountPaid(),
+                "[RECONCILED_CASH] " + actor + ": " + req.evidence().trim());
+        return invoiceResponse(invoice, order);
+    }
+
+    private PaymentMethod activeCashMethod() {
+        return paymentMethodRepository.findByTypeAndStatus(PaymentMethodType.CASH, "ACTIVE")
+                .orElseThrow(() -> new AppException(ErrorCode.PAYMENT_METHOD_NOT_FOUND));
+    }
+
+    private BigDecimal requireRecordedTotal(Order order) {
+        if (order.getTotalAmount() == null || order.getTotalAmount().signum() < 0) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Tổng tiền đơn hàng chưa được ghi nhận, không thể thu tiền mặt.");
         }
-        BigDecimal totalAmount = order.getTotalAmount();
-        BigDecimal cashReceived;
-        BigDecimal cashChange;
-        BigDecimal totalActualPaid = totalAmount;
+        return order.getTotalAmount();
+    }
 
-        // 7. Xử lý tính toán tiền khách đưa và tiền thừa
-        if (paymentMethod.getType() == PaymentMethodType.CASH) {
-            if (req.getAmountPaid().compareTo(totalAmount) < 0) {
-                throw new AppException(ErrorCode.PAYMENT_AMOUNT_INSUFFICIENT,
-                        String.format("Số tiền thanh toán (%.2f) không đủ thanh toán tổng đơn hàng (%.2f)",
-                                req.getAmountPaid(), totalAmount));
-            }
-            cashReceived = req.getAmountPaid().setScale(2, RoundingMode.HALF_UP);
-            cashChange = cashReceived.subtract(totalAmount).setScale(2, RoundingMode.HALF_UP);
-        } else {
-            // Các phương thức phi tiền mặt (BANK_TRANSFER, VNPAY_QR, MOMO)
-            cashReceived = totalAmount;
-            cashChange = BigDecimal.ZERO;
-        }
-
-        // Thuế VAT 8% tính trên tổng tiền
-        BigDecimal vatAmount = totalAmount.multiply(BigDecimal.valueOf(0.08)).setScale(2, RoundingMode.HALF_UP);
-
-        // 8. Khấu trừ tồn kho Omnichannel cho đơn POS (DRAFT -> COMPLETED)
-        if (order.getStatus() == OrderStatus.DRAFT) {
-            if (order.getDetails() != null) {
-                for (OrderDetail detail : order.getDetails().stream()
-                        .sorted(Comparator.comparing(row -> row.getVariant().getId())).toList()) {
-                    Inventory inv = inventoryRepository.findByVariantIdForUpdate(detail.getVariant().getId())
-                            .orElseThrow(() -> new AppException(ErrorCode.INVENTORY_NOT_FOUND));
-                    if (inv.getAvailableStock() < detail.getQuantity()) {
-                        throw new AppException(ErrorCode.INSUFFICIENT_STOCK);
-                    }
-                    inv.setPhysicalStock(inv.getPhysicalStock() - detail.getQuantity());
-                    inv.setAvailableStock(inv.getAvailableStock() - detail.getQuantity());
-                    inventoryRepository.save(inv);
-                }
-            }
-            order.setStatus(OrderStatus.COMPLETED);
-        } else if (order.getStatus() == OrderStatus.PENDING) {
-            order.setStatus(OrderStatus.CONFIRMED);
-        }
-        orderRepository.save(order);
-
+    private Invoice recordCashInvoice(Order order, Employee employee, PaymentMethod paymentMethod,
+            BigDecimal cashReceived, String note) {
+        BigDecimal totalActualPaid = order.getTotalAmount();
         // 9. Sinh mã hóa đơn duy nhất dạng HD-YYYYMMDD-XXX. Serialize code allocation per DB
         //    transaction so concurrent settlements cannot observe the same count/existence result.
         invoiceRepository.lockInvoiceCodeGeneration(0x4641534541524348L); // 'FASEARCH' advisory key
@@ -360,17 +395,17 @@ public class PaymentServiceImpl implements PaymentService {
                 .order(order)
                 .employee(employee)
                 .paymentMethodCode(paymentMethod.getType())
-                .vatAmount(vatAmount)
+                .vatAmount(com.springboot.fasearch.common.util.VatMath.includedIn(totalActualPaid))
                 .totalActualPaid(totalActualPaid)
                 .cashReceived(cashReceived)
-                .cashChange(cashChange)
+                .cashChange(cashReceived.subtract(totalActualPaid).setScale(2, RoundingMode.HALF_UP))
                 .status(PaymentStatus.PAID)
-                .note(req.getNote())
+                .note(note)
                 .build();
         invoice = invoiceRepository.save(invoice);
 
         // 11. Lưu thông tin giao dịch thanh toán (Payment)
-        String transactionCode = "TXN-" + System.currentTimeMillis();
+        String transactionCode = "TXN-" + invoice.getInvoiceCode();
         if (totalActualPaid.signum() > 0) {
             Payment payment = Payment.builder()
                     .invoice(invoice)
@@ -378,19 +413,11 @@ public class PaymentServiceImpl implements PaymentService {
                     .amount(totalActualPaid)
                     .transactionCode(transactionCode)
                     .status(PaymentStatus.PAID)
-                    .note(req.getNote())
+                    .note(note)
                     .build();
             paymentRepository.save(payment);
         }
-        checkoutBenefitService.consume(order.getId());
-        if (order.getLoyaltyQuoteFingerprint() != null) {
-            loyaltyService.settleOrder(order, totalActualPaid);
-        } else {
-            // Pre-S2 orders keep the legacy fixed-rate award, settled atomically by the loyalty module.
-            loyaltyService.settleLegacyEarn(order, totalActualPaid);
-        }
-
-        return new PaymentResult(invoiceResponse(invoice, order), false);
+        return invoice;
     }
 
     private boolean matchesPosReplay(PaymentProcessReq request, Order order, Invoice invoice, int requestedPoints) {
@@ -415,6 +442,10 @@ public class PaymentServiceImpl implements PaymentService {
                 .paymentStatus(invoice.getStatus()).paymentMethod(invoice.getPaymentMethodCode())
                 .note(invoice.getNote()).issuedAt(invoice.getIssuedAt() == null ? LocalDateTime.now() : invoice.getIssuedAt())
                 .redeemedPoints(s2 ? (order.getRedeemedPoints() == null ? 0 : order.getRedeemedPoints()) : null)
+                .tierName(order.getTierName())
+                .tierDiscountPercent(order.getTierDiscountPercent())
+                .tierDiscount(order.getTierDiscount())
+                .tierShippingDiscount(order.getTierShippingDiscount())
                 .pointsDiscount(s2 ? order.getPointsDiscount() : null)
                 .loyaltyPolicyId(s2 ? order.getLoyaltyPolicyId() : null)
                 .loyaltyPolicyVersion(s2 ? order.getLoyaltyPolicyVersion() : null)

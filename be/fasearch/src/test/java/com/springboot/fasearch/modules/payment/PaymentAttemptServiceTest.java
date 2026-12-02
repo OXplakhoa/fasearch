@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -25,6 +26,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import com.springboot.fasearch.common.enums.OrderStatus;
+import com.springboot.fasearch.common.enums.PaymentMethodType;
 import com.springboot.fasearch.exception.AppException;
 import com.springboot.fasearch.exception.ErrorCode;
 import com.springboot.fasearch.modules.order.entity.Order;
@@ -35,8 +37,10 @@ import com.springboot.fasearch.modules.payment.entity.PaymentAttempt;
 import com.springboot.fasearch.modules.payment.entity.PaymentAttemptStatus;
 import com.springboot.fasearch.modules.payment.entity.PaymentEvent;
 import com.springboot.fasearch.modules.payment.entity.PaymentEventStatus;
+import com.springboot.fasearch.modules.payment.entity.PaymentMethod;
 import com.springboot.fasearch.modules.payment.entity.PaymentProvider;
 import com.springboot.fasearch.modules.payment.entity.ProviderEventOutcome;
+import com.springboot.fasearch.modules.payment.entity.ProviderEventResult;
 import com.springboot.fasearch.modules.khuyenmai.service.interfaces.CheckoutBenefitService;
 import com.springboot.fasearch.modules.loyalty.service.interfaces.LoyaltyService;
 import com.springboot.fasearch.modules.payment.repository.PaymentAttemptRepository;
@@ -68,7 +72,7 @@ class PaymentAttemptServiceTest {
     @BeforeEach
     void setUp() {
         service = new PaymentAttemptServiceImpl(attemptRepository, eventRepository, orderRepository, userRepository,
-                invoiceRepository, paymentMethodRepository, paymentRepository, checkoutBenefitService, loyaltyService);
+                invoiceRepository, paymentMethodRepository, paymentRepository, checkoutBenefitService, loyaltyService, org.mockito.Mockito.mock(com.springboot.fasearch.modules.order.service.impl.OrderStatusHistory.class));
         customer = Customer.builder().id(1L).lastName("Demo").build();
         order = Order.builder().id(10L).customer(customer).status(OrderStatus.PENDING)
                 .totalAmount(new BigDecimal("100000.00")).build();
@@ -84,16 +88,13 @@ class PaymentAttemptServiceTest {
     @Test
     void createRejectsCrossAccountOrder() {
         when(userRepository.findByAccount_Username("customer")).thenReturn(Optional.of(customer));
-        Customer other = Customer.builder().id(2L).lastName("Other").build();
-        Order foreign = Order.builder().id(11L).customer(other).status(OrderStatus.PENDING)
-                .totalAmount(new BigDecimal("100000.00")).build();
-        when(orderRepository.findById(11L)).thenReturn(Optional.of(foreign));
+        when(orderRepository.existsById(11L)).thenReturn(true);
         PaymentAttemptCreateReq req = new PaymentAttemptCreateReq();
         req.setOrderId(11L); req.setProvider(PaymentProvider.STRIPE); req.setIdempotencyKey("own-1");
         AppException error = assertThrows(AppException.class, () -> service.create(req));
         assertEquals(ErrorCode.FORBIDDEN, error.getErrorCode());
         verify(attemptRepository, never()).save(any());
-        // P-4: a foreign order must be rejected before any row lock is taken on it.
+        // The lock query filters by customer ID.
         verify(orderRepository, never()).findByIdForUpdate(any());
     }
 
@@ -103,7 +104,7 @@ class PaymentAttemptServiceTest {
         PaymentAttempt existing = PaymentAttempt.builder().id(5L).order(order).provider(PaymentProvider.STRIPE)
                 .amount(new BigDecimal("100000.00")).currency("VND").status(PaymentAttemptStatus.CREATED)
                 .idempotencyKey("key-1").build();
-        when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
+        when(orderRepository.findOwnedByIdForUpdate(10L, customer.getId())).thenReturn(Optional.of(order));
         when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, "key-1"))
                 .thenReturn(Optional.of(existing));
         PaymentAttemptCreateReq req = new PaymentAttemptCreateReq();
@@ -189,7 +190,7 @@ class PaymentAttemptServiceTest {
     void zeroDueAttemptRejectedWithoutSettlement() {
         Order zero = Order.builder().id(12L).customer(customer).status(OrderStatus.PENDING)
                 .totalAmount(BigDecimal.ZERO).build();
-        when(orderRepository.findById(12L)).thenReturn(Optional.of(zero));
+        when(orderRepository.findOwnedByIdForUpdate(12L, customer.getId())).thenReturn(Optional.of(zero));
         when(userRepository.findByAccount_Username("customer")).thenReturn(Optional.of(customer));
         PaymentAttemptCreateReq req = new PaymentAttemptCreateReq();
         req.setOrderId(12L);
@@ -213,21 +214,14 @@ class PaymentAttemptServiceTest {
         return req;
     }
 
-    // Plain read only: enough for paths that return an existing attempt or reject without writing.
     private void stubOrderAndCustomer() {
         when(userRepository.findByAccount_Username("customer")).thenReturn(Optional.of(customer));
-        when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
-    }
-
-    // Paths that may write a new attempt also take the row lock (after the plain-read ownership check).
-    private void stubOrderLock() {
-        when(orderRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(order));
+        when(orderRepository.findOwnedByIdForUpdate(10L, customer.getId())).thenReturn(Optional.of(order));
     }
 
     @Test
     void createOpensFreshAttemptWhenKeyIsNew() {
         stubOrderAndCustomer();
-        stubOrderLock();
         when(attemptRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         var res = service.create(createReq("pay-order-10-STRIPE"));
         ArgumentCaptor<PaymentAttempt> captor = ArgumentCaptor.forClass(PaymentAttempt.class);
@@ -242,7 +236,6 @@ class PaymentAttemptServiceTest {
                 PaymentAttemptStatus.CANCELLED, PaymentAttemptStatus.EXPIRED)) {
             org.mockito.Mockito.reset(attemptRepository, invoiceRepository, orderRepository);
             stubOrderAndCustomer();
-            stubOrderLock();
             PaymentAttempt dead = attemptWith(5L, "pay-order-10-STRIPE", terminal);
             when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, "pay-order-10-STRIPE"))
                     .thenReturn(Optional.of(dead));
@@ -251,8 +244,7 @@ class PaymentAttemptServiceTest {
             ArgumentCaptor<PaymentAttempt> captor = ArgumentCaptor.forClass(PaymentAttempt.class);
             verify(attemptRepository).save(captor.capture());
             PaymentAttempt fresh = captor.getValue();
-            verify(orderRepository).findById(10L);
-            verify(orderRepository).findByIdForUpdate(10L);
+            verify(orderRepository).findOwnedByIdForUpdate(10L, customer.getId());
             assertEquals("pay-order-10-STRIPE~r1", fresh.getIdempotencyKey());
             assertEquals(PaymentAttemptStatus.CREATED, fresh.getStatus());
             assertNull(fresh.getProviderCheckoutUrl());
@@ -279,7 +271,6 @@ class PaymentAttemptServiceTest {
     @Test
     void secondRepayAfterRetryAlsoTerminalGetsNextSequence() {
         stubOrderAndCustomer();
-        stubOrderLock();
         PaymentAttempt dead = attemptWith(5L, "k", PaymentAttemptStatus.FAILED);
         PaymentAttempt deadRetry = attemptWith(6L, "k~r1", PaymentAttemptStatus.EXPIRED);
         when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, "k")).thenReturn(Optional.of(dead));
@@ -312,7 +303,6 @@ class PaymentAttemptServiceTest {
     @Test
     void repayRejectedWhenOrderAlreadyHasInvoice() {
         stubOrderAndCustomer();
-        stubOrderLock();
         when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, "k"))
                 .thenReturn(Optional.of(attemptWith(5L, "k", PaymentAttemptStatus.FAILED)));
         when(invoiceRepository.findByOrderId(10L)).thenReturn(Optional.of(Invoice.builder().id(1L).build()));
@@ -324,7 +314,6 @@ class PaymentAttemptServiceTest {
     @Test
     void retryKeyFitsColumnForMaxLengthClientKey() {
         stubOrderAndCustomer();
-        stubOrderLock();
         String longKey = "x".repeat(100);
         when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, longKey))
                 .thenReturn(Optional.of(attemptWith(5L, longKey, PaymentAttemptStatus.FAILED)));
@@ -360,5 +349,136 @@ class PaymentAttemptServiceTest {
                         "d".repeat(64), new BigDecimal("1.00"), "VND", ProviderEventOutcome.SUCCESS)));
         assertEquals(ErrorCode.INVALID_REQUEST, error.getErrorCode());
         verify(invoiceRepository, never()).save(any());
+    }
+
+    @Test
+    void firstSuccessSettlementReturnsAppliedAndReplayReturnsAlreadyConfirmed() {
+        PaymentAttempt attempt = PaymentAttempt.builder().id(5L).order(order).provider(PaymentProvider.VNPAY)
+                .amount(new BigDecimal("100000.00")).currency("VND").status(PaymentAttemptStatus.CREATED)
+                .providerReference("VNPAY5").build();
+        PaymentMethod method = PaymentMethod.builder().id(2L).name("VNPay").type(PaymentMethodType.VNPAY_QR)
+                .status("ACTIVE").build();
+        when(attemptRepository.findByProviderAndProviderReferenceForUpdate(PaymentProvider.VNPAY, "VNPAY5"))
+                .thenReturn(Optional.of(attempt));
+        when(eventRepository.findByProviderAndProviderEventId(PaymentProvider.VNPAY, "VNPAY5:100:00:00"))
+                .thenReturn(Optional.empty());
+        when(orderRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(order));
+        when(invoiceRepository.findByOrderId(10L)).thenReturn(Optional.empty());
+        when(paymentMethodRepository.findByTypeAndStatus(PaymentMethodType.VNPAY_QR, "ACTIVE"))
+                .thenReturn(Optional.of(method));
+        when(invoiceRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(attemptRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(eventRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        String hash = "e".repeat(64);
+        ProviderEventResult first = service.recordProviderEvent(new PaymentEventCommand(
+                PaymentProvider.VNPAY, "VNPAY5:100:00:00", "VNPAY5", hash,
+                new BigDecimal("100000.00"), "VND", ProviderEventOutcome.SUCCESS));
+        assertEquals(ProviderEventResult.APPLIED, first);
+        assertEquals(PaymentAttemptStatus.SETTLED, attempt.getStatus());
+
+        PaymentEvent recorded = PaymentEvent.builder().id(11L).provider(PaymentProvider.VNPAY)
+                .providerEventId("VNPAY5:100:00:00").payloadSha256(hash).status(PaymentEventStatus.PROCESSED).build();
+        when(eventRepository.findByProviderAndProviderEventId(PaymentProvider.VNPAY, "VNPAY5:100:00:00"))
+                .thenReturn(Optional.of(recorded));
+
+        ProviderEventResult replay = service.recordProviderEvent(new PaymentEventCommand(
+                PaymentProvider.VNPAY, "VNPAY5:100:00:00", "VNPAY5", hash,
+                new BigDecimal("100000.00"), "VND", ProviderEventOutcome.SUCCESS));
+        assertEquals(ProviderEventResult.ALREADY_CONFIRMED, replay);
+
+        when(eventRepository.findByProviderAndProviderEventId(PaymentProvider.VNPAY, "VNPAY5:101:00:00"))
+                .thenReturn(Optional.empty());
+        ProviderEventResult secondEvent = service.recordProviderEvent(new PaymentEventCommand(
+                PaymentProvider.VNPAY, "VNPAY5:101:00:00", "VNPAY5", "f".repeat(64),
+                new BigDecimal("100000.00"), "VND", ProviderEventOutcome.SUCCESS));
+        assertEquals(ProviderEventResult.ALREADY_CONFIRMED, secondEvent);
+        verify(invoiceRepository, times(1)).save(any());
+        verify(paymentRepository, times(1)).save(any());
+    }
+
+    @Test
+    void lateFailureDoesNotOverwriteSettledAttemptAndReturnsAlreadyConfirmed() {
+        PaymentAttempt settled = PaymentAttempt.builder().id(5L).order(order).provider(PaymentProvider.VNPAY)
+                .amount(new BigDecimal("100000.00")).currency("VND").status(PaymentAttemptStatus.SETTLED)
+                .providerReference("VNPAY5").build();
+        when(attemptRepository.findByProviderAndProviderReferenceForUpdate(PaymentProvider.VNPAY, "VNPAY5"))
+                .thenReturn(Optional.of(settled));
+        when(eventRepository.findByProviderAndProviderEventId(PaymentProvider.VNPAY, "VNPAY5:0:24:02"))
+                .thenReturn(Optional.empty());
+        when(eventRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ProviderEventResult result = service.recordProviderEvent(new PaymentEventCommand(
+                PaymentProvider.VNPAY, "VNPAY5:0:24:02", "VNPAY5", "a".repeat(64),
+                new BigDecimal("100000.00"), "VND", ProviderEventOutcome.FAILURE));
+
+        assertEquals(ProviderEventResult.ALREADY_CONFIRMED, result);
+        assertEquals(PaymentAttemptStatus.SETTLED, settled.getStatus());
+        verify(attemptRepository, never()).save(any());
+        ArgumentCaptor<PaymentEvent> eventCaptor = ArgumentCaptor.forClass(PaymentEvent.class);
+        verify(eventRepository).save(eventCaptor.capture());
+        assertEquals(PaymentEventStatus.DUPLICATE, eventCaptor.getValue().getStatus());
+    }
+
+    @Test
+    void pendingOutcomeMovesCreatedAttemptToPendingWithoutFailingIt() {
+        PaymentAttempt created = PaymentAttempt.builder().id(5L).order(order).provider(PaymentProvider.VNPAY)
+                .amount(new BigDecimal("100000.00")).currency("VND").status(PaymentAttemptStatus.CREATED)
+                .providerReference("VNPAY5").build();
+        when(attemptRepository.findByProviderAndProviderReferenceForUpdate(PaymentProvider.VNPAY, "VNPAY5"))
+                .thenReturn(Optional.of(created));
+        when(eventRepository.findByProviderAndProviderEventId(PaymentProvider.VNPAY, "VNPAY5:NONE:00:01"))
+                .thenReturn(Optional.empty());
+        when(attemptRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(eventRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ProviderEventResult result = service.recordProviderEvent(new PaymentEventCommand(
+                PaymentProvider.VNPAY, "VNPAY5:NONE:00:01", "VNPAY5", "b".repeat(64),
+                new BigDecimal("100000.00"), "VND", ProviderEventOutcome.PENDING));
+
+        assertEquals(ProviderEventResult.APPLIED, result);
+        assertEquals(PaymentAttemptStatus.PENDING, created.getStatus());
+        verify(invoiceRepository, never()).save(any());
+    }
+
+    @Test
+    void attachProviderSessionAttachesWhenEmptyAndPreservesExistingUrl() {
+        PaymentAttempt attempt = PaymentAttempt.builder().id(5L).order(order).provider(PaymentProvider.VNPAY)
+                .amount(new BigDecimal("100000.00")).currency("VND").status(PaymentAttemptStatus.CREATED)
+                .idempotencyKey("k").providerReference("SKELETON-1").build();
+        when(attemptRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(attempt));
+        when(attemptRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var first = service.attachProviderSession(5L, "VNPAY5-FIRST", "https://sandbox.vnpayment.vn/pay?1");
+        assertEquals("VNPAY5-FIRST", first.getProviderReference());
+        assertEquals("https://sandbox.vnpayment.vn/pay?1", first.getCheckoutUrl());
+
+        var second = service.attachProviderSession(5L, "VNPAY5-SECOND", "https://sandbox.vnpayment.vn/pay?2");
+        assertEquals("VNPAY5-FIRST", second.getProviderReference());
+        assertEquals("https://sandbox.vnpayment.vn/pay?1", second.getCheckoutUrl());
+        verify(attemptRepository, times(1)).save(any());
+    }
+
+    @Test
+    void createRejectsDraftOrdersForBothProviders() {
+        Order posDraft = Order.builder().id(20L).orderCode("POS-20261130-001").customer(customer)
+                .status(OrderStatus.DRAFT).totalAmount(new BigDecimal("100000.00")).build();
+        Order regularDraft = Order.builder().id(21L).orderCode("DH-20261130-001").customer(customer)
+                .status(OrderStatus.DRAFT).totalAmount(new BigDecimal("100000.00")).build();
+        when(userRepository.findByAccount_Username("customer")).thenReturn(Optional.of(customer));
+        when(orderRepository.findOwnedByIdForUpdate(20L, customer.getId())).thenReturn(Optional.of(posDraft));
+        when(orderRepository.findOwnedByIdForUpdate(21L, customer.getId())).thenReturn(Optional.of(regularDraft));
+
+        for (Long draftId : List.of(20L, 21L)) {
+            for (PaymentProvider provider : List.of(PaymentProvider.VNPAY, PaymentProvider.STRIPE)) {
+                PaymentAttemptCreateReq req = new PaymentAttemptCreateReq();
+                req.setOrderId(draftId);
+                req.setProvider(provider);
+                req.setIdempotencyKey("draft-" + draftId + "-" + provider);
+                AppException error = assertThrows(AppException.class, () -> service.create(req));
+                assertEquals(ErrorCode.INVALID_REQUEST, error.getErrorCode());
+            }
+        }
+        verify(attemptRepository, never()).save(any());
     }
 }

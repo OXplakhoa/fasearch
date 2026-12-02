@@ -19,6 +19,8 @@ import com.springboot.fasearch.exception.ErrorCode;
 import com.springboot.fasearch.modules.khuyenmai.dto.request.CampaignCreateRequest;
 import com.springboot.fasearch.modules.khuyenmai.dto.request.CampaignUpdateRequest;
 import com.springboot.fasearch.modules.khuyenmai.dto.request.CodeCreateRequest;
+import com.springboot.fasearch.modules.khuyenmai.dto.request.CodeStatusReq;
+import com.springboot.fasearch.modules.khuyenmai.dto.request.VoucherRules;
 import com.springboot.fasearch.modules.khuyenmai.dto.response.CampaignResponse;
 import com.springboot.fasearch.modules.khuyenmai.dto.response.CodeResponse;
 import com.springboot.fasearch.modules.khuyenmai.dto.response.PublicOfferRes;
@@ -47,12 +49,13 @@ public class KhuyenMaiServiceImpl implements KhuyenMaiService {
         String type = normalizeType(request.getLoaiGiam());
         validateValue(type, request.getGiaTriGiam());
         Set<Long> scope = validateScope(request.getMaSpApDung());
-        KhuyenMai saved = campaignRepository.save(KhuyenMai.builder()
+        KhuyenMai campaign = KhuyenMai.builder()
                 .name(request.getTenCtkm().strip()).discountType(type).discountValue(request.getGiaTriGiam())
                 .startAt(request.getNgayBatDau()).endAt(request.getNgayKetThuc())
                 .conditionText(blankToNull(request.getDieuKienApDung())).status("TAM_DUNG")
-                .version(0L).productScope(scope).build());
-        return campaign(saved, List.of());
+                .version(0L).productScope(scope).build();
+        applyRules(campaign, request.getRules());
+        return campaign(campaignRepository.save(campaign), List.of());
     }
 
     @Override
@@ -85,6 +88,7 @@ public class KhuyenMaiServiceImpl implements KhuyenMaiService {
         if (request.getDieuKienApDung() != null) campaign.setConditionText(blankToNull(request.getDieuKienApDung()));
         if (request.getMaSpApDung() != null) campaign.setProductScope(new HashSet<>(scope));
         campaign.setStatus(status);
+        applyRules(campaign, request.getRules());
         campaign.setVersion(campaign.getVersion() + 1);
         campaignRepository.save(campaign);
         return campaign(campaign, codes(id));
@@ -92,10 +96,36 @@ public class KhuyenMaiServiceImpl implements KhuyenMaiService {
 
     @Override
     @Transactional(readOnly = true)
-    public CampaignResponse get(Long id) {
+    public CampaignResponse get(Long id, boolean includeCodes) {
         KhuyenMai campaign = campaignRepository.findById(id)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy chiến dịch."));
-        return campaign(campaign, codes(id));
+        return campaign(campaign, includeCodes ? codes(id) : List.of());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<CodeResponse> listCodes(Long id, String query, PageRequest page) {
+        if (!campaignRepository.existsById(id)) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        String pattern = query == null || query.isBlank() ? ""
+                : "%" + query.strip().toUpperCase(Locale.ROOT).replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        return PageResponse.from(codeRepository.listCodes(id, pattern, page).map(this::code));
+    }
+
+    @Override
+    @Transactional
+    public CodeResponse setCodeStatus(Long id, Long codeId, CodeStatusReq request) {
+        MaGiamGia voucher = codeRepository.findByIdForUpdate(codeId)
+                .filter(row -> id.equals(row.getCampaignId()))
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        if (voucher.getStatusRevision() != request.revision()) {
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Mã đã được cập nhật. Hãy tải lại.");
+        }
+        if (!request.status().name().equals(voucher.getStatus())) {
+            voucher.setStatus(request.status().name());
+            voucher.setStatusReason(request.reason().name());
+            voucher.setStatusRevision(voucher.getStatusRevision() + 1);
+        }
+        return code(voucher);
     }
 
     @Override
@@ -171,17 +201,31 @@ public class KhuyenMaiServiceImpl implements KhuyenMaiService {
         return CampaignResponse.builder().maKm(c.getId()).tenCtkm(c.getName()).loaiGiam(c.getDiscountType())
                 .giaTriGiam(c.getDiscountValue()).ngayBatDau(c.getStartAt()).ngayKetThuc(c.getEndAt())
                 .dieuKienApDung(c.getConditionText()).trangThai(c.getStatus()).phienBan(c.getVersion())
+                .rules(new VoucherRules(c.getMinimumSubtotal(), c.getMaximumDiscount(),
+                        c.getCustomerUseLimit(), c.isExcludeSaleItems()))
                 .maSpApDung(c.getProductScope().stream().sorted().toList()).codes(codes).build();
     }
 
     private CodeResponse code(MaGiamGia c) {
         return CodeResponse.builder().maVoucher(c.getId()).maKm(c.getCampaignId()).maCode(c.getCode())
                 .soLuongPhatHanh(c.getIssued()).daSuDung(c.getUsed() == null ? 0 : c.getUsed())
-                .soLuongGiuCho(c.getHeld() == null ? 0 : c.getHeld()).trangThai(c.getStatus()).build();
+                .soLuongGiuCho(c.getHeld() == null ? 0 : c.getHeld()).trangThai(c.getStatus()).revision(c.getStatusRevision()).build();
     }
 
     private List<CodeResponse> codes(Long campaignId) {
         return codeRepository.findByCampaignIdOrderByIdAsc(campaignId).stream().map(this::code).toList();
+    }
+
+    private static void applyRules(KhuyenMai campaign, VoucherRules rules) {
+        if (rules != null) {
+            campaign.setMinimumSubtotal(rules.minimumSubtotal());
+            campaign.setMaximumDiscount(rules.maximumDiscount());
+            campaign.setCustomerUseLimit(rules.customerUseLimit());
+            campaign.setExcludeSaleItems(rules.excludeSaleItems());
+        }
+        if ("FREE_SHIP".equals(campaign.getDiscountType()) && campaign.getMaximumDiscount() != null) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Giảm phí vận chuyển không dùng mức giảm tối đa.");
+        }
     }
 
     private Set<Long> validateScope(Set<Long> ids) {

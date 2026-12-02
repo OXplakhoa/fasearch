@@ -11,5 +11,7 @@ public class SalesTierResponse {
     private Long tierId;
     private String name;
     private BigDecimal minimumCumulativePaidSales;
+    private BigDecimal discountPercent;
+    private BigDecimal freeShippingThreshold;
     private Long version;
 }

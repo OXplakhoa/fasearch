@@ -16,6 +16,10 @@ public class CartQuoteResponse {
     private BigDecimal subTotal;
     private String voucherCode;
     private Boolean freeShipping;
+    private String tierName;
+    private BigDecimal tierDiscountPercent;
+    private BigDecimal tierDiscount;
+    private boolean tierFreeShipping;
     private BigDecimal voucherDiscount;
     private BigDecimal remainingMerchandiseAmount;
     private Integer redeemedPoints;
@@ -27,5 +31,7 @@ public class CartQuoteResponse {
     private Long loyaltyPolicyVersion;
     private BigDecimal redeemCurrencyPerPoint;
     private BigDecimal merchandiseAmountDue;
+    /** VAT 10% already contained in merchandiseAmountDue. */
+    private BigDecimal vatAmount;
     private String quoteFingerprint;
 }

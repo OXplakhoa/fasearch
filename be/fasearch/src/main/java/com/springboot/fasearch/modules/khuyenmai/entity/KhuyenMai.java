@@ -52,6 +52,18 @@ public class KhuyenMai {
     @Column(name = "dieu_kien_ap_dung")
     private String conditionText;
 
+    @Column(name = "minimum_subtotal", precision = 15, scale = 2)
+    private BigDecimal minimumSubtotal;
+
+    @Column(name = "maximum_discount", precision = 15, scale = 2)
+    private BigDecimal maximumDiscount;
+
+    @Column(name = "customer_use_limit")
+    private Integer customerUseLimit;
+
+    @Column(name = "exclude_sale_items", nullable = false)
+    private boolean excludeSaleItems;
+
     @Column(name = "trang_thai", nullable = false)
     private String status;
 

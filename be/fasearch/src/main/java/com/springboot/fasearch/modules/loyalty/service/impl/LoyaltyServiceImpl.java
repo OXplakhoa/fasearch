@@ -96,6 +96,7 @@ public class LoyaltyServiceImpl implements LoyaltyService {
 
     @Transactional(readOnly = true)
     public LoyaltyBalanceResponse customerBalance(Long customerId) {
+        requireOperationalLoyaltyRead();
         Customer customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> new AppException(ErrorCode.CUSTOMER_NOT_FOUND));
         return balance(customer);
@@ -135,6 +136,17 @@ public class LoyaltyServiceImpl implements LoyaltyService {
         Map<Long, LoyaltyPolicy> policies = new HashMap<>();
         policyRepository.findAllById(ids).forEach(policy -> policies.put(policy.getId(), policy));
         return PageResponse.from(versions.map(version -> policyResponse(version, policies.get(version.getPolicyId()))));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public LoyaltyPolicyResponse currentPolicyResponse() {
+        LoyaltyPolicy policy = policyRepository.findFirstByStatusOrderByIdDesc(LoyaltyPolicyStatus.ENABLED)
+                .orElseGet(() -> policyRepository.findFirstByOrderByIdDesc().orElse(null));
+        if (policy == null) return null;
+        LoyaltyPolicyVersion version = policyVersionRepository.findByPolicyIdAndVersion(policy.getId(), policy.getCurrentVersion())
+                .orElseThrow(() -> new AppException(ErrorCode.INTERNAL_SERVER_ERROR));
+        return policyResponse(version, policy);
     }
 
     @Transactional
@@ -219,6 +231,18 @@ public class LoyaltyServiceImpl implements LoyaltyService {
         }
         BigDecimal threshold = money(request.getMinimumCumulativePaidSales(), "minimumCumulativePaidSales");
         tier.setMinimumCumulativePaidSales(threshold);
+        if (request.getDiscountPercent() != null) {
+            BigDecimal percent = money(request.getDiscountPercent(), "discountPercent");
+            if (percent.compareTo(BigDecimal.valueOf(100)) > 0) {
+                throw fieldError("discountPercent", "must be at most 100");
+            }
+            tier.setDiscountPercent(percent);
+        }
+        if (request.hasFreeShippingThreshold()) {
+            BigDecimal freeShippingThreshold = request.getFreeShippingThreshold();
+            tier.setFreeShippingThreshold(freeShippingThreshold == null ? null
+                    : money(freeShippingThreshold, "freeShippingThreshold"));
+        }
         tier.setSalesTierVersion(tier.getSalesTierVersion() + 1);
         List<MembershipTier> configured = tiers.stream().filter(row -> row.getMinimumCumulativePaidSales() != null)
                 .sorted(Comparator.comparing(MembershipTier::getId)).toList();
@@ -428,6 +452,7 @@ public class LoyaltyServiceImpl implements LoyaltyService {
 
     @Transactional(readOnly = true)
     public PageResponse<AdminLedgerItemResponse> customerHistory(Long customerId, int page, int size) {
+        requireOperationalLoyaltyRead();
         Customer customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> new AppException(ErrorCode.CUSTOMER_NOT_FOUND));
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), MAX_PAGE_SIZE));
@@ -464,6 +489,12 @@ public class LoyaltyServiceImpl implements LoyaltyService {
             case REDEEM, RETURN_REVERSE -> -entry.getPoints();
             default -> 0;
         };
+    }
+
+    private static void requireOperationalLoyaltyRead() {
+        if (SecurityUtils.isDemoAccount()) {
+            throw new AppException(ErrorCode.DEMO_READ_ONLY);
+        }
     }
 
     /** Single check point for manual adjustments: permission LOYALTY_ADJUST (ADMIN always has it). */
@@ -526,6 +557,7 @@ public class LoyaltyServiceImpl implements LoyaltyService {
     @Transactional(readOnly = true)
     public EarnRecalcResponse previewEarnRecalc(Long orderId) {
         requireRecalcPermission();
+        requireOperationalLoyaltyRead();
         Order order = orderRepository.findById(orderId).orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
         return planRecalc(order).view();
     }
@@ -722,13 +754,25 @@ public class LoyaltyServiceImpl implements LoyaltyService {
         response.setSalesTierStatus(sales.status());
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public PricingTier pricingTier(Long customerId, boolean lockCustomer) {
+        if (customerId == null) return PricingTier.NONE;
+        Customer customer = (lockCustomer ? customerRepository.findByIdForUpdate(customerId)
+                : customerRepository.findById(customerId))
+                .orElseThrow(() -> new AppException(ErrorCode.CUSTOMER_NOT_FOUND));
+        MembershipTier tier = salesSummary(customer).tier();
+        return tier == null ? PricingTier.NONE
+                : new PricingTier(tier.getTierName(), tier.getDiscountPercent(), tier.getFreeShippingThreshold());
+    }
+
     private SalesSummary salesSummary(Customer customer) {
         BigDecimal paidSales = Boolean.TRUE.equals(customer.getSalesHistoryComplete())
                 ? moneyOrZero(invoiceRepository.sumActualPaidByCustomerAndStatus(customer.getId(),
                         com.springboot.fasearch.common.enums.PaymentStatus.PAID)) : null;
+        if (paidSales == null) return new SalesSummary(null, "HISTORY_UNKNOWN", null);
         List<MembershipTier> configured = tierRepository.findAll().stream()
                 .filter(tier -> tier.getMinimumCumulativePaidSales() != null).toList();
-        if (paidSales == null) return new SalesSummary(null, "HISTORY_UNKNOWN", null);
         if (configured.isEmpty()) return new SalesSummary(paidSales, "NO_CONFIGURED_THRESHOLDS", null);
         MembershipTier tier = configured.stream()
                 .filter(row -> row.getMinimumCumulativePaidSales().compareTo(paidSales) <= 0)
@@ -779,6 +823,7 @@ public class LoyaltyServiceImpl implements LoyaltyService {
     private SalesTierResponse tierResponse(MembershipTier tier) {
         return SalesTierResponse.builder().tierId(tier.getId()).name(tier.getTierName())
                 .minimumCumulativePaidSales(tier.getMinimumCumulativePaidSales())
+                .discountPercent(tier.getDiscountPercent()).freeShippingThreshold(tier.getFreeShippingThreshold())
                 .version(tier.getSalesTierVersion()).build();
     }
 

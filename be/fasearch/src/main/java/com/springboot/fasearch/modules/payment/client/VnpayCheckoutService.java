@@ -80,10 +80,14 @@ public class VnpayCheckoutService {
         return result.toString();
     }
 
+    public static boolean configured(String environment, String tmnCode, String hashSecret, String payUrl, String returnUrl) {
+        return "sandbox".equalsIgnoreCase(environment)
+                && org.springframework.util.StringUtils.hasText(tmnCode) && org.springframework.util.StringUtils.hasText(hashSecret)
+                && org.springframework.util.StringUtils.hasText(payUrl) && org.springframework.util.StringUtils.hasText(returnUrl);
+    }
+
     private void requireConfigured() {
-        if (!"sandbox".equalsIgnoreCase(environment) || tmnCode == null || tmnCode.isBlank()
-                || hashSecret == null || hashSecret.isBlank() || payUrl == null || payUrl.isBlank()
-                || returnUrl == null || returnUrl.isBlank()) {
+        if (!configured(environment, tmnCode, hashSecret, payUrl, returnUrl)) {
             throw new AppException(ErrorCode.PAYMENT_PROVIDER_NOT_CONFIGURED, "VNPay sandbox chưa được cấu hình.");
         }
     }

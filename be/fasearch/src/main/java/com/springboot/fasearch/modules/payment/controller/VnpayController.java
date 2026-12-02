@@ -28,6 +28,7 @@ import com.springboot.fasearch.modules.payment.dto.response.ProviderCheckoutRes;
 import com.springboot.fasearch.modules.payment.entity.PaymentAttempt;
 import com.springboot.fasearch.modules.payment.entity.PaymentProvider;
 import com.springboot.fasearch.modules.payment.entity.ProviderEventOutcome;
+import com.springboot.fasearch.modules.payment.entity.ProviderEventResult;
 import com.springboot.fasearch.modules.payment.client.VnpayCheckoutService;
 import com.springboot.fasearch.modules.payment.client.VnpaySignatureVerifier;
 import com.springboot.fasearch.modules.payment.repository.PaymentAttemptRepository;
@@ -66,9 +67,12 @@ public class VnpayController {
                     ProviderCheckoutRes.builder().attemptId(attempt.getId()).checkoutUrl(attempt.getCheckoutUrl()).build());
         }
         VnpayCheckoutService.VnpayPaymentUrl payment = vnpayCheckoutService.createPaymentUrl(attempt, http.getRemoteAddr());
-        paymentAttemptService.attachProviderSession(attempt.getId(), payment.txnRef(), payment.paymentUrl());
+        PaymentAttemptRes attached = paymentAttemptService.attachProviderSession(
+                attempt.getId(), payment.txnRef(), payment.paymentUrl());
+        String checkoutUrl = attached != null && attached.getCheckoutUrl() != null
+                ? attached.getCheckoutUrl() : payment.paymentUrl();
         return ApiResponse.success(201, "Tạo VNPAY checkout thành công",
-                ProviderCheckoutRes.builder().attemptId(attempt.getId()).checkoutUrl(payment.paymentUrl()).build());
+                ProviderCheckoutRes.builder().attemptId(attempt.getId()).checkoutUrl(checkoutUrl).build());
     }
 
     @GetMapping("/return")
@@ -85,7 +89,7 @@ public class VnpayController {
         if (!signatureVerifier.verify(params, hashSecret)) {
             return Map.of("RspCode", "97", "Message", "Invalid signature");
         }
-        if (!tmnCode.equals(params.get("vnp_TmnCode"))) {
+        if (tmnCode == null || tmnCode.isBlank() || !tmnCode.equals(params.get("vnp_TmnCode"))) {
             return Map.of("RspCode", "99", "Message", "Invalid merchant");
         }
         String txnRef = params.getOrDefault("vnp_TxnRef", "");
@@ -98,16 +102,43 @@ public class VnpayController {
         } catch (NumberFormatException e) {
             return Map.of("RspCode", "04", "Message", "Invalid amount");
         }
-        if (amount.compareTo(attempt.getAmount()) != 0 || !"VND".equalsIgnoreCase(params.get("vnp_CurrCode"))) {
+        // VNPay IPN/return params do not carry vnp_CurrCode; only reject it when present and not VND.
+        String currency = params.get("vnp_CurrCode");
+        if (amount.compareTo(attempt.getAmount()) != 0 || (currency != null && !"VND".equalsIgnoreCase(currency))) {
             return Map.of("RspCode", "04", "Message", "Invalid amount");
         }
-        boolean success = "00".equals(params.get("vnp_ResponseCode"))
-                && "00".equals(params.get("vnp_TransactionStatus"));
-        String eventId = txnRef + ":" + params.getOrDefault("vnp_TransactionNo", params.getOrDefault("vnp_ResponseCode", ""));
+        String responseCode = params.getOrDefault("vnp_ResponseCode", "");
+        String transactionStatus = params.getOrDefault("vnp_TransactionStatus", "");
+        ProviderEventOutcome outcome = resolveOutcome(responseCode, transactionStatus);
+        String eventId = buildEventId(txnRef, params.get("vnp_TransactionNo"), responseCode, transactionStatus);
         String payloadHash = sha256(new TreeMap<>(params).toString());
-        paymentAttemptService.recordProviderEvent(new PaymentEventCommand(PaymentProvider.VNPAY, eventId, txnRef,
-                payloadHash, amount, "VND", success ? ProviderEventOutcome.SUCCESS : ProviderEventOutcome.FAILURE));
+        ProviderEventResult result = paymentAttemptService.recordProviderEvent(new PaymentEventCommand(
+                PaymentProvider.VNPAY, eventId, txnRef, payloadHash, amount, "VND", outcome));
+        if (result == ProviderEventResult.ALREADY_CONFIRMED) {
+            return Map.of("RspCode", "02", "Message", "Order already confirmed");
+        }
         return Map.of("RspCode", "00", "Message", "Confirm Success");
+    }
+
+    private static ProviderEventOutcome resolveOutcome(String responseCode, String transactionStatus) {
+        if ("00".equals(responseCode) && "00".equals(transactionStatus)) {
+            return ProviderEventOutcome.SUCCESS;
+        }
+        if ("01".equals(transactionStatus)) {
+            return ProviderEventOutcome.PENDING;
+        }
+        return ProviderEventOutcome.FAILURE;
+    }
+
+    private static String buildEventId(String txnRef, String transactionNo,
+            String responseCode, String transactionStatus) {
+        return txnRef + ":" + nonBlankOrDefault(transactionNo, "NONE")
+                + ":" + nonBlankOrDefault(responseCode, "NONE")
+                + ":" + nonBlankOrDefault(transactionStatus, "NONE");
+    }
+
+    private static String nonBlankOrDefault(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value.trim();
     }
 
     private static String sha256(String value) {

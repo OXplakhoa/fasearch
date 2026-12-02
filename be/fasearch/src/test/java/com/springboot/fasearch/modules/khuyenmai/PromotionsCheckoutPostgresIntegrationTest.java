@@ -196,7 +196,7 @@ class PromotionsCheckoutPostgresIntegrationTest {
                     .paymentMethodCode(PaymentMethodType.CASH).amountPaid(quote.getMerchandiseAmountDue()).build());
             throw new AssertionError("customer must not collect voucher COD");
         } catch (AppException denied) {
-            assertThat(denied.getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
+            assertThat(denied.getErrorCode()).isEqualTo(ErrorCode.ACCESS_DENIED);
         } finally {
             SecurityContextHolder.clearContext();
         }

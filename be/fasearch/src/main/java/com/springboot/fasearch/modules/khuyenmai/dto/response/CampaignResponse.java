@@ -21,4 +21,5 @@ public class CampaignResponse {
     private Long phienBan;
     private List<Long> maSpApDung;
     private List<CodeResponse> codes;
+    private com.springboot.fasearch.modules.khuyenmai.dto.request.VoucherRules rules;
 }

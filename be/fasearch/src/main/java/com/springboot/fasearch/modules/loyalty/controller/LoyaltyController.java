@@ -75,6 +75,12 @@ public class LoyaltyController {
         return noStore(ApiResponse.success(200, "Loyalty policies", loyaltyService.policies(page, size)));
     }
 
+    @GetMapping("/chinh-sach/hien-tai")
+    @PreAuthorize("hasAuthority('PERM_LOYALTY_POLICY_VIEW')")
+    public ResponseEntity<ApiResponse<LoyaltyPolicyResponse>> currentPolicy() {
+        return noStore(ApiResponse.success(200, "Current loyalty policy", loyaltyService.currentPolicyResponse()));
+    }
+
     @PostMapping("/chinh-sach")
     @PreAuthorize("hasAuthority('PERM_LOYALTY_POLICY_MANAGE')")
     public ResponseEntity<ApiResponse<LoyaltyPolicyResponse>> createPolicy(

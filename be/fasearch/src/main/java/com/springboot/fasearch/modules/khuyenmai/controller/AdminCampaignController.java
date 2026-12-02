@@ -18,6 +18,7 @@ import com.springboot.fasearch.exception.ErrorCode;
 import com.springboot.fasearch.modules.khuyenmai.dto.request.CampaignCreateRequest;
 import com.springboot.fasearch.modules.khuyenmai.dto.request.CampaignUpdateRequest;
 import com.springboot.fasearch.modules.khuyenmai.dto.request.CodeCreateRequest;
+import com.springboot.fasearch.modules.khuyenmai.dto.request.CodeStatusReq;
 import com.springboot.fasearch.modules.khuyenmai.dto.response.CampaignResponse;
 import com.springboot.fasearch.modules.khuyenmai.dto.response.CodeResponse;
 import com.springboot.fasearch.modules.khuyenmai.service.interfaces.KhuyenMaiService;
@@ -49,8 +50,8 @@ public class AdminCampaignController {
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('PERM_PROMOTION_VIEW')")
-    public ApiResponse<CampaignResponse> get(@PathVariable Long id) {
-        return ApiResponse.success(200, "Lấy chi tiết thành công", khuyenMaiService.get(id));
+    public ApiResponse<CampaignResponse> get(@PathVariable Long id, @RequestParam(defaultValue = "true") boolean includeCodes) {
+        return ApiResponse.success(200, "Lấy chi tiết thành công", khuyenMaiService.get(id, includeCodes));
     }
 
     @GetMapping
@@ -67,6 +68,25 @@ public class AdminCampaignController {
         }
         return ApiResponse.success(200, "Lấy danh sách thành công",
                 khuyenMaiService.list(trangThai, hieuLuc, loai, q, PageRequest.of(page, size)));
+    }
+
+    @GetMapping("/{id}/codes")
+    @PreAuthorize("hasAuthority('PERM_PROMOTION_VIEW')")
+    public ApiResponse<PageResponse<CodeResponse>> listCodes(@PathVariable Long id,
+            @RequestParam(required = false) String q, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        if (page < 0 || size < 1 || size > 100 || (q != null && q.length() > 50)) {
+            throw new AppException(ErrorCode.INVALID_REQUEST);
+        }
+        return ApiResponse.success(200, "Lấy danh sách mã thành công",
+                khuyenMaiService.listCodes(id, q, PageRequest.of(page, size)));
+    }
+
+    @PutMapping("/{id}/codes/{codeId}/status")
+    @PreAuthorize("hasAuthority('PERM_PROMOTION_MANAGE')")
+    public ApiResponse<CodeResponse> setCodeStatus(@PathVariable Long id, @PathVariable Long codeId,
+            @Valid @RequestBody CodeStatusReq request) {
+        return ApiResponse.success(200, "Cập nhật mã thành công", khuyenMaiService.setCodeStatus(id, codeId, request));
     }
 
     @PostMapping("/{id}/codes")

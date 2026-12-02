@@ -161,6 +161,16 @@ Module `promotion` phụ trách cấu hình các chiến dịch ưu đãi (giả
 | `ngayKetThuc` | String | Có | Thời điểm kết thúc, không trước `ngayBatDau` |
 | `dieuKienApDung` | String | Không | Mô tả điều kiện, tối đa 1000 ký tự |
 | `maSpApDung` | Array<Long> | Không | ID sản phẩm áp dụng, các phần tử không null; bỏ trống là áp dụng toàn bộ |
+| `rules` | Object | Không | Điều khoản áp dụng có cấu trúc (bảng bên dưới). Bỏ trống khi sửa là giữ nguyên |
+
+**`rules`** (cùng quy tắc cho báo giá, đặt hàng online và thu tiền POS):
+
+| Trường | Kiểu | Mô tả |
+| :--- | :--- | :--- |
+| `minimumSubtotal` | Number / null | Tiền hàng đủ điều kiện tối thiểu, tính sau giá sale và giảm hạng, trước voucher và điểm; `>= 0.01` |
+| `maximumDiscount` | Number / null | Mức giảm tối đa mỗi đơn; không dùng cho `FREE_SHIP` (400) |
+| `customerUseLimit` | Integer / null | Số lượt mỗi khách trên cả chương trình (mọi mã), tính cả lượt đang giữ và đã dùng; khách chưa đăng nhập / POS không gắn khách không dùng được chương trình có giới hạn |
+| `excludeSaleItems` | Boolean | Dòng đang có giá sale bị loại khỏi phần được giảm (theo từng dòng) |
 
 ### Response Thành công (HTTP 201 Created)
 ```json
@@ -217,6 +227,7 @@ Module `promotion` phụ trách cấu hình các chiến dịch ưu đãi (giả
 | `dieuKienApDung` | String | Không | Mô tả điều kiện, tối đa 1000 ký tự |
 | `maSpApDung` | Array<Long> | Không | ID sản phẩm áp dụng, các phần tử không null |
 | `trangThai` | String | Không | `HOAT_DONG`, `TAM_DUNG` |
+| `rules` | Object | Không | Điều khoản áp dụng có cấu trúc (bảng bên dưới). Bỏ trống khi sửa là giữ nguyên |
 
 ### Response Thành công (HTTP 200 OK)
 ```json
@@ -292,3 +303,32 @@ Module `promotion` phụ trách cấu hình các chiến dịch ưu đãi (giả
 - **HTTP 403 Forbidden:** `403 ACCESS_DENIED` — "Bạn không có quyền truy cập tài nguyên này."
 - **HTTP 404 Not Found:** `404 RESOURCE_NOT_FOUND` — thông điệp mặc định: "Không tìm thấy tài nguyên." Service trả: "Không tìm thấy chiến dịch."
 - **HTTP 409 Conflict:** `409 DATA_CONFLICT` — thông điệp mặc định: "Dữ liệu bị xung đột." Service trả: "Mã Voucher đã tồn tại."
+
+## 7. Danh sách mã của chương trình
+
+- **Endpoint:** `GET /api/v1/khuyen-mai/{id}/codes`
+- **Quyền hạn:** `PROMOTION_VIEW` (`hasAuthority('PERM_PROMOTION_VIEW')`)
+- **Query:** `q` (tìm theo mã, tối đa 50 ký tự), `page` (mặc định 0), `size` (1 đến 100, mặc định 20). Mới nhất trước.
+- **Response:** `PageResponse` các mã `{ maVoucher, maKm, maCode, soLuongPhatHanh, daSuDung, soLuongGiuCho, trangThai, revision }`. `GET /api/v1/khuyen-mai/{id}?includeCodes=false` bỏ danh sách mã khỏi chi tiết chương trình.
+
+## 8. Bật / tắt một mã
+
+- **Endpoint:** `PUT /api/v1/khuyen-mai/{id}/codes/{codeId}/status`
+- **Quyền hạn:** `PROMOTION_MANAGE`
+- **Mô tả:** Chỉ ảnh hưởng đúng mã đó; các mã khác của chương trình và chính chương trình không đổi. Mã bị tắt không được báo giá hay đặt mới (`4102 VOUCHER_PAUSED`); báo giá cũ của mã đó trả `QUOTE_CHANGED` khi đặt. **Đơn đã giữ mã trước khi tắt giữ nguyên ưu đãi đã chốt** và vẫn được tiêu thụ hoặc giải phóng bình thường. Chương trình tạm dừng áp dụng cùng nguyên tắc.
+
+```json
+{ "status": "DISABLED", "reason": "MISUSE", "revision": 0 }
+```
+
+| Trường | Mô tả |
+| :--- | :--- |
+| `status` | `ACTIVE` hoặc `DISABLED` |
+| `reason` | `ISSUED_IN_ERROR`, `MISUSE`, `POLICY_CHANGE`, `RESOLVED` |
+| `revision` | Phiên bản hiện tại của mã; sai phiên bản trả `409 DATA_CONFLICT` |
+
+`result` là mã sau khi cập nhật (`revision` tăng 1 nếu trạng thái đổi). Mã thuộc chương trình khác trả `404`. Thay đổi được ghi vào Nhật ký (đối tượng `VOUCHER`, lý do và phiên bản) cùng giao dịch.
+
+## 9. Thứ tự áp dụng và khóa
+
+Giá sale (nếu có) → voucher (trên tiền hàng đủ điều kiện) → điểm → phí giao hàng. Báo giá, đặt hàng online và thu tiền POS dùng chung một bộ đánh giá nên cùng kết quả. Thứ tự khóa: mã voucher → chương trình → khách → tồn kho (SKU tăng dần) → mục sale.

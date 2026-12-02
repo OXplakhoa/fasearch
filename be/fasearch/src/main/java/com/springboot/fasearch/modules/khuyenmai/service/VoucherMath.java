@@ -17,6 +17,11 @@ public final class VoucherMath {
     public record Result(Map<Long, BigDecimal> discountBySku, BigDecimal discount, BigDecimal eligibleSubtotal) {}
 
     public static Result calculate(List<Line> lines, Set<Long> productScope, String type, BigDecimal value) {
+        return calculate(lines, productScope, type, value, null, null);
+    }
+
+    public static Result calculate(List<Line> lines, Set<Long> productScope, String type, BigDecimal value,
+            BigDecimal minimumSubtotal, BigDecimal maximumDiscount) {
         if (value == null || value.signum() <= 0 || !("PHAN_TRAM".equals(type) || "SO_TIEN".equals(type) || "FREE_SHIP".equals(type))) {
             throw new IllegalArgumentException("Invalid voucher discount");
         }
@@ -39,9 +44,13 @@ public final class VoucherMath {
         if (eligible.isEmpty() || eligibleSubtotal.signum() == 0) {
             throw new IllegalArgumentException("Voucher has no eligible merchandise");
         }
+        if (minimumSubtotal != null && eligibleSubtotal.compareTo(minimumSubtotal) < 0) {
+            throw new IllegalArgumentException("Voucher minimum subtotal not met");
+        }
         BigDecimal discount = "FREE_SHIP".equals(type) ? BigDecimal.ZERO.setScale(2) : "PHAN_TRAM".equals(type)
                 ? eligibleSubtotal.multiply(value).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP)
                 : value.min(eligibleSubtotal).setScale(2, RoundingMode.HALF_UP);
+        if (maximumDiscount != null) discount = discount.min(maximumDiscount).setScale(2, RoundingMode.HALF_UP);
         Map<Long, BigDecimal> bySku = new LinkedHashMap<>();
         lines.stream().sorted(Comparator.comparing(Line::skuId))
                 .forEach(line -> bySku.put(line.skuId(), BigDecimal.ZERO.setScale(2)));

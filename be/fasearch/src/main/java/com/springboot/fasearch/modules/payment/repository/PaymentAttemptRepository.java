@@ -21,12 +21,17 @@ public interface PaymentAttemptRepository extends JpaRepository<PaymentAttempt, 
     long countByProviderAndOrder_IdAndIdempotencyKeyStartingWith(PaymentProvider provider, Long orderId, String keyPrefix);
     Optional<PaymentAttempt> findByProviderAndProviderReference(PaymentProvider provider, String providerReference);
     List<PaymentAttempt> findByOrder_Id(Long orderId);
+    boolean existsByOrder_Id(Long orderId);
 
     @Modifying
     @Query("UPDATE PaymentAttempt a SET a.status = :expired, a.updatedAt = :now WHERE a.id = :id AND a.provider = :provider AND a.status IN :open")
     int expireIfOpen(@Param("id") Long id, @Param("provider") PaymentProvider provider,
             @Param("open") java.util.Collection<PaymentAttemptStatus> open,
             @Param("expired") PaymentAttemptStatus expired, @Param("now") java.time.LocalDateTime now);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from PaymentAttempt a where a.id = :id")
+    Optional<PaymentAttempt> findByIdForUpdate(@Param("id") Long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from PaymentAttempt a where a.provider = :provider and a.providerReference = :reference")

@@ -46,6 +46,12 @@ public class MaGiamGia {
     @Builder.Default
     private String status = "ACTIVE";
 
+    @Column(name = "status_reason")
+    private String statusReason;
+
+    @Column(name = "status_revision", nullable = false)
+    private long statusRevision;
+
     @Column(name = "da_xoa", nullable = false)
     @Builder.Default
     private Boolean deleted = false;

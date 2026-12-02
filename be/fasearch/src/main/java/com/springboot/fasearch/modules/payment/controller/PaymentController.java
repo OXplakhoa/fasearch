@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.springboot.fasearch.modules.payment.dto.request.PaymentCalculateReq;
 import com.springboot.fasearch.modules.payment.dto.request.PaymentProcessReq;
+import com.springboot.fasearch.modules.payment.dto.request.PaymentReconcileReq;
 import com.springboot.fasearch.modules.payment.dto.response.InvoiceRes;
 import com.springboot.fasearch.modules.payment.dto.response.PaymentCalculationRes;
 import com.springboot.fasearch.modules.payment.dto.response.PaymentMethodRes;
@@ -50,11 +51,18 @@ public class PaymentController {
     }
 
     @PostMapping("/process")
-    @PreAuthorize("hasRole('CUSTOMER') or hasAuthority('PERM_POS_USE') or hasAuthority('PERM_ORDER_COLLECT_CASH')")
+    @PreAuthorize("hasAuthority('PERM_POS_USE') or hasAuthority('PERM_ORDER_COLLECT_CASH')")
     public ResponseEntity<ApiResponse<InvoiceRes>> processPayment(@Valid @RequestBody PaymentProcessReq req) {
         var result = paymentService.processPayment(req);
         int code = result.replayed() ? 200 : 201;
         return ResponseEntity.status(code).cacheControl(CacheControl.noStore())
                 .body(ApiResponse.success(code, "Thanh toán và xuất hóa đơn thành công", result.receipt()));
     }
+    @PostMapping("/reconcile")
+    @PreAuthorize("hasAuthority('PERM_ORDER_COLLECT_CASH')")
+    public ResponseEntity<ApiResponse<InvoiceRes>> reconcileCash(@Valid @RequestBody PaymentReconcileReq req) {
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(201, "Đã đối soát thanh toán.", paymentService.reconcileCash(req)));
+    }
 }
+

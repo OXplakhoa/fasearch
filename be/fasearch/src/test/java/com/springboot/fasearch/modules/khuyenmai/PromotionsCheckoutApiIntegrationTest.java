@@ -1,6 +1,8 @@
 package com.springboot.fasearch.modules.khuyenmai;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.net.URI;
@@ -23,6 +25,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -35,6 +38,7 @@ import com.springboot.fasearch.modules.auth.repository.AccountRepository;
 import com.springboot.fasearch.modules.auth.repository.RoleRepository;
 import com.springboot.fasearch.modules.inventory.entity.Inventory;
 import com.springboot.fasearch.modules.inventory.repository.InventoryRepository;
+import com.springboot.fasearch.modules.order.client.GoogleMapsClient;
 import com.springboot.fasearch.modules.order.entity.Cart;
 import com.springboot.fasearch.modules.order.entity.CartItem;
 import com.springboot.fasearch.modules.order.entity.Order;
@@ -56,6 +60,9 @@ import com.springboot.fasearch.security.JwtProvider;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class PromotionsCheckoutApiIntegrationTest {
+    @MockitoBean
+    private GoogleMapsClient googleMapsClient;
+
     @DynamicPropertySource
     static void datasource(DynamicPropertyRegistry registry) {
         String database = System.getenv("PROMOTION_TEST_DB_NAME");
@@ -102,6 +109,7 @@ class PromotionsCheckoutApiIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        when(googleMapsClient.distance(anyDouble(), anyDouble(), anyDouble(), anyDouble())).thenReturn(null);
         suffix = Long.toString(System.nanoTime(), 36);
         campaignName = "Promo API " + suffix;
         voucherCode = ("API" + suffix).toUpperCase(java.util.Locale.ROOT);
@@ -215,7 +223,7 @@ class PromotionsCheckoutApiIntegrationTest {
         JsonNode order = result(checkout);
         long orderId = order.get("orderId").asLong();
         assertThat(order.get("discountAmount").decimalValue()).isEqualByComparingTo("20000.00");
-        assertThat(order.get("totalAmount").decimalValue()).isEqualByComparingTo("185000.00");
+        assertThat(order.get("totalAmount").decimalValue()).isEqualByComparingTo("205000.00");
         assertThat(order.get("status").asText()).isEqualTo("PENDING");
         assertThat(order.get("replayed").asBoolean()).isFalse();
         Resp pointCalculation = call("POST", "/api/v1/payments/calculate",
@@ -229,9 +237,9 @@ class PromotionsCheckoutApiIntegrationTest {
                 .discountAmount(new BigDecimal("20000.00")).build();
         Order legacyVoucherOrder = Order.builder().orderCode("S1-LEGACY-VOUCHER-" + suffix)
                 .customer(customerRepository.findById(customerId).orElseThrow()).status(OrderStatus.PENDING)
-                .shippingFee(new BigDecimal("5000.00")).voucherId(voucherId).voucherCode(voucherCode)
+                .shippingFee(new BigDecimal("25000.00")).voucherId(voucherId).voucherCode(voucherCode)
                 .voucherCampaignName(campaignName).voucherCampaignVersion(1L)
-                .discountAmount(new BigDecimal("20000.00")).totalAmount(new BigDecimal("185000.00"))
+                .discountAmount(new BigDecimal("20000.00")).totalAmount(new BigDecimal("205000.00"))
                 .details(new ArrayList<>(List.of(legacyLine))).isDeleted(false).build();
         legacyLine.setOrder(legacyVoucherOrder);
         legacyVoucherOrder = orderRepository.saveAndFlush(legacyVoucherOrder);
@@ -288,7 +296,7 @@ class PromotionsCheckoutApiIntegrationTest {
         assertThat(cancelAfterHandoff.status()).isEqualTo(400);
         assertThat(usageStatus(settlementOrderId)).isEqualTo("HELD");
         assertThat(stock().getReservedStock()).isEqualTo(1);
-        BigDecimal collectedAmount = settlementDue.add(BigDecimal.valueOf(5000));
+        BigDecimal collectedAmount = settlementDue.add(BigDecimal.valueOf(25000));
         Resp underpaid = call("POST", "/api/v1/payments/process",
                 paymentBody(settlementOrderId, collectedAmount.subtract(BigDecimal.ONE)), adminToken);
         assertThat(underpaid.status()).isEqualTo(400);
@@ -296,7 +304,7 @@ class PromotionsCheckoutApiIntegrationTest {
         assertThat(stock().getReservedStock()).isEqualTo(1);
         assertThat(call("POST", "/api/v1/payments/process", paymentBody(settlementOrderId, collectedAmount), customerToken).status()).isEqualTo(403);
         Resp settled = call("POST", "/api/v1/payments/process",
-                paymentBody(settlementOrderId, settlementDue.add(BigDecimal.valueOf(5000))), adminToken);
+                paymentBody(settlementOrderId, settlementDue.add(BigDecimal.valueOf(25000))), adminToken);
         assertThat(settled.status()).isEqualTo(201);
         JsonNode settledReceipt = result(settled);
         assertThat(settledReceipt.get("paymentStatus").asText()).isEqualTo("PAID");
@@ -304,7 +312,7 @@ class PromotionsCheckoutApiIntegrationTest {
                 ? settledReceipt.path("earnedPoints").asInt() : 0;
         int balanceAfterSettlement = 1000 + earnedPoints;
         assertThat(call("POST", "/api/v1/payments/process",
-                paymentBody(settlementOrderId, settlementDue.add(BigDecimal.valueOf(5000))), adminToken).status()).isEqualTo(400);
+                paymentBody(settlementOrderId, settlementDue.add(BigDecimal.valueOf(25000))), adminToken).status()).isEqualTo(400);
         assertThat(updateStatus(settlementOrderId, "COMPLETED").status()).isEqualTo(200);
         assertThat(stock().getPhysicalStock()).isEqualTo(9);
         assertThat(stock().getReservedStock()).isZero();
@@ -316,7 +324,7 @@ class PromotionsCheckoutApiIntegrationTest {
 
         assertThat(call("POST", "/api/v1/cart/items", "{\"skuId\":" + skuId + ",\"quantity\":1}", customerToken).status()).isEqualTo(200);
         Resp legacyCheckout = call("POST", "/api/v1/orders/checkout",
-                "{\"deliveryAddress\":\"Legacy no-voucher order\",\"shippingFee\":5000,\"paymentMethod\":\"COD\"}", customerToken);
+                "{\"deliveryAddress\":\"Legacy no-voucher order, Phường Bến Thành, Thành phố Hồ Chí Minh\",\"province\":\"Thành phố Hồ Chí Minh\",\"ward\":\"Phường Bến Thành\",\"shippingFee\":25000,\"paymentMethod\":\"COD\"}", customerToken);
         assertThat(legacyCheckout.status()).isEqualTo(201);
         long legacyOrderId = result(legacyCheckout).get("orderId").asLong();
         Order legacyOrder = orderRepository.findById(legacyOrderId).orElseThrow();
@@ -341,7 +349,7 @@ class PromotionsCheckoutApiIntegrationTest {
             assertThat(updateStatus(legacyOrderId, status).status()).isEqualTo(200);
         }
         Resp legacyCancel = call("POST", "/api/v1/orders/" + legacyOrderId + "/cancel",
-                "{\"reason\":\"Legacy no-voucher cancellation compatibility\"}", adminToken);
+                "{\"reason\":\"Legacy no-voucher cancellation compatibility\",\"outcome\":\"FAILED_DELIVERY\",\"stockRecovered\":true}", adminToken);
         assertThat(legacyCancel.status()).isEqualTo(200);
         assertThat(result(legacyCancel).get("status").asText()).isEqualTo("CANCELLED");
         assertThat(stock().getPhysicalStock()).isEqualTo(9);
@@ -351,16 +359,20 @@ class PromotionsCheckoutApiIntegrationTest {
 
         assertThat(call("POST", "/api/v1/cart/items", "{\"skuId\":" + skuId + ",\"quantity\":1}", customerToken).status()).isEqualTo(200);
         Resp legacyPayCheckout = call("POST", "/api/v1/orders/checkout",
-                "{\"deliveryAddress\":\"Legacy voucher FK payment compatibility\",\"shippingFee\":5000,\"paymentMethod\":\"COD\"}", customerToken);
+                "{\"deliveryAddress\":\"Legacy voucher FK payment compatibility, Phường Bến Thành, Thành phố Hồ Chí Minh\",\"province\":\"Thành phố Hồ Chí Minh\",\"ward\":\"Phường Bến Thành\",\"shippingFee\":25000,\"paymentMethod\":\"COD\"}", customerToken);
         assertThat(legacyPayCheckout.status()).isEqualTo(201);
         long legacyPayOrderId = result(legacyPayCheckout).get("orderId").asLong();
         Order legacyPayOrder = orderRepository.findById(legacyPayOrderId).orElseThrow();
         legacyPayOrder.setVoucherId(voucherId); // valid voucher created above (was hard-coded seed id 30)
         orderRepository.saveAndFlush(legacyPayOrder);
         BigDecimal legacyDue = result(legacyPayCheckout).get("totalAmount").decimalValue();
+        assertThat(call("POST", "/api/v1/payments/process",
+                paymentBody(legacyPayOrderId, legacyDue.add(BigDecimal.valueOf(5000))), customerToken).status()).isEqualTo(403);
+        legacyPayOrder.setStatus(OrderStatus.SHIPPING);
+        orderRepository.saveAndFlush(legacyPayOrder);
         Resp legacyCustomerPayment = call("POST", "/api/v1/payments/process",
-                paymentBody(legacyPayOrderId, legacyDue.add(BigDecimal.valueOf(5000))), customerToken);
-        assertThat(legacyCustomerPayment.status()).as("Legacy V8 voucher FK without S1 code snapshot remains payable: %s", legacyCustomerPayment.body()).isEqualTo(201);
+                paymentBody(legacyPayOrderId, legacyDue.add(BigDecimal.valueOf(5000))), adminToken);
+        assertThat(legacyCustomerPayment.status()).as("Legacy V8 voucher FK without S1 code snapshot remains payable by staff COD: %s", legacyCustomerPayment.body()).isEqualTo(201);
         assertThat(result(legacyCustomerPayment).get("paymentStatus").asText()).isEqualTo("PAID");
 
         Resp editedCampaign = call("PUT", "/api/v1/khuyen-mai/" + campaignId,
@@ -459,7 +471,7 @@ class PromotionsCheckoutApiIntegrationTest {
             assertThat(updateStatus(orderId, status).status()).isEqualTo(200);
         }
         Resp payment = call("POST", "/api/v1/payments/process",
-                paymentBody(orderId, new BigDecimal("103000")), staffToken);
+                paymentBody(orderId, new BigDecimal("123000")), staffToken);
         assertThat(payment.status()).isEqualTo(201);
         JsonNode receipt = result(payment);
         assertThat(receipt.get("earnedPoints").asInt()).isEqualTo(4);
@@ -470,11 +482,11 @@ class PromotionsCheckoutApiIntegrationTest {
         JsonNode finalBalance = result(call("GET", "/api/v1/thanh-vien", null, customerToken));
         assertThat(finalBalance.get("balancePoints").asInt()).isEqualTo(1002);
         assertThat(finalBalance.get("heldPoints").asInt()).isZero();
-        assertThat(finalBalance.get("cumulativePaidSales").decimalValue()).isEqualByComparingTo("103000.00");
+        assertThat(finalBalance.get("cumulativePaidSales").decimalValue()).isEqualByComparingTo("123000.00");
         assertThat(finalBalance.get("salesTierId").asLong()).isEqualTo(tier.getId());
         Resp profile = call("GET", "/api/v1/users/customers/" + customerId, null, customerToken);
         assertThat(profile.status()).isEqualTo(200);
-        assertThat(result(profile).get("cumulativePaidSales").decimalValue()).isEqualByComparingTo("103000.00");
+        assertThat(result(profile).get("cumulativePaidSales").decimalValue()).isEqualByComparingTo("123000.00");
         assertThat(result(profile).get("salesTierId").asLong()).isEqualTo(tier.getId());
         assertThat(call("GET", "/api/v1/thanh-vien/khach-hang/" + customerId, null, staffToken).status()).isEqualTo(200);
 
@@ -553,7 +565,7 @@ class PromotionsCheckoutApiIntegrationTest {
     }
 
     private String loyaltyCheckoutBody(JsonNode quote, String key, String address) {
-        return "{\"deliveryAddress\":\"" + address + "\",\"shippingFee\":5000,\"paymentMethod\":\"COD\",\"redeemedPoints\":2"
+        return "{\"deliveryAddress\":\"" + address + ", Phường Bến Thành, Thành phố Hồ Chí Minh\",\"province\":\"Thành phố Hồ Chí Minh\",\"ward\":\"Phường Bến Thành\",\"shippingFee\":25000,\"paymentMethod\":\"COD\",\"redeemedPoints\":2"
                 + ",\"quoteFingerprint\":\"" + quote.get("quoteFingerprint").asText()
                 + "\",\"expectedMerchandiseAmountDue\":" + quote.get("merchandiseAmountDue").asText()
                 + ",\"checkoutKey\":\"" + key + "\"}";
@@ -608,9 +620,9 @@ class PromotionsCheckoutApiIntegrationTest {
     }
 
     private String checkoutBody(String fingerprint, BigDecimal due, String key, String address) {
-        return "{\"deliveryAddress\":\"" + address + "\",\"voucherCode\":\"" + voucherCode
+        return "{\"deliveryAddress\":\"" + address + ", Phường Bến Thành, Thành phố Hồ Chí Minh\",\"province\":\"Thành phố Hồ Chí Minh\",\"ward\":\"Phường Bến Thành\",\"voucherCode\":\"" + voucherCode
                 + "\",\"quoteFingerprint\":\"" + fingerprint + "\",\"expectedMerchandiseAmountDue\":" + due
-                + ",\"checkoutKey\":\"" + key + "\",\"shippingFee\":5000,\"paymentMethod\":\"COD\"}";
+                + ",\"checkoutKey\":\"" + key + "\",\"shippingFee\":25000,\"paymentMethod\":\"COD\"}";
     }
 
     @Test
@@ -627,14 +639,15 @@ class PromotionsCheckoutApiIntegrationTest {
         String location="\"province\":\"TP. HCM\",\"district\":\"Tan Phu\",\"totalWeightGram\":300,\"deliveryLatitude\":10.8070354,\"deliveryLongitude\":106.6287031";
         JsonNode near=result(call("POST","/api/v1/orders/calculate-shipping-fee","{"+location+"}",customerToken));
         assertThat(near.get("shippingFee").decimalValue()).isEqualByComparingTo("15000");
-        JsonNode far=result(call("POST","/api/v1/orders/calculate-shipping-fee","{"+location.replace("10.8070354","10.95")+"}",customerToken));
+        JsonNode far=result(call("POST","/api/v1/orders/calculate-shipping-fee","{"+location.replace("10.8070354","11.05")+"}",customerToken));
         assertThat(far.get("shippingFee").decimalValue()).isGreaterThan(near.get("shippingFee").decimalValue());
         JsonNode ship=result(call("POST","/api/v1/orders/calculate-shipping-fee","{"+location+",\"voucherCode\":\""+code+"\"}",customerToken));
         assertThat(ship.get("shippingFee").decimalValue()).isZero();
+        assertThat(ship.get("shippingDiscount").decimalValue()).isEqualByComparingTo("15000");
         JsonNode q=result(call("POST","/api/v1/cart/quote","{\"voucherCode\":\""+code+"\"}",customerToken));
         assertThat(q.get("freeShipping").asBoolean()).isTrue();
         assertThat(q.get("voucherDiscount").decimalValue()).isZero();
-        String body="{\"deliveryAddress\":\"140 Le Trong Tan\",\"deliveryLatitude\":10.8070354,\"deliveryLongitude\":106.6287031,\"paymentMethod\":\"COD\",\"shippingFee\":0,\"voucherCode\":\""+code+"\",\"quoteFingerprint\":\""+q.get("quoteFingerprint").asText()+"\",\"expectedMerchandiseAmountDue\":"+q.get("merchandiseAmountDue").asText()+",\"checkoutKey\":\"ship-"+suffix+"\"}";
+        String body="{\"deliveryAddress\":\"140 Lê Trọng Tấn, Phường Bến Thành, Thành phố Hồ Chí Minh\",\"province\":\"Thành phố Hồ Chí Minh\",\"ward\":\"Phường Bến Thành\",\"deliveryLatitude\":10.8070354,\"deliveryLongitude\":106.6287031,\"paymentMethod\":\"COD\",\"shippingFee\":0,\"voucherCode\":\""+code+"\",\"quoteFingerprint\":\""+q.get("quoteFingerprint").asText()+"\",\"expectedMerchandiseAmountDue\":"+q.get("merchandiseAmountDue").asText()+",\"checkoutKey\":\"ship-"+suffix+"\"}";
         Resp checkout=call("POST","/api/v1/orders/checkout",body,customerToken);
         assertThat(checkout.status()).as(checkout.body()).isEqualTo(201);
         long orderId=result(checkout).get("orderId").asLong();

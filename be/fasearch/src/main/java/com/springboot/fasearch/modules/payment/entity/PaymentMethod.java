@@ -5,9 +5,8 @@ import org.hibernate.annotations.SQLRestriction;
 import com.springboot.fasearch.common.enums.PaymentMethodType;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -36,7 +35,7 @@ public class PaymentMethod {
     @Column(name = "ten_phuong_thuc_tt", length = 100, nullable = false)
     private String name;
 
-    @Enumerated(EnumType.STRING)
+    @Convert(converter = PaymentMethodTypeConverter.class)
     @Column(name = "loai_phuong_thuc_tt", length = 50)
     private PaymentMethodType type;
 
