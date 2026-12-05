@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import com.springboot.fasearch.common.enums.OrderStatus;
 import com.springboot.fasearch.common.enums.PaymentMethodType;
 import com.springboot.fasearch.common.enums.PaymentStatus;
+import com.springboot.fasearch.modules.order.entity.CheckoutPaymentMode;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -64,6 +65,8 @@ public class OrderRes {
 
     private PaymentStatus paymentStatus;
     private PaymentMethodType paymentMethod;
+    /** Payment mode locked at checkout (COD|STRIPE|VNPAY); null for legacy orders that accept any channel. */
+    private CheckoutPaymentMode checkoutPaymentMode;
 
     private LocalDateTime createdAt;
     private Double deliveryLatitude;

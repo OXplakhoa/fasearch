@@ -119,7 +119,7 @@ class StockPostingIntegrationTest {
         var requests = transactions.execute(status -> {
             holdStockRow();
             var checkout = post("/api/v1/orders/checkout", buyerToken, null, """
-                    {"deliveryAddress":"123 Nguyễn Trãi, Phường Bến Thành, Thành phố Hồ Chí Minh","province":"Thành phố Hồ Chí Minh","ward":"Phường Bến Thành","paymentMethod":"COD","shippingFee":25000}
+                    {"deliveryAddress":"12 Hàng Bài, Phường Hoàn Kiếm, Thành phố Hà Nội","province":"Thành phố Hà Nội","ward":"Phường Hoàn Kiếm","paymentMethod":"COD","shippingFee":30000}
                     """);
             awaitStockWaiters(1);
             var receipt = post(IMPORTS, adminToken, null, importBody(stocked, 3));

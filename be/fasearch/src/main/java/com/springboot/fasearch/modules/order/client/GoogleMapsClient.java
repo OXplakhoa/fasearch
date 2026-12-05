@@ -8,6 +8,8 @@ import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import com.fasterxml.jackson.databind.*;
 import com.springboot.fasearch.exception.*;
@@ -22,7 +24,11 @@ public class GoogleMapsClient {
     private final Map<String,Cached> cache = new ConcurrentHashMap<>();
     private record Window(long start, int count) {}
     private final Map<String,Window> users = new HashMap<>();
-    public GoogleMapsClient() {
+    public GoogleMapsClient() { this(true); }
+    /** {@code fasearch.maps.enabled=false} disables every Google call and skips reading any key (tests, offline runs). */
+    @Autowired
+    public GoogleMapsClient(@Value("${fasearch.maps.enabled:true}") boolean allowed) {
+        if (!allowed) { key = ""; return; }
         String configured = System.getenv("GOOGLE_MAPS_API_KEY");
         if (configured == null || configured.isBlank()) {
             Path file = Path.of(System.getProperty("user.home"), ".config/fasearch/google-maps.env");

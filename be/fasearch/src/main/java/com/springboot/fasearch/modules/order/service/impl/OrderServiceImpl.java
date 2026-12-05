@@ -231,6 +231,7 @@ public class OrderServiceImpl implements OrderService {
                 .shippingFee(order.getShippingFee())
                 .totalAmount(orderTotalAmount(order))
                 .vatAmount(com.springboot.fasearch.common.util.VatMath.includedIn(orderTotalAmount(order)))
+                .checkoutPaymentMode(order.getCheckoutPaymentMode())
                 .createdAt(order.getOrderDate())
                 .build();
     }
@@ -518,7 +519,8 @@ public class OrderServiceImpl implements OrderService {
                 .voucherCampaignName(order.getVoucherCampaignName())
                 .voucherCampaignVersion(order.getVoucherCampaignVersion()).shippingFee(shipping)
                 .totalAmount(orderTotalAmount(order))
-                .vatAmount(com.springboot.fasearch.common.util.VatMath.includedIn(orderTotalAmount(order))).createdAt(order.getOrderDate()).replayed(replayed).build();
+                .vatAmount(com.springboot.fasearch.common.util.VatMath.includedIn(orderTotalAmount(order))).checkoutPaymentMode(order.getCheckoutPaymentMode())
+                .createdAt(order.getOrderDate()).replayed(replayed).build();
     }
 
     private String checkoutPayloadHash(CheckoutReq request) {
@@ -632,6 +634,7 @@ public class OrderServiceImpl implements OrderService {
                 .vatAmount(com.springboot.fasearch.common.util.VatMath.includedIn(orderTotalAmount(order)))
                     .paymentStatus(paid == null ? null : paid.getStatus())
                     .paymentMethod(paid == null ? null : paid.getPaymentMethodCode())
+                    .checkoutPaymentMode(order.getCheckoutPaymentMode())
                     .createdAt(order.getOrderDate())
                     .build();
             DemoPiiMasker.maskOrder(res, orderOwnerUsername(order));
@@ -1090,7 +1093,7 @@ public class OrderServiceImpl implements OrderService {
     private ShippingFeeRes quoteDelivery(VietnamShippingAreas.Province province, String ward, long weight,
             Double latitude, Double longitude) {
         ShippingServiceImpl.validateCoordinates(latitude, longitude);
-        if (latitude == null) return flatQuote(province.code(), weight);
+        if (latitude == null) return noPinQuote(province, ward, weight);
 
         boolean hoChiMinh = VietnamShippingAreas.HO_CHI_MINH_CODE.equals(province.code());
         if (hoChiMinh && !HoChiMinhShippingBoundary.contains(latitude, longitude)) {
@@ -1102,7 +1105,7 @@ public class OrderServiceImpl implements OrderService {
                 : ShippingService.PinAreaMatch.MATCHED;
         // A pin far from the chosen ward is ignored: the no-pin rate for that ward applies.
         if (areaMatch == ShippingService.PinAreaMatch.MISMATCHED) {
-            return flatQuote(province.code(), weight);
+            return noPinQuote(province, ward, weight);
         }
 
         ShippingFeeRes distance = withWeightSurcharge(shippingService.quote(latitude, longitude), weight);
@@ -1110,6 +1113,19 @@ public class OrderServiceImpl implements OrderService {
         // Outside HCM, or when the ward centre cannot be located, never charge less than the no-pin rate.
         ShippingFeeRes flat = flatQuote(province.code(), weight);
         return flat.getShippingFee().compareTo(distance.getShippingFee()) >= 0 ? flat : distance;
+    }
+
+    /**
+     * TP.HCM spans ~100 km after the 2025 merger, so a chosen ward is priced by the route distance to its
+     * centre (cached per ward, so quote and placeOrder agree). Other provinces, legacy district-only
+     * quotes and unlocatable wards keep the flat rate.
+     */
+    private ShippingFeeRes noPinQuote(VietnamShippingAreas.Province province, String ward, long weight) {
+        if (VietnamShippingAreas.HO_CHI_MINH_CODE.equals(province.code()) && StringUtils.hasText(ward)) {
+            var estimate = shippingService.quoteWard(province.name(), ward);
+            if (estimate != null && estimate.isPresent()) return withWeightSurcharge(estimate.get(), weight);
+        }
+        return flatQuote(province.code(), weight);
     }
 
     private static long weightSurcharge(long weight) {

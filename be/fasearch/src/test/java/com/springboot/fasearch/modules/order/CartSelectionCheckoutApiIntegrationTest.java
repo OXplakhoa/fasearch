@@ -2,6 +2,8 @@ package com.springboot.fasearch.modules.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -63,6 +65,8 @@ import com.springboot.fasearch.security.JwtProvider;
 class CartSelectionCheckoutApiIntegrationTest {
     @MockitoBean
     private GoogleMapsClient googleMapsClient;
+    @Autowired
+    private com.springboot.fasearch.modules.order.service.impl.ShippingServiceImpl shippingService;
 
     @DynamicPropertySource
     static void datasource(DynamicPropertyRegistry registry) {
@@ -112,6 +116,8 @@ class CartSelectionCheckoutApiIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        // Ward centres/routes are cached in the shared bean; each test stubs its own Maps answers.
+        shippingService.clearWardCaches();
         when(googleMapsClient.distance(anyDouble(), anyDouble(), anyDouble(), anyDouble())).thenReturn(null);
         suffix = Long.toString(System.nanoTime(), 36);
         Account admin = accountRepository.findByUsername("admin").orElseThrow();
@@ -610,8 +616,10 @@ class CartSelectionCheckoutApiIntegrationTest {
         request.put("ward", "Phường Tây Thạnh");
         request.put("deliveryAddress", "140 Lê Trọng Tấn, Phường Tây Thạnh, Thành phố Hồ Chí Minh");
         request.put("totalWeightGram", 1);
-        JsonNode flat = result(call("POST", "/api/v1/orders/calculate-shipping-fee", request.toString(), customerToken));
-        assertThat(flat.path("shippingFee").decimalValue()).isEqualByComparingTo("30000");
+        // No pin: the ward centre (here the warehouse, 0 km) prices the 15,000đ tier + 5,000đ weight surcharge.
+        JsonNode noPin = result(call("POST", "/api/v1/orders/calculate-shipping-fee", request.toString(), customerToken));
+        assertThat(noPin.path("shippingFee").decimalValue()).isEqualByComparingTo("20000");
+        assertThat(noPin.path("method").asText()).isEqualTo("ward-estimate");
 
         request.put("deliveryLatitude", 10.8070354);
         request.put("deliveryLongitude", 106.6287031);
@@ -686,6 +694,34 @@ class CartSelectionCheckoutApiIntegrationTest {
         assertThat(order.path("shippingFee").decimalValue()).isEqualByComparingTo(BigDecimal.valueOf(expectedFee));
         assertThat(order.path("totalAmount").decimalValue())
                 .isEqualByComparingTo(order.path("subTotal").decimalValue().add(BigDecimal.valueOf(expectedFee)));
+    }
+
+    @Test
+    void noPinWardEstimateQuotedInTheCartIsTheFeeCheckoutCharges() throws Exception {
+        String ward = "Phường Rạch Dừa";
+        when(googleMapsClient.enabled()).thenReturn(true);
+        when(googleMapsClient.geocodeWard(ward + ", Thành phố Hồ Chí Minh, Việt Nam"))
+                .thenReturn(Optional.of(new GoogleMapsClient.Location(10.385, 107.115, ward, "id-rach-dua")));
+        when(googleMapsClient.distance(anyDouble(), anyDouble(), anyDouble(), anyDouble())).thenReturn(107.3);
+        var request = shippingCheckoutBody();
+        request.put("ward", ward);
+        request.put("deliveryAddress", "12 Đường Mẫu, " + ward + ", Thành phố Hồ Chí Minh");
+        JsonNode quote = result(call("POST", "/api/v1/orders/calculate-shipping-fee",
+                request.deepCopy().put("totalWeightGram", 600).toString(), customerToken));
+        assertThat(quote.path("shippingFee").decimalValue()).isEqualByComparingTo("150000");
+        assertThat(quote.path("method").asText()).isEqualTo("ward-estimate");
+        assertThat(quote.path("distanceKm").asDouble()).isEqualTo(107.3);
+
+        // A later route answer must not move the fee between the cart quote and placeOrder.
+        when(googleMapsClient.distance(anyDouble(), anyDouble(), anyDouble(), anyDouble())).thenReturn(4.0);
+        request.put("shippingFee", 25000);
+        assertQuoteChanged(call("POST", "/api/v1/orders/checkout", request.toString(), customerToken));
+        request.put("shippingFee", quote.path("shippingFee").decimalValue());
+        Resp checkout = call("POST", "/api/v1/orders/checkout", request.toString(), customerToken);
+        assertThat(checkout.status()).as(checkout.body()).isEqualTo(201);
+        assertThat(result(checkout).path("shippingFee").decimalValue()).isEqualByComparingTo("150000");
+        verify(googleMapsClient, times(1)).geocodeWard(ward + ", Thành phố Hồ Chí Minh, Việt Nam");
+        verify(googleMapsClient, times(1)).distance(anyDouble(), anyDouble(), anyDouble(), anyDouble());
     }
 
     @Test

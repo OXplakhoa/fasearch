@@ -7,6 +7,7 @@ import java.util.List;
 import com.springboot.fasearch.common.enums.OrderStatus;
 import com.springboot.fasearch.common.enums.PaymentMethodType;
 import com.springboot.fasearch.common.enums.PaymentStatus;
+import com.springboot.fasearch.modules.order.entity.CheckoutPaymentMode;
 
 import com.springboot.fasearch.modules.order.entity.FulfillmentStop;
 
@@ -55,6 +56,8 @@ public class OrderDetailRes {
     private BigDecimal refundedAmount;
     private PaymentStatus paymentStatus;
     private PaymentMethodType paymentMethod;
+    /** Payment mode locked at checkout (COD|STRIPE|VNPAY); null for legacy orders that accept any channel. */
+    private CheckoutPaymentMode checkoutPaymentMode;
     private AdminActions adminActions;
     private FulfillmentStop fulfillmentStop;
     private Long fulfillmentRefundId;

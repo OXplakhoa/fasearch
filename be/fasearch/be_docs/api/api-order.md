@@ -430,7 +430,8 @@ Khách hàng demo gửi `demoItems` thay cho `selectedSkuIds`, với `redeemedPo
     "distanceKm": 4.2,
     "shippingMethod": "estimate",
     "paymentStatus": null,
-    "paymentMethod": null
+    "paymentMethod": null,
+    "checkoutPaymentMode": "VNPAY"
   },
   "timestamp": "2026-10-25T15:30:00"
 }
@@ -506,6 +507,7 @@ Khách hàng demo gửi `demoItems` thay cho `selectedSkuIds`, với `redeemedPo
         "totalAmount": 595000.0,
         "paymentStatus": null,
         "paymentMethod": null,
+        "checkoutPaymentMode": "COD",
         "createdAt": "2026-10-25T15:30:00",
         "loyaltyPolicyId": null,
         "loyaltyPolicyVersion": null,
@@ -532,6 +534,7 @@ Khách hàng demo gửi `demoItems` thay cho `selectedSkuIds`, với `redeemedPo
 ```
 
 - `paymentStatus` / `paymentMethod`: trạng thái và phương thức thanh toán từ hóa đơn `PAID` hoặc `REFUNDED` (`null` khi không có hóa đơn tương ứng); danh sách điền bằng MỘT truy vấn hóa đơn cho cả trang (không N+1). Chỉ cộng thêm, không đổi hành vi lọc/phân trang.
+- `checkoutPaymentMode`: chế độ thanh toán đã khóa lúc đặt hàng (`COD` | `STRIPE` | `VNPAY`, cột `checkout_payment_mode`); `null` với đơn cũ chưa có chế độ (chấp nhận mọi kênh). Có ở response mục 7, 8, 9, 10, 11. Chỉ cộng thêm.
 
 ### Response Lỗi thường gặp
 - **HTTP 401 Unauthorized** (`401 UNAUTHENTICATED`): Bạn cần đăng nhập để truy cập tài nguyên này.
@@ -619,6 +622,7 @@ Khách hàng demo gửi `demoItems` thay cho `selectedSkuIds`, với `redeemedPo
     "shippingMethod": null,
     "paymentStatus": null,
     "paymentMethod": null,
+    "checkoutPaymentMode": "COD",
     "voucherCampaignName": null,
     "voucherCampaignVersion": null,
     "paidAmount": 0,
@@ -638,6 +642,7 @@ Khách hàng demo gửi `demoItems` thay cho `selectedSkuIds`, với `redeemedPo
 }
 ```
 
+- `checkoutPaymentMode`: chế độ thanh toán đã khóa lúc đặt hàng (`COD` | `STRIPE` | `VNPAY`); `null` với đơn cũ. Đơn `STRIPE`/`VNPAY` chưa thanh toán chỉ nhận lại đúng kênh đó (`OrderPaymentRules.acceptsProvider`, kênh khác trả `400`), nên FE chỉ hiện một nút thanh toán lại theo kênh này; đơn `COD` không có nút thanh toán trực tuyến.
 - `adminActions` chỉ có khi người gọi có `PERM_ORDER_VIEW`; mọi cờ do server tính từ trạng thái, hóa đơn, chế độ thanh toán và quyền của người gọi, FE chỉ hiển thị nút theo các cờ này. Tài khoản demo luôn nhận toàn bộ cờ `false` / `stop = null`.
 
 | Cờ | Điều kiện |
@@ -744,7 +749,8 @@ Mỗi lần tạo đơn, lưu nháp POS, chuyển trạng thái, hủy, thu ti�
     "deliveryLatitude": null,
     "deliveryLongitude": null,
     "distanceKm": null,
-    "shippingMethod": null
+    "shippingMethod": null,
+    "checkoutPaymentMode": "COD"
   },
   "timestamp": "2026-10-25T15:30:00"
 }
@@ -832,7 +838,8 @@ Mỗi lần tạo đơn, lưu nháp POS, chuyển trạng thái, hủy, thu ti�
     "deliveryLatitude": null,
     "deliveryLongitude": null,
     "distanceKm": null,
-    "shippingMethod": null
+    "shippingMethod": null,
+    "checkoutPaymentMode": "COD"
   },
   "timestamp": "2026-10-28T15:30:00"
 }

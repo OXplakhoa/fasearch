@@ -23,6 +23,17 @@ public class ShippingServiceImpl implements ShippingService {
                     return size() > MAX_WARD_CACHE_ENTRIES;
                 }
             };
+    /** Route distance from the warehouse to a ward centre; kept for the process lifetime so quote == placeOrder. */
+    private record WardRoute(double distanceKm, boolean routed, long retryAt) {}
+    private static final long WARD_ROUTE_RETRY_MS = 15 * 60_000;
+    public static final String WARD_ESTIMATE_METHOD = "ward-estimate";
+    private final java.util.Map<String, WardRoute> wardRoutes =
+            new java.util.LinkedHashMap<>(256, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, WardRoute> eldest) {
+                    return size() > MAX_WARD_CACHE_ENTRIES;
+                }
+            };
     private final GoogleMapsClient maps;
     private double latitude, longitude;
     private final double roadFactor;
@@ -77,10 +88,7 @@ public class ShippingServiceImpl implements ShippingService {
                 + normalizeAreaSegment(ward).toLowerCase(java.util.Locale.ROOT);
     }
 
-    @Override public PinAreaMatch matchPinToArea(String provinceName, String ward, double lat, double lng) {
-        String cleanProvince = normalizeAreaSegment(provinceName);
-        String cleanWard = normalizeAreaSegment(ward);
-        if (cleanWard.isEmpty() || cleanProvince.isEmpty() || !maps.enabled()) return PinAreaMatch.UNKNOWN;
+    private WardCentre wardCentre(String cleanProvince, String cleanWard) {
         String key = wardCacheKey(cleanProvince, cleanWard);
         long now = System.currentTimeMillis();
         WardCentre centre;
@@ -89,8 +97,12 @@ public class ShippingServiceImpl implements ShippingService {
         }
         if (centre == null || (centre.latitude() == null && centre.retryAt() <= now)) {
             WardCentre resolved;
+            // A same-named ward in another province must not be cached as a TP.HCM centre.
+            boolean hoChiMinh = VietnamShippingAreas.isHoChiMinh(cleanProvince);
             try {
                 resolved = maps.geocodeWard(cleanWard + ", " + cleanProvince + ", Việt Nam")
+                        .filter(found -> !hoChiMinh
+                                || HoChiMinhShippingBoundary.contains(found.latitude(), found.longitude()))
                         .map(found -> new WardCentre(found.latitude(), found.longitude(), 0))
                         .orElseGet(() -> new WardCentre(null, null, now + WARD_MISS_RETRY_MS));
             } catch (AppException unavailable) {
@@ -101,21 +113,67 @@ public class ShippingServiceImpl implements ShippingService {
             }
             centre = resolved;
         }
+        return centre;
+    }
+
+    @Override public PinAreaMatch matchPinToArea(String provinceName, String ward, double lat, double lng) {
+        String cleanProvince = normalizeAreaSegment(provinceName);
+        String cleanWard = normalizeAreaSegment(ward);
+        if (cleanWard.isEmpty() || cleanProvince.isEmpty() || !maps.enabled()) return PinAreaMatch.UNKNOWN;
+        WardCentre centre = wardCentre(cleanProvince, cleanWard);
         if (centre.latitude() == null) return PinAreaMatch.UNKNOWN;
         return haversine(centre.latitude(), centre.longitude(), lat, lng) <= MAX_PIN_DISTANCE_FROM_WARD_KM
                 ? PinAreaMatch.MATCHED
                 : PinAreaMatch.MISMATCHED;
     }
+
+    @Override public java.util.Optional<ShippingFeeRes> quoteWard(String provinceName, String ward) {
+        String cleanProvince = normalizeAreaSegment(provinceName);
+        String cleanWard = normalizeAreaSegment(ward);
+        if (cleanWard.isEmpty() || cleanProvince.isEmpty() || !maps.enabled()) return java.util.Optional.empty();
+        String key = wardCacheKey(cleanProvince, cleanWard);
+        long now = System.currentTimeMillis();
+        WardRoute route;
+        synchronized (wardRoutes) {
+            route = wardRoutes.get(key);
+        }
+        if (route == null || (!route.routed() && route.retryAt() <= now)) {
+            WardCentre centre = wardCentre(cleanProvince, cleanWard);
+            if (centre.latitude() == null) return java.util.Optional.empty();
+            Double google = maps.distance(latitude, longitude, centre.latitude(), centre.longitude());
+            route = google == null
+                    ? new WardRoute(haversine(latitude, longitude, centre.latitude(), centre.longitude()) * roadFactor,
+                            false, now + WARD_ROUTE_RETRY_MS)
+                    : new WardRoute(google, true, 0);
+            WardRoute computed = route;
+            synchronized (wardRoutes) {
+                // A concurrent request may have routed this ward already; never replace a routed result.
+                route = wardRoutes.merge(key, computed,
+                        (existing, fresh) -> existing.routed() && !fresh.routed() ? existing : fresh);
+            }
+        }
+        return java.util.Optional.of(priced(route.distanceKm(), WARD_ESTIMATE_METHOD));
+    }
+
+    /** Test hook: forget every cached ward centre and route (the bean is shared across Spring test contexts). */
+    public void clearWardCaches() {
+        synchronized (wardCentres) { wardCentres.clear(); }
+        synchronized (wardRoutes) { wardRoutes.clear(); }
+    }
+
     @Override public ShippingFeeRes quote(Double lat, Double lng) {
         validateCoordinates(lat,lng);
         if (lat == null) throw new AppException(ErrorCode.INVALID_REQUEST, "Thiếu tọa độ giao hàng.");
         Double google = maps.distance(latitude, longitude, lat, lng);
         double distance = google == null ? haversine(latitude,longitude,lat,lng)*roadFactor : google;
+        return priced(distance, google == null ? "estimate" : "google");
+    }
+    private ShippingFeeRes priced(double distance, String method) {
         long fee = Math.min(cap, distance <= nearKm ? nearFee : distance <= middleKm ? middleFee
             : distance <= outerKm ? outerFee : outerFee+(long)Math.ceil(distance-outerKm)*perKm);
         BigDecimal amount=BigDecimal.valueOf(fee).setScale(2);
         return ShippingFeeRes.builder().distanceKm(BigDecimal.valueOf(distance).setScale(3,RoundingMode.HALF_UP).doubleValue())
-            .shippingFee(amount).baseFee(amount).shippingDiscount(BigDecimal.ZERO).method(google == null ? "estimate" : "google")
+            .shippingFee(amount).baseFee(amount).shippingDiscount(BigDecimal.ZERO).method(method)
             .estimatedDays("1 - 3 ngày").build();
     }
 }

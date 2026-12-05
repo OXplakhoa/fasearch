@@ -39,6 +39,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.springboot.fasearch.modules.order.client.GoogleMapsClient;
+import com.springboot.fasearch.modules.order.service.impl.ShippingServiceImpl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -108,6 +110,7 @@ class SaleCampaignApiIntegrationTest {
     @Autowired private ProductVariantRepository variantRepository;
     @Autowired private InventoryRepository inventoryRepository;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private GoogleMapsClient googleMapsClient;
     @Autowired private SalePricingService salePricing;
     @Autowired private PlatformTransactionManager transactions;
     @MockitoSpyBean private StockMutationService stockMutation;
@@ -194,6 +197,17 @@ class SaleCampaignApiIntegrationTest {
         return jdbc.queryForObject("select sold from sale_campaign_item where id = ?", Integer.class, itemId);
     }
 
+    /** The server's own quote for the HCM ward used by checkout (real Maps allowed), so quote == placeOrder holds. */
+    private String hcmFee() throws Exception {
+        String req = "{\"province\":\"Thành phố Hồ Chí Minh\",\"ward\":\"Phường Bến Thành\"}";
+        JsonNode quoted = result(call("POST", "/api/v1/orders/calculate-shipping-fee", req, customerToken));
+        // With Maps configured, prove the ward-estimate path really ran (a silent flat fallback would also "agree").
+        if (googleMapsClient.enabled()) {
+            assertThat(quoted.get("method").asText()).isEqualTo(ShippingServiceImpl.WARD_ESTIMATE_METHOD);
+        }
+        return quoted.get("shippingFee").decimalValue().toPlainString();
+    }
+
     private BigDecimal quoteDue() throws Exception {
         return result(call("POST", "/api/v1/cart/quote", "{}", customerToken)).get("merchandiseAmountDue").decimalValue();
     }
@@ -233,18 +247,22 @@ class SaleCampaignApiIntegrationTest {
         assertThat(quote.get("subTotal").decimalValue()).isEqualByComparingTo("70000");
         assertThat(quote.get("vatAmount").decimalValue()).isEqualByComparingTo("6364");
 
+        String fee = hcmFee();
         String body = "{\"deliveryAddress\":\"Apt 1, Phường Bến Thành, Thành phố Hồ Chí Minh\",\"province\":\"Thành phố Hồ Chí Minh\",\"ward\":\"Phường Bến Thành\",\"quoteFingerprint\":\"" + quote.get("quoteFingerprint").asText()
                 + "\",\"expectedMerchandiseAmountDue\":70000.00,\"checkoutKey\":\"sale-" + suffix
-                + "\",\"shippingFee\":25000,\"paymentMethod\":\"COD\"}";
+                + "\",\"shippingFee\":" + fee + ",\"paymentMethod\":\"COD\"}";
         JsonNode order = result(call("POST", "/api/v1/orders/checkout", body, customerToken));
         long orderId = order.get("orderId").asLong();
-        assertThat(order.get("totalAmount").decimalValue()).isEqualByComparingTo("95000");
-        assertThat(order.get("vatAmount").decimalValue()).isEqualByComparingTo("8636");
+        assertThat(order.get("shippingFee").decimalValue()).as("quoted fee == placed-order fee").isEqualByComparingTo(fee);
+        BigDecimal saleTotal = new BigDecimal("70000").add(new BigDecimal(fee));
+        assertThat(order.get("totalAmount").decimalValue()).isEqualByComparingTo(saleTotal);
+        BigDecimal saleVat = saleTotal.divide(new BigDecimal("11"), 0, java.math.RoundingMode.HALF_UP);
+        assertThat(order.get("vatAmount").decimalValue()).isEqualByComparingTo(saleVat);
         assertThat(sold()).isEqualTo(1);
 
         JsonNode detail = result(call("GET", "/api/v1/orders/" + orderId, null, adminToken));
         assertThat(detail.get("items").get(0).get("unitPrice").decimalValue()).isEqualByComparingTo("70000");
-        assertThat(detail.get("vatAmount").decimalValue()).isEqualByComparingTo("8636");
+        assertThat(detail.get("vatAmount").decimalValue()).isEqualByComparingTo(saleVat);
         assertThat(result(call("GET", "/api/v1/products/" + productId, null, null)).get("saleRemaining").asInt()).isEqualTo(2);
 
         String adminItems = "/api/v1/admin/sale-campaigns/" + campaignId + "/items";
@@ -271,11 +289,12 @@ class SaleCampaignApiIntegrationTest {
         window(Instant.now().minusSeconds(7200), Instant.now().minusSeconds(60), true);
         assertThat(quoteDue()).isEqualByComparingTo("100000");
         JsonNode quote = result(call("POST", "/api/v1/cart/quote", "{}", customerToken));
+        String fee = hcmFee();
         String body = "{\"deliveryAddress\":\"Apt 1, Phường Bến Thành, Thành phố Hồ Chí Minh\",\"province\":\"Thành phố Hồ Chí Minh\",\"ward\":\"Phường Bến Thành\",\"quoteFingerprint\":\"" + quote.get("quoteFingerprint").asText()
                 + "\",\"expectedMerchandiseAmountDue\":100000.00,\"checkoutKey\":\"late-" + suffix
-                + "\",\"shippingFee\":25000,\"paymentMethod\":\"COD\"}";
+                + "\",\"shippingFee\":" + fee + ",\"paymentMethod\":\"COD\"}";
         JsonNode order = result(call("POST", "/api/v1/orders/checkout", body, customerToken));
-        assertThat(order.get("totalAmount").decimalValue()).isEqualByComparingTo("125000");
+        assertThat(order.get("totalAmount").decimalValue()).isEqualByComparingTo(new BigDecimal("100000").add(new BigDecimal(fee)));
         assertThat(sold()).isZero();
         call("POST", "/api/v1/orders/" + order.get("orderId").asLong() + "/cancel", "{\"reason\":\"cleanup\"}", customerToken);
     }
@@ -462,8 +481,8 @@ class SaleCampaignApiIntegrationTest {
                 {"deliveryAddress":"Apt 1, Phường Bến Thành, Thành phố Hồ Chí Minh",
                  "province":"Thành phố Hồ Chí Minh","ward":"Phường Bến Thành",
                  "quoteFingerprint":"%s","expectedMerchandiseAmountDue":70000,
-                 "checkoutKey":"expires-%s","shippingFee":25000,"paymentMethod":"COD"}
-                """.formatted(quote.get("quoteFingerprint").asText(), suffix);
+                 "checkoutKey":"expires-%s","shippingFee":%s,"paymentMethod":"COD"}
+                """.formatted(quote.get("quoteFingerprint").asText(), suffix, hcmFee());
         Instant endsAt = Instant.now().plusSeconds(8);
         window(endsAt.minusSeconds(3600), endsAt, true);
 

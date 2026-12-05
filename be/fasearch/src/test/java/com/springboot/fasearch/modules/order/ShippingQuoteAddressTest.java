@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 
 import com.springboot.fasearch.modules.khuyenmai.dto.request.CartQuoteRequest;
 import com.springboot.fasearch.modules.khuyenmai.dto.response.CartQuoteResponse;
@@ -353,6 +354,62 @@ class ShippingQuoteAddressTest {
         invalidArea("ward", """
                 "province": "HCM", "ward": "Xa Thanh An", "quantity": 1, "estimateOnly": true
                 """);
+    }
+
+    @Test
+    void noPinInHoChiMinhCityUsesTheWardRouteEstimatePlusWeight() throws Exception {
+        wardQuote("Phường Vũng Tàu", 150000, 107.3);
+        quote("""
+                "province": "Thành phố Hồ Chí Minh", "ward": "Phường Vũng Tàu", "quantity": 1, "estimateOnly": true
+                """).andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.shippingFee").value(150000))
+                .andExpect(jsonPath("$.result.method").value("ward-estimate"))
+                .andExpect(jsonPath("$.result.distanceKm").value(107.3));
+
+        wardQuote("Phường Tây Thạnh", 15000, 2.4);
+        // 7 items = 2.1 kg -> +5,000đ on top of the ward tier.
+        quote("""
+                "province": "HCM", "ward": "Phường Tây Thạnh", "quantity": 7, "estimateOnly": true
+                """).andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.shippingFee").value(20000))
+                .andExpect(jsonPath("$.result.baseFee").value(20000))
+                .andExpect(jsonPath("$.result.method").value("ward-estimate"));
+    }
+
+    @Test
+    void aPinFarFromTheWardUsesTheWardEstimate() throws Exception {
+        when(shippingService.matchPinToArea("Thành phố Hồ Chí Minh", "Xã Củ Chi", 10.8, 106.6))
+                .thenReturn(PinAreaMatch.MISMATCHED);
+        wardQuote("Xã Củ Chi", 74000, 28.0);
+        quote("""
+                "province": "Thành phố Hồ Chí Minh", "ward": "Xã Củ Chi", "quantity": 1, "estimateOnly": true,
+                "deliveryLatitude": 10.8, "deliveryLongitude": 106.6
+                """).andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.shippingFee").value(74000))
+                .andExpect(jsonPath("$.result.method").value("ward-estimate"));
+        verify(shippingService, never()).quote(10.8, 106.6);
+    }
+
+    @Test
+    void otherProvincesAndLegacyDistrictQuotesStayFlat() throws Exception {
+        quote("""
+                "province": "Thành phố Hà Nội", "ward": "Phường Hoàn Kiếm", "quantity": 1, "estimateOnly": true
+                """).andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.shippingFee").value(30000))
+                .andExpect(jsonPath("$.result.method").value("flat"));
+        quote("""
+                "province": "TP. HCM", "district": "Quận 1", "quantity": 1, "estimateOnly": true
+                """).andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.shippingFee").value(25000))
+                .andExpect(jsonPath("$.result.method").value("flat"));
+        verify(shippingService, never()).quoteWard(any(), any());
+    }
+
+    private void wardQuote(String ward, int fee, double km) {
+        BigDecimal amount = BigDecimal.valueOf(fee);
+        when(shippingService.quoteWard("Thành phố Hồ Chí Minh", ward)).thenAnswer(call -> Optional.of(ShippingFeeRes.builder()
+                .shippingFee(amount).baseFee(amount).shippingDiscount(BigDecimal.ZERO).method("ward-estimate")
+                .distanceKm(km).estimatedDays("1 - 3 ngày").build()));
     }
 
     private void distanceQuote(double latitude, double longitude, int fee, String method) {

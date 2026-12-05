@@ -30,6 +30,11 @@ final class VietnamShippingAreas {
         return province;
     }
 
+    static boolean isHoChiMinh(String provinceName) {
+        Province province = PROVINCES.get(normalize(provinceName));
+        return province != null && HO_CHI_MINH_CODE.equals(province.code());
+    }
+
     static AppException invalid(String field, String reason) {
         return new AppException(ErrorCode.INVALID_SHIPPING_ADDRESS, ErrorCode.INVALID_SHIPPING_ADDRESS.getMessage(),
                 List.of(new FieldErrorDetail(field, reason)));

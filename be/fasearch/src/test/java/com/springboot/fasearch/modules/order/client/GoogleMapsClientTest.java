@@ -136,6 +136,12 @@ class GoogleMapsClientTest {
         assertThat(calls.get()).isZero();
     }
 
+    @Test
+    void explicitlyDisabledClientIgnoresAnyConfiguredKey() {
+        assertThat(new GoogleMapsClient(false).enabled()).isFalse();
+        assertThat(new GoogleMapsClient(false).distance(10.8, 106.6, 10.9, 106.7)).isNull();
+    }
+
     private static GoogleMapsClient stubClient(String payload, AtomicInteger calls) throws Exception {
         JsonNode node = JSON.readTree(payload);
         return new GoogleMapsClient() {
