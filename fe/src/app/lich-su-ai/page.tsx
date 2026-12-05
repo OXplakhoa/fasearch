@@ -4,8 +4,8 @@ import { useT } from "@/i18n/provider";
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AccountCenterShell } from "@/components/storefront/account-center-shell";
 import ac from "@/components/account/account-cards.module.css";
+import { historyRerunHref } from "@/lib/ai-handoff";
 import { fetchSearchHistory, deleteSearchHistory, type SearchHistoryEntry } from "@/lib/customer-account-client";
 
 const MODE_LABEL: Record<SearchHistoryEntry["mode"], string> = {
@@ -62,7 +62,7 @@ export default function AiHistoryPage() {
   }
 
   return (
-    <AccountCenterShell active="/lich-su-ai" title={t("Lịch sử tìm kiếm AI")}>
+    <>
       <div className={ac.pageWide}>
         {loading ? (
           <section className={ac.card} aria-label={t("Trạng thái tải")}>
@@ -116,26 +116,44 @@ export default function AiHistoryPage() {
             <ul className={ac.list}>
               {entries.map((e) => (
                 <li key={e.id}>
-                  <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                      <span className={ac.chip}>{t.text(MODE_LABEL[e.mode] ?? e.mode)}</span>
-                      {e.query ? (
-                        <span style={{ fontWeight: 600, fontSize: 14 }}>“{e.query}”</span>
-                      ) : (
-                        <span className={ac.meta}>{t("(Tìm bằng tệp ảnh)")}</span>
-                      )}
-                    </span>
-                    <span className={ac.meta} style={{ display: "block", marginTop: 4 }}>
-                      {e.resultCount} {" "}{t.count("kết quả ·", e.resultCount)}{" "}{formatOccurredAt(e.occurredAt, t.locale)}
-                    </span>
-                  </span>
+                  {(() => {
+                    const href = historyRerunHref(e);
+                    const body = (
+                      <>
+                        <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                          <span className={ac.chip}>{t.text(MODE_LABEL[e.mode] ?? e.mode)}</span>
+                          {e.query ? (
+                            <span className={href ? ac.rerunQuery : undefined} style={{ fontWeight: 600, fontSize: 14 }}>“{e.query}”</span>
+                          ) : (
+                            <span className={ac.meta}>{t("(Tìm bằng tệp ảnh)")}</span>
+                          )}
+                        </span>
+                        <span className={ac.meta} style={{ display: "block", marginTop: 4 }}>
+                          {e.resultCount} {" "}{t.count("kết quả ·", e.resultCount)}{" "}{formatOccurredAt(e.occurredAt, t.locale)}
+                        </span>
+                      </>
+                    );
+                    return href ? (
+                      <Link
+                        href={href}
+                        className={ac.rerun}
+                        style={{ flex: 1, minWidth: 0 }}
+                        prefetch={false}
+                      >
+                        {body}
+                        <span className={ac.srOnly}>{t("Tìm lại “{0}”", [(e.query ?? "").trim()])}</span>
+                      </Link>
+                    ) : (
+                      <span style={{ flex: 1, minWidth: 0 }}>{body}</span>
+                    );
+                  })()}
 
                   <button
                     type="button"
                     className={ac.secondary}
                     disabled={removing === e.id}
                     onClick={() => remove(e.id)}
-                    aria-label={t("Xóa mục lịch sử {0}", [e.query || e.mode])}
+                    aria-label={t("Xóa mục lịch sử {0}", [e.query?.trim() || e.mode])}
                   >
                     {removing === e.id ? t("Đang xóa…") : t("Xóa")}
                   </button>
@@ -145,6 +163,6 @@ export default function AiHistoryPage() {
           </section>
         ) : null}
       </div>
-    </AccountCenterShell>
+    </>
   );
 }

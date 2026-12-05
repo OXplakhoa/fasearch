@@ -9,7 +9,6 @@ import { BuyAgain } from "@/components/customer-commerce/buy-again";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { StorefrontShell } from "@/components/storefront/storefront-shell";
 import "@/components/customer-auth/auth.css";
 import ac from "@/components/account/account-cards.module.css";
 import { PriceTag } from "@/components/storefront/price-tag";
@@ -74,19 +73,7 @@ export default function OrdersPage() {
   }, [load, page, status]);
 
   return (
-    <StorefrontShell active="/tai-khoan" themed palette="customer" header="customer" footer="none">
-      <div className="acctPage">
-        <div className="acct-content">
-          <nav className="sfCrumbs" aria-label={t("Đường dẫn")}>
-            <Link href="/">{t("Trang chủ")}</Link>
-            <span aria-hidden="true">›</span>
-            <Link href="/tai-khoan">{t("Tài khoản")}</Link>
-            <span aria-hidden="true">›</span>
-            <span aria-current="page">{t("Đơn hàng")}</span>
-          </nav>
-          <div className="acct-head">
-            <h1>{t("Đơn hàng của bạn")}</h1>
-          </div>
+    <>
           <div className={ac.pageWide}>
             <section className={ac.card} aria-labelledby="orders-list">
               <div className={ac.head}>
@@ -199,8 +186,6 @@ export default function OrdersPage() {
               ) : null}
             </section>
           </div>
-        </div>
-      </div>
-    </StorefrontShell>
+    </>
   );
 }

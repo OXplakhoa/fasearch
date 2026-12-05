@@ -38,6 +38,13 @@ export function buildAiHandoffHref(intent: { mode: "text" | "image"; query?: str
   return "/tim-kiem-ai?handoff=1";
 }
 
+/** Re-run destination for a history entry: only TEXT entries with a valid query (images are not stored). */
+export function historyRerunHref(entry: { mode: string; query?: string | null }): string | null {
+  if (entry.mode !== "TEXT") return null;
+  const q = normalizeHandoffQuery(entry.query ?? undefined);
+  return q ? buildAiHandoffHref({ mode: "text", query: q }) : null;
+}
+
 /** Accept only normalized base64 JPEG or PNG data URLs from session hand-off. */
 export function isSafeImageDataUrl(value: unknown): value is string {
   return typeof value === "string" && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(value);

@@ -4,7 +4,7 @@ import { CustomerAuthLink } from "@/components/customer-auth/customer-auth-link"
 import { useT } from "@/i18n/provider";
 import type { Translator } from "@/i18n/translate";
 
-// Persistent frame for /tai-khoan routes (mounted once by app/tai-khoan/layout.tsx).
+// Persistent frame for account routes (mounted once by AccountFrameGate in the root layout).
 // Sidebar, header and identity survive client navigation between child routes —
 // no full reload/flash, no identity re-fetch (shared cache). Pages under
 // /tai-khoan render only their body; title/crumb/active come from the pathname
@@ -16,9 +16,19 @@ import { useEffect, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import "@/components/customer-auth/auth.css";
 import { StorefrontShell } from "./storefront-shell";
-import { ACCOUNT_NAV } from "./account-center-shell";
-import { AuthApiError, authLogout, type AuthIdentity } from "@/lib/customer-auth-client";
-import { getAccountIdentity, invalidateAccountIdentity } from "@/lib/account-identity-cache";
+import { authLogout, type AuthIdentity } from "@/lib/customer-auth-client";
+import {
+  AUTH_TICK_KEY,
+  accountIdentityIsStale,
+  beginAccountExit,
+  cancelAccountExit,
+  invalidateAccountIdentity,
+  isAccountExiting,
+  loadAccountIdentity,
+  type AccountIdentityResult,
+} from "@/lib/account-identity-cache";
+import { ACCOUNT_NAV, accountAllowsGuest, isAccountNavActive } from "@/lib/account-routes";
+import { peekAuthIdentity } from "@/lib/customer-auth-client";
 
 const TITLES: Record<string, string> = {
   "/tai-khoan": "Tài khoản của tôi",
@@ -26,13 +36,24 @@ const TITLES: Record<string, string> = {
   "/tai-khoan/diem-thuong": "Điểm thưởng & hạng",
   "/tai-khoan/bao-mat": "Bảo mật tài khoản",
   "/tai-khoan/dia-chi": "Địa chỉ nhận hàng",
+  "/don-hang": "Đơn hàng của bạn",
+  "/yeu-thich": "Sản phẩm yêu thích",
+  "/lich-su-ai": "Lịch sử tìm kiếm AI",
+  "/voucher": "Voucher của tôi",
 };
+
+// Order detail sits one level under the order list in the breadcrumb.
+function parentFor(pathname: string): { href: string; label: string } | null {
+  if (pathname.startsWith("/don-hang/")) return { href: "/don-hang", label: "Đơn hàng" };
+  return null;
+}
 
 function titleFor(pathname: string, t: Translator): string {
   if (TITLES[pathname]) return TITLES[pathname];
   const prefix = Object.keys(TITLES)
     .filter((key) => key !== "/tai-khoan" && pathname.startsWith(`${key}/`))
     .sort((a, b) => b.length - a.length)[0];
+  if (pathname.startsWith("/don-hang/")) return "Chi tiết đơn hàng";
   return prefix ? TITLES[prefix] : t("Tài khoản của tôi");
 }
 
@@ -40,37 +61,63 @@ export function AccountCenterFrame({ children }: { children: React.ReactNode }) 
   const t = useT();
   const router = useRouter();
   const pathname = usePathname();
-  const [profile, setProfile] = useState<AuthIdentity | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "signedout">("loading");
+  // Seed from the shared auth memory so a remount (or first paint after another
+  // page already resolved /me) shows the identity without a loading flash.
+  const [profile, setProfile] = useState<AuthIdentity | null>(() => peekAuthIdentity());
+  const [state, setState] = useState<"loading" | "ready" | "signedout" | "error">(() => (peekAuthIdentity() ? "ready" : "loading"));
   const [busy, setBusy] = useState(false);
 
-  // Fetch once per frame lifetime; child-route changes reuse the shared cache.
+  const allowGuest = accountAllowsGuest(pathname);
+
+  // Identity is reused across child routes while fresh (60 s TTL) and re-validated
+  // on focus / tab visible / auth change (this or another tab). Only a real 401
+  // means signed-out; transient errors keep the current identity (no redirect).
   useEffect(() => {
     let live = true;
-    getAccountIdentity()
-      .then((result) => {
-        if (!live) return;
-        setProfile(result);
+    cancelAccountExit();
+    const apply = (result: AccountIdentityResult) => {
+      if (!live || isAccountExiting()) return;
+      if (result.state === "ready") {
+        setProfile((prev) => (prev && prev.id === result.profile.id && prev.username === result.profile.username ? prev : result.profile));
         setState("ready");
-      })
-      .catch((error) => {
-        if (!live) return;
+      } else if (result.state === "signedout") {
+        setProfile(null);
         setState("signedout");
-        if (error instanceof AuthApiError && error.status === 401) {
-          router.replace(currentCustomerLoginHref());
-        }
-      });
-    const onAuthChange = () => invalidateAccountIdentity();
+      } else {
+        // Transient failure: keep whatever we already show; only a first load turns into a retry state.
+        setState((prev) => (prev === "loading" ? "error" : prev));
+      }
+    };
+    const run = (force: boolean) => { void loadAccountIdentity({ force }).then(apply); };
+    run(false);
+    const onAuthChange = () => run(true);
+    const onFocus = () => { if (accountIdentityIsStale()) run(true); };
+    const onVisible = () => { if (document.visibilityState === "visible") onFocus(); };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === AUTH_TICK_KEY) { invalidateAccountIdentity(); run(true); }
+    };
     window.addEventListener("fasearch-auth-change", onAuthChange);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("storage", onStorage);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       live = false;
       window.removeEventListener("fasearch-auth-change", onAuthChange);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("storage", onStorage);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-    // Intentionally mount-once: child navigations must not re-fetch identity.
-  }, [router]);
+  }, []);
+
+  // Private pages bounce to login only on a confirmed signed-out state; guest-readable
+  // pages (favourites, vouchers) keep the frame alive. "error" never redirects.
+  useEffect(() => {
+    if (state === "signedout" && !allowGuest && !isAccountExiting()) router.replace(currentCustomerLoginHref());
+  }, [state, allowGuest, router]);
 
   const active = pathname || "/tai-khoan";
   const title = titleFor(active, t);
+  const parent = parentFor(active);
   const displayName = profile?.username || t("Tài khoản");
 
   return (
@@ -86,6 +133,12 @@ export function AccountCenterFrame({ children }: { children: React.ReactNode }) 
               <>
                 <Link href="/tai-khoan">{t("Tài khoản của tôi")}</Link>
                 <span aria-hidden="true">›</span>
+                {parent ? (
+                  <>
+                    <Link href={parent.href}>{t.text(parent.label)}</Link>
+                    <span aria-hidden="true">›</span>
+                  </>
+                ) : null}
                 <span aria-current="page">{t.text(title)}</span>
               </>
             )}
@@ -98,14 +151,22 @@ export function AccountCenterFrame({ children }: { children: React.ReactNode }) 
               {state === "ready" && profile ? (
                 <div className="acct-identity">
                   <strong>{displayName}</strong>
-                  {profile.username && profile.username !== displayName ? <span>{profile.username}</span> : null}
                 </div>
               ) : (
-                <p className="acct-note">{state === "loading" ? t("Đang tải…") : t("Chưa đăng nhập")}</p>
+                state === "error" ? (
+                  <p className="acct-note" role="status">
+                    {t("Chưa tải được thông tin tài khoản.")}{" "}
+                    <button type="button" className="acct-retry" onClick={() => { setState("loading"); void loadAccountIdentity({ force: true }).then((r) => { if (r.state === "ready") { setProfile(r.profile); setState("ready"); } else setState(r.state); }); }}>
+                      {t("Thử lại")}
+                    </button>
+                  </p>
+                ) : (
+                  <p className="acct-note">{state === "loading" ? t("Đang tải…") : t("Chưa đăng nhập")}</p>
+                )
               )}
               <nav className="acct-nav" aria-label={t("Quản lý tài khoản")}>
                 {ACCOUNT_NAV.map((item) => (
-                  <Link key={item.href} href={item.href} aria-current={active === item.href ? "page" : undefined}>
+                  <Link key={item.href} href={item.href} aria-current={isAccountNavActive(active, item.href) ? "page" : undefined}>
                     <Icon name={item.icon} size={18} />
                     <span style={{ flex: 1 }}>{t.text(item.label)}</span>
                   </Link>
@@ -118,12 +179,15 @@ export function AccountCenterFrame({ children }: { children: React.ReactNode }) 
                   disabled={busy}
                   onClick={async () => {
                     setBusy(true);
+                    beginAccountExit();
                     try {
                       await authLogout();
                       invalidateAccountIdentity();
-                      router.replace(currentCustomerLoginHref());
+                      window.dispatchEvent(new CustomEvent("fasearch-auth-change"));
+                      router.replace("/dang-nhap");
                       router.refresh();
                     } catch {
+                      cancelAccountExit();
                       setBusy(false);
                     }
                   }}
@@ -131,10 +195,10 @@ export function AccountCenterFrame({ children }: { children: React.ReactNode }) 
                   <Icon name="logout" size={18} />
                   {busy ? t("Đang đăng xuất…") : t("Đăng xuất tài khoản")}
                 </button>
-              ) : (
+              ) : state === "signedout" ? (
                 <CustomerAuthLink className="acct-logout">
                   {t("Đăng nhập để dùng ưu đãi của bạn")}</CustomerAuthLink>
-              )}
+              ) : null}
             </aside>
             <div className="acct-main">{children}</div>
           </div>

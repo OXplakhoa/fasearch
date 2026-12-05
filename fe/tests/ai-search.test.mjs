@@ -8,6 +8,7 @@ import {
   AI_HANDOFF_KEY,
   AI_HANDOFF_TTL_MS,
   buildAiHandoffHref,
+  historyRerunHref,
   consumeAiHandoff,
   hitToCard,
   isSafeImageDataUrl,
@@ -178,4 +179,17 @@ describe("composed tab fallback", () => {
     assert.equal(composedFallbackMode("text", "", file), "text");
     assert.equal(composedFallbackMode("image", "áo", null), "image");
   });
+});
+
+it("historyRerunHref re-runs only TEXT entries with a valid query", () => {
+  assert.equal(historyRerunHref({ mode: "TEXT", query: " áo thun đen " }), "/tim-kiem-ai?q=%C3%A1o%20thun%20%C4%91en");
+  assert.equal(historyRerunHref({ mode: "TEXT", query: "" }), null);
+  assert.equal(historyRerunHref({ mode: "TEXT", query: null }), null);
+  assert.equal(historyRerunHref({ mode: "IMAGE", query: null }), null);
+  assert.equal(historyRerunHref({ mode: "MULTIMODAL", query: "váy" }), null);
+  assert.equal(historyRerunHref({ mode: "IMAGE", query: "ao-so-mi.jpg" }), null);
+  assert.equal(historyRerunHref({ mode: "TEXT", query: "   " }), null);
+  assert.equal(historyRerunHref({ mode: "TEXT", query: "a".repeat(201) }), null);
+  assert.equal(historyRerunHref({ mode: "TEXT", query: "áo & quần #1 100% + sale" }).includes("&"), false);
+  assert.equal(new URL(historyRerunHref({ mode: "TEXT", query: "áo & quần #1 100% + sale" }), "http://x").searchParams.get("q"), "áo & quần #1 100% + sale");
 });

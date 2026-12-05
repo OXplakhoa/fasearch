@@ -7,7 +7,6 @@ import { useT } from "@/i18n/provider";
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AccountCenterShell } from "@/components/storefront/account-center-shell";
 import ac from "@/components/account/account-cards.module.css";
 import { PriceTag } from "@/components/storefront/price-tag";
 import { fetchCatalogProduct, localizedCategoryName } from "@/lib/customer-catalog";
@@ -100,7 +99,7 @@ export default function FavoritesPage() {
   const visible = saved.filter((x) => !x.gone);
 
   return (
-    <AccountCenterShell allowGuest active="/yeu-thich" title={t("Sản phẩm yêu thích")}>
+    <>
       <div className={ac.pageWide}>
         {loading ? (
           <section className={ac.card} aria-label={t("Trạng thái tải")}>
@@ -234,6 +233,6 @@ export default function FavoritesPage() {
           </section>
         ) : null}
       </div>
-    </AccountCenterShell>
+    </>
   );
 }

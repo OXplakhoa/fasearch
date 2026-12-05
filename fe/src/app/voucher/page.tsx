@@ -5,9 +5,8 @@ import { useT } from "@/i18n/provider";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AccountCenterShell } from "@/components/storefront/account-center-shell";
 import ac from "@/components/account/account-cards.module.css";
-import { authMe } from "@/lib/customer-auth-client";
+import { loadAccountIdentity } from "@/lib/account-identity-cache";
 import { fetchPublicOffers, OffersError } from "@/lib/offers-client";
 import { offerDiscountLabel, offerValidityLabel, type PublicOffer } from "@/lib/offers";
 
@@ -28,7 +27,7 @@ export default function VouchersPage() {
   // Personal area: guests go to the public offers page instead of a login bounce.
   useEffect(() => {
     let live = true;
-    authMe().catch(() => { if (live) router.replace("/uu-dai"); });
+    void loadAccountIdentity().then((result) => { if (live && result.state === "signedout") router.replace("/uu-dai"); });
     return () => { live = false; };
   }, [router]);
 
@@ -81,7 +80,7 @@ export default function VouchersPage() {
   }
 
   return (
-    <AccountCenterShell active="/voucher" title={t("Voucher của tôi")} allowGuest>
+    <>
       <div className={ac.pageWide}>
         <section className={ac.card} aria-labelledby="voucher-open">
           <div className={ac.head}>
@@ -169,6 +168,6 @@ export default function VouchersPage() {
 
         <p className={ac.meta}><Link className={ac.link} href="/uu-dai">{t("Xem tất cả ưu đãi →")}</Link></p>
       </div>
-    </AccountCenterShell>
+    </>
   );
 }

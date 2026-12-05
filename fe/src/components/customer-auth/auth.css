@@ -216,6 +216,8 @@
 .acctPage .acct-row dt { color: var(--st-ink-soft); }
 .acctPage .acct-row dd { margin: 0; overflow-wrap: anywhere; }
 .acctPage .acct-note { margin: 18px 0 0; color: var(--st-ink-soft); font-size: 13px; }
+.acctPage button.acct-retry { background: none; border: 0; padding: 0; cursor: pointer; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; }
+.acctPage button.acct-retry:focus-visible { outline: 2px solid var(--st-brand, currentColor); outline-offset: 2px; }
 .acctPage .acct-placeholder { display: grid; gap: 10px; justify-items: start; padding: 26px 0; border-top: 1px solid var(--st-line); }
 .acctPage .acct-placeholder h3 { margin: 0; font-size: 19px; font-weight: 500; }
 .acctPage .acct-placeholder p { margin: 0; max-width: 46ch; color: var(--st-ink-soft); font-size: 14px; }

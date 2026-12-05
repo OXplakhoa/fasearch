@@ -5,7 +5,8 @@ import { useT } from "@/i18n/provider";
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { verifyEmail, AuthApiError, isAuthAbort, invalidateAuthMemory } from "@/lib/customer-auth-client";
+import { verifyEmail, AuthApiError, isAuthAbort } from "@/lib/customer-auth-client";
+import { announceAccountChange } from "@/lib/account-identity-cache";
 import { AccessFrameIcon } from "./auth-icons";
 import { AuthEditorial } from "./auth-editorial";
 import "./auth.css";
@@ -25,7 +26,7 @@ export function VerifyEmailPanel({ token }: { token: string }) {
     setState({ kind: "busy" });
     verifyEmail(token, controller.signal)
       .then((message) => {
-        invalidateAuthMemory();
+        announceAccountChange();
         if (!controller.signal.aborted) setState({ kind: "done", message });
       })
       .catch((failure) => {

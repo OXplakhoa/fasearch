@@ -4,7 +4,8 @@ import { useT } from "@/i18n/provider";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { authMe, isAuthAbort, type AuthIdentity } from "@/lib/customer-auth-client";
+import { type AuthIdentity } from "@/lib/customer-auth-client";
+import { loadAccountIdentity } from "@/lib/account-identity-cache";
 import { EmailVerificationBanner } from "@/components/customer-auth/email-verification-banner";
 
 import s from "./security.module.css";
@@ -17,16 +18,13 @@ export function SecurityEmailStatus() {
 
   useEffect(() => {
     let active = true;
-    const controller = new AbortController();
-    authMe(controller.signal)
-      .then((result) => { if (active) setIdentity(result); })
-      .catch((failure) => {
-        if (controller.signal.aborted || isAuthAbort(failure)) return;
-        if (active) router.replace(currentCustomerLoginHref());
-      });
+    void loadAccountIdentity().then((result) => {
+      if (!active) return;
+      if (result.state === "ready") setIdentity(result.profile);
+      else if (result.state === "signedout") router.replace(currentCustomerLoginHref());
+    });
     return () => {
       active = false;
-      controller.abort();
     };
   }, [router]);
 

@@ -35,7 +35,7 @@ function formatDate(value: string, t: Translator): string {
 /**
  * Nội dung trang tổng quan tài khoản.
  *
- * Điều hướng giữa các mục nằm ở AccountCenterShell (một nguồn duy nhất cho
+ * Điều hướng giữa các mục nằm ở AccountCenterFrame (một nguồn duy nhất cho
  * đơn hàng, yêu thích, lịch sử AI, voucher, điểm, hồ sơ, bảo mật) — ở đây chỉ
  * còn nội dung tóm tắt, không dựng thanh tab song song hay câu "chưa có trong
  * pilot" cho những trang đã hoạt động thật.

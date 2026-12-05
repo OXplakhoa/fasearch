@@ -6,7 +6,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { validateNewPasswordInput } from "@/lib/account-contract";
 import { authChangePassword } from "@/lib/customer-account-client";
-import { authMe } from "@/lib/customer-auth-client";
+import { announceAccountChange, beginAccountExit, loadAccountIdentity } from "@/lib/account-identity-cache";
 
 import ac from "@/components/account/account-cards.module.css";
 import { FieldMessage, RequiredMark, useFieldErrors } from "@/components/ui/form-field";
@@ -27,13 +27,13 @@ export function PasswordForm() {
 
   useEffect(() => {
     let active = true;
-    authMe()
-      .then(() => {
-        if (active) setReady(true);
-      })
-      .catch(() => {
-        if (active) router.replace(currentCustomerLoginHref());
-      });
+    // Only a confirmed 401 sends the user to login; a transient failure still shows the form
+    // (the submit itself reports a real session problem).
+    void loadAccountIdentity().then((result) => {
+      if (!active) return;
+      if (result.state === "signedout") router.replace(currentCustomerLoginHref());
+      else setReady(true);
+    });
     return () => {
       active = false;
     };
@@ -60,6 +60,8 @@ export function PasswordForm() {
     setError("");
     try {
       await authChangePassword(current, next);
+      beginAccountExit();
+      announceAccountChange();
       setCurrent("");
       setNext("");
       setConfirm("");

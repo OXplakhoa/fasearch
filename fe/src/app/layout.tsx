@@ -10,6 +10,7 @@ import { headers } from "next/headers";
 import { motionBootScript } from "@/lib/motion-boot";
 import { StorefrontSaleProvider } from "@/components/promo/storefront-sale-provider";
 import { loadHeaderSaleCampaigns } from "@/lib/server/catalog-prefill";
+import { AccountFrameGate } from "@/components/storefront/account-frame-gate";
 
 // Source typeface (Stitch export uses Google Fonts Be Vietnam Pro).
 // next/font self-hosts it at build time, so a font CDN failure cannot break
@@ -58,7 +59,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body>
         <LanguageProvider language={language}>
-          <StorefrontSaleProvider seed={saleSeed}>{children}</StorefrontSaleProvider>
+          <StorefrontSaleProvider seed={saleSeed}><AccountFrameGate>{children}</AccountFrameGate></StorefrontSaleProvider>
         </LanguageProvider>
       </body>
     </html>

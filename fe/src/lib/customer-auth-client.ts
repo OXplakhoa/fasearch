@@ -90,6 +90,7 @@ export async function authLogin(username: string, password: string, signal?: Abo
   const identity = await parse<AuthIdentity>(response);
   invalidateAuthMemory();
   memory = { kind: "authenticated", identity };
+  try { localStorage.setItem("fasearch-auth-tick", String(Date.now())); } catch { /* storage unavailable */ }
   const { clearFavoriteCache, loadFavorites } = await import("./favorites-store");
   clearFavoriteCache();
   void loadFavorites().catch(() => {});
@@ -115,6 +116,7 @@ export async function authRegister(input: {
   const identity = await parse<AuthIdentity>(response);
   invalidateAuthMemory();
   memory = { kind: "authenticated", identity };
+  try { localStorage.setItem("fasearch-auth-tick", String(Date.now())); } catch { /* storage unavailable */ }
   return identity;
 }
 
@@ -209,6 +211,7 @@ export async function authLogout(signal?: AbortSignal): Promise<void> {
     signal,
   });
   invalidateAuthMemory();
+  try { localStorage.setItem("fasearch-auth-tick", String(Date.now())); } catch { /* storage unavailable */ }
   if (!response.ok) {
     let message = "Không thể đăng xuất. Thử lại.";
     try { const payload = (await response.json()) as { message?: string }; if (payload.message) message = payload.message; } catch { /* non-json */ }
