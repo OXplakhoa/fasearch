@@ -12,7 +12,6 @@ import { OrderLineReview } from "./order-line-review";
 import { reviewEntryLineIndices } from "@/lib/order-line-review";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { StorefrontShell } from "@/components/storefront/storefront-shell";
 import { ProductLineImage } from "@/components/customer-commerce/product-line-image";
 import "@/components/customer-auth/auth.css";
 import ac from "@/components/account/account-cards.module.css";
@@ -28,6 +27,7 @@ import {
 } from "@/lib/customer-commerce";
 import { paymentMethodLabel } from "@/lib/commerce";
 import { parseCustomerOrderNote } from "@/lib/order-recipient";
+import { parsePayAttemptHint, repayProviders, unpaidMethodName } from "@/lib/order-payment-mode";
 
 function dateText(value: string, t: Translator): string {
   const d = new Date(value);
@@ -130,6 +130,11 @@ export default function OrderDetailPage() {
     try {
       const updated = await cancelCustomerOrder(String(order.orderId), reason.trim());
       setOrder(updated);
+      setStoredAttempt(null);
+      try {
+        const hint = parsePayAttemptHint(sessionStorage.getItem("fasearch:pay-attempt"));
+        if (hint?.orderId === updated.orderId) sessionStorage.removeItem("fasearch:pay-attempt");
+      } catch { /* storage unavailable */ }
       setConfirming(false);
       setReason("");
     } catch (failure) {
@@ -141,7 +146,7 @@ export default function OrderDetailPage() {
   }
 
   useEffect(() => {
-    if (!order || order.status !== "PENDING") return;
+    if (!order || repayProviders(order).length === 0) return;
     try {
       const raw = sessionStorage.getItem("fasearch:pay-attempt");
       if (!raw) return;
@@ -177,6 +182,8 @@ export default function OrderDetailPage() {
   }
 
   const paid = isPaidOrder(order);
+  const repay = repayProviders(order);
+  const unpaidMethod = unpaidMethodName(order?.checkoutPaymentMode);
   const partialRefund = (order?.refundedAmount ?? 0) > 0 && (order?.refundedAmount ?? 0) < (order?.paidAmount ?? 0);
   const recipientNote = parseCustomerOrderNote(order?.note);
   const cancellable = order && (order.status === "PENDING" || order.status === "CONFIRMED") && !paid;
@@ -184,21 +191,7 @@ export default function OrderDetailPage() {
   const reviewLineIndices = order ? reviewEntryLineIndices(order.status, order.items) : new Set<number>();
 
   return (
-    <StorefrontShell active="/tai-khoan" themed palette="customer" header="customer" footer="none">
-      <div className="acctPage">
-        <div className="acct-content">
-          <nav className="sfCrumbs" aria-label={t("Đường dẫn")}>
-            <Link href="/">{t("Trang chủ")}</Link>
-            <span aria-hidden="true">›</span>
-            <Link href="/tai-khoan">{t("Tài khoản")}</Link>
-            <span aria-hidden="true">›</span>
-            <Link href="/don-hang">{t("Đơn hàng")}</Link>
-            <span aria-hidden="true">›</span>
-            <span aria-current="page">{orderDisplayCode}</span>
-          </nav>
-          <div className="acct-head">
-            <h1>{t("Chi tiết đơn hàng")}</h1>
-          </div>
+    <>
           <Link className={ac.link} href="/don-hang">
             {t("← Quay lại danh sách đơn hàng")}</Link>
 
@@ -352,10 +345,12 @@ export default function OrderDetailPage() {
                   </ul>
                   {partialRefund ? <p className={ac.meta}>{t("Đã hoàn một phần · Đã hoàn")}{" "}{(order.refundedAmount ?? 0).toLocaleString("vi-VN")}{t("đ / Đã trả")}{" "}{(order.paidAmount ?? 0).toLocaleString("vi-VN")}đ</p> : order.paymentStatus === "REFUNDED" ? <p className={ac.meta}>{t("Đã hoàn tiền")}{order.paymentMethod ? ` · ${paidMethodName(order.paymentMethod, t)}` : ""}</p> : paid ? (
                     <p className={ac.meta}>{t("Đã thanh toán")}{order.paymentMethod ? ` · ${paidMethodName(order.paymentMethod, t)}` : ""}</p>
+                  ) : unpaidMethod ? (
+                    <p className={ac.meta}>{t("Phương thức thanh toán")}: {unpaidMethod}</p>
                   ) : (
                     <p className={ac.meta}>{t("Phương thức thanh toán: Thanh toán khi nhận hàng (COD)")}</p>
                   )}
-                  {order.status === "PENDING" && !paid && order.totalAmount > 0 ? (
+                  {repay.length > 0 ? (
                     <div>
                       <p className={ac.label}>{t("Thanh toán trực tuyến (thử nghiệm)")}</p>
                       {storedAttempt ? (
@@ -365,12 +360,16 @@ export default function OrderDetailPage() {
                       ) : null}
                       {payError ? <p className={ac.alert} role="alert">{t.text(payError)}</p> : null}
                       <div className={ac.actions}>
-                        <button className={ac.secondary} type="button" disabled={paying !== ""} onClick={() => payOnline("STRIPE")}>
-                          {paying === "STRIPE" ? t("Đang mở Stripe…") : t("Trả bằng Stripe")}
-                        </button>
-                        <button className={ac.secondary} type="button" disabled={paying !== ""} onClick={() => payOnline("VNPAY")}>
-                          {paying === "VNPAY" ? t("Đang mở VNPAY…") : t("Trả bằng VNPAY")}
-                        </button>
+                        {repay.includes("STRIPE") ? (
+                          <button className={ac.secondary} type="button" disabled={paying !== ""} onClick={() => payOnline("STRIPE")}>
+                            {paying === "STRIPE" ? t("Đang mở Stripe…") : t("Trả bằng Stripe")}
+                          </button>
+                        ) : null}
+                        {repay.includes("VNPAY") ? (
+                          <button className={ac.secondary} type="button" disabled={paying !== ""} onClick={() => payOnline("VNPAY")}>
+                            {paying === "VNPAY" ? t("Đang mở VNPAY…") : t("Trả bằng VNPAY")}
+                          </button>
+                        ) : null}
                       </div>
                       <p className={ac.meta}>{t("Đơn được tính là đã thanh toán khi ngân hàng xác nhận. Làm mới trang sẽ không bị trừ thêm tiền.")}</p>
                     </div>
@@ -436,8 +435,6 @@ export default function OrderDetailPage() {
               </>
             ) : null}
           </div>
-        </div>
-      </div>
-    </StorefrontShell>
+    </>
   );
 }

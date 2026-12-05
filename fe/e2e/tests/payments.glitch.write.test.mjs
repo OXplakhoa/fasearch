@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { cfg } from "../lib/config.mjs";
 import { suite } from "../lib/suite.mjs";
-import { launch, loginContext } from "../lib/browser.mjs";
+import { launch } from "../lib/browser.mjs";
 import { Client } from "../lib/http.mjs";
 import { requireCreds } from "../lib/fixtures.mjs";
 import { step, res } from "../lib/steps.mjs";
@@ -23,7 +23,6 @@ const PG_DB = cfg.dbName || "fasearch_clone_glitch";
 const MOCK_VNPAY_LOCAL = process.env.E2E_MOCK_VNPAY_URL || "http://127.0.0.1:13229/mock-vnpay";
 
 const SEL_KEY = "fasearch-cart-sel-v1";
-const PAY_ATTEMPT_KEY = "fasearch:pay-attempt";
 const BUY_NOW_KEY = "fasearch-buy-now-v2";
 
 function maskEmail(email) {
@@ -346,6 +345,18 @@ suite("payments", "Payment, checkout & OTP glitch flows", () => {
     skuA = multi.vars[0];
     skuB = multi.vars.find((v) => v.skuId !== skuA.skuId && v.size !== skuA.size) || multi.vars[1] || usable[1].vars[0];
     skuLast = (usable.find((u) => u.vars.some((v) => v.skuId !== skuA.skuId && v.skuId !== skuB.skuId)) || usable[1]).vars.find((v) => v.skuId !== skuA.skuId && v.skuId !== skuB.skuId) || usable[1].vars[0];
+    // Top up skuA and skuB via real Admin import so repeat runs never exhaust test stock.
+    const restock = await adminClient.req("POST", "/api/admin/imports", {
+      body: {
+        supplierName: "E2E Glitch Restock",
+        note: "top up test SKUs",
+        items: [
+          { skuId: skuA.skuId, quantity: 30, importPrice: 100000 },
+          { skuId: skuB.skuId, quantity: 20, importPrice: 100000 },
+        ],
+      },
+    });
+    assert.ok([200, 201].includes(restock.code), `restock import failed (${restock.code})`);
   });
 
   after(async () => {
@@ -1028,6 +1039,9 @@ suite("payments", "Payment, checkout & OTP glitch flows", () => {
         assert.equal(winners.length, 1);
         assert.ok(loserMsg.length > 0, "loser tab must show a clear error");
       });
+      await step(t, "7a-ui: loser tab displays specific cart/stock message instead of generic 400 fallback", async () => {
+        assert.match(loserMsg, /giỏ hàng|hết hàng|tạm hết/i, `Generic fallback masked BFF error: "${loserMsg}"`);
+      });
     } finally {
       await ctxA.close();
     }
@@ -1079,6 +1093,9 @@ suite("payments", "Payment, checkout & OTP glitch flows", () => {
         assert.equal(endStock.available, 0);
         assert.equal(endStock.reserved, 1);
         assert.ok(endStock.available >= 0 && endStock.physical >= 0);
+      });
+      await step(t, "7b-ui: loser tab displays specific stock-out message instead of generic 400 fallback", async () => {
+        assert.match(loserErr, /hết hàng|tồn kho|số lượng/i, `Generic fallback masked BFF stock error: "${loserErr}"`);
       });
     } finally {
       if (origStock) {

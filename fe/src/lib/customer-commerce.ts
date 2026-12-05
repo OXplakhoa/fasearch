@@ -1,5 +1,6 @@
 import type { TierSnapshot } from "./tier-breakdown.ts";
 import { vatIncluded } from "./vat.ts";
+import { parseCheckoutPaymentMode, type CheckoutPaymentMode } from "./order-payment-mode.ts";
 import { DEMO_READ_ONLY_CODE, DEMO_READ_ONLY_MESSAGE, isDemoReadOnlyPayload } from "./demo-guard.ts";
 
 // Typed, narrow client for candidate BE cart/order APIs. The token never enters
@@ -94,6 +95,8 @@ export type CustomerOrderDetail = CustomerOrder & {
   refundedAmount?: number | null;
   paymentStatus: string | null;
   paymentMethod: string | null;
+  /** Locked checkout mode; null when legacy or the BE does not send it. */
+  checkoutPaymentMode: CheckoutPaymentMode | null;
 };
 
 export type CustomerOrderPage = {
@@ -403,6 +406,7 @@ export function normalizeOrderDetail(raw: unknown): CustomerOrderDetail {
     note: text(v.note),
     paymentStatus,
     paymentMethod,
+    checkoutPaymentMode: parseCheckoutPaymentMode(v.checkoutPaymentMode),
     paidAmount: v.paidAmount == null ? null : finite(v.paidAmount),
     refundedAmount: v.refundedAmount == null ? null : finite(v.refundedAmount),
     customer: c ? { customerId: integer(c.customerId, 1), fullName: text(c.fullName), phoneNumber: text(c.phoneNumber) } : null,

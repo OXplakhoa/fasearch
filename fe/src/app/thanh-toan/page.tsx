@@ -27,8 +27,9 @@ import {
 } from "@/components/customer-commerce/cart-selection";
 import { BUY_NOW_PARAM, buyNowQtyMismatch, clearBuyNowIntent, parseBuyNowParam, readBuyNowIntent, resolveBuyNowScope } from "@/components/customer-commerce/buy-now";
 import { ProductLineImage } from "@/components/customer-commerce/product-line-image";
-import { createCustomerOrder, fetchShippingQuote, quoteCustomerCart } from "@/lib/customer-commerce-client";
-import { createStripeCheckout, createVnpayCheckout } from "@/lib/customer-payments-client";
+import { createCustomerOrder, fetchCustomerOrder, fetchShippingQuote, quoteCustomerCart } from "@/lib/customer-commerce-client";
+import { createStripeCheckout, createVnpayCheckout, fetchPaymentAttempt } from "@/lib/customer-payments-client";
+import { isLivePayAttempt, parsePayAttemptHint, hidesCheckoutEmptyStates, repayProviders, showPendingOrderLink } from "@/lib/order-payment-mode";
 import { getSelfProfile, customerFullName } from "@/lib/customer-profile-client";
 import { fetchPublicOffers } from "@/lib/offers-client";
 import type { PublicOffer } from "@/lib/offers";
@@ -96,6 +97,13 @@ function CheckoutPageContent() {
   const [uncertain, setUncertain] = useState(false);
   const [method, setMethod] = useState<"COD" | "STRIPE" | "VNPAY">("COD");
   const [createdOrderId, setCreatedOrderId] = useState<number | null>(null);
+  const [redirecting, setRedirecting] = useState<"pay" | "order" | null>(null);
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) setRedirecting(null); };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+  const [pendingOrderId, setPendingOrderId] = useState<number | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const pending = useRef(false);
   const quoteReq = useRef(0);
@@ -129,6 +137,28 @@ function CheckoutPageContent() {
     };
   }, [cart?.items, demo, buyNowSku, buyNowIntent]);
   const qtyMismatch = buyNowQtyMismatch(buyNowScope, buyNowIntent, buyNowScope.kind === "line" ? selectedItems[0]?.quantity : null);
+
+  useEffect(() => {
+    // Back from Stripe/VNPay: point to the order still waiting for payment.
+    if (authState !== "authenticated") { void Promise.resolve().then(() => setPendingOrderId(null)); return; }
+    let hint: ReturnType<typeof parsePayAttemptHint> = null;
+    try { hint = parsePayAttemptHint(sessionStorage.getItem("fasearch:pay-attempt")); } catch { /* storage unavailable */ }
+    if (!hint) return;
+    const { attemptId } = hint;
+    let live = true;
+    const forget = () => { try { sessionStorage.removeItem("fasearch:pay-attempt"); } catch { /* storage unavailable */ } };
+    fetchPaymentAttempt(String(attemptId))
+      .then(async (attempt) => {
+        // Trust the server's attempt/order, not the session hint: it must still be live and the order still payable.
+        if (!isLivePayAttempt(attempt)) { forget(); return; }
+        const order = await fetchCustomerOrder(String(attempt.orderId));
+        if (!live) return;
+        if (repayProviders(order).length > 0) setPendingOrderId(attempt.orderId);
+        else forget();
+      })
+      .catch(() => { /* best-effort hint */ });
+    return () => { live = false; };
+  }, [authState]);
 
   useEffect(() => {
     // Thanh toán thường: bỏ ý định "Mua ngay" còn sót trong tab.
@@ -389,7 +419,7 @@ function CheckoutPageContent() {
     pending.current = true;
     setSkuUnavailable(false);
     refreshedUnavailableCart.current = null;
-    setBusy(true); setError(""); setUncertain(false); setCreatedOrderId(null);
+    setBusy(true); setError(""); setUncertain(false); setCreatedOrderId(null); setRedirecting(null);
     try {
       const totalDue = currentCartQuote.merchandiseAmountDue + current.shippingFee;
       const payMethod = totalDue === 0 ? "COD" : method;
@@ -409,6 +439,7 @@ function CheckoutPageContent() {
       clearBuyNowIntent();
       void refreshCart();
       setCreatedOrderId(order.orderId);
+      setRedirecting(payMethod === "COD" ? "order" : "pay");
       if (payMethod === "COD") {
         router.push(`/don-hang/${order.orderId}`);
         return;
@@ -427,6 +458,7 @@ function CheckoutPageContent() {
         window.location.assign(attempt.checkoutUrl);
       } catch (providerFailure) {
         // The order exists; never auto-retry a provider session from here.
+        setRedirecting(null);
         setUncertain(true);
         setError(providerFailure instanceof Error ? providerFailure.message : t("Chưa mở được trang thanh toán. Thử lại nhé."));
       }
@@ -451,9 +483,10 @@ function CheckoutPageContent() {
     }
   }
 
-  const buyNowMissing = canCheckout && cart && buyNowScope.kind === "missing" ? buyNowScope : null;
-  const empty = canCheckout && cart && cart.items.length === 0 && !buyNowMissing;
-  const noneSelected = canCheckout && cart && cart.items.length > 0 && selectedItems.length === 0 && !buyNowMissing;
+  const hideEmptyStates = hidesCheckoutEmptyStates({ redirecting: redirecting !== null, createdOrderId });
+  const buyNowMissing = canCheckout && cart && !hideEmptyStates && buyNowScope.kind === "missing" ? buyNowScope : null;
+  const empty = canCheckout && cart && cart.items.length === 0 && !buyNowMissing && !hideEmptyStates;
+  const noneSelected = canCheckout && cart && cart.items.length > 0 && selectedItems.length === 0 && !buyNowMissing && !hideEmptyStates;
   const tierMerchandise = tierBreakdown(displayQuote, t).merchandise;
   const tierShipping = tierBreakdown(quote, t).shipping;
   const savings = (displayQuote ? (displayQuote.tierDiscount ?? 0) + displayQuote.voucherDiscount + displayQuote.pointsDiscount : 0) + (quote?.shippingDiscount ?? 0);
@@ -461,6 +494,7 @@ function CheckoutPageContent() {
   const updating = (areaReady && shouldFindVoucher) || voucherBusy || quoteBusy || (quote !== null && quote.key !== key) || (shownQuote !== null && !currentCartQuote);
   const payLabel = method === "COD" || zeroDue ? t("Đặt hàng") : t("Đặt hàng và thanh toán");
   const itemCount = selectedQty;
+  const formShown = Boolean(canCheckout && cart && selectedItems.length > 0 && !redirecting);
   return (
     <StorefrontShell active="/thanh-toan" themed palette="customer" header="customer" footer="none">
       <div className="commercePage">
@@ -492,6 +526,12 @@ function CheckoutPageContent() {
               </div>
             </div>
           ) : null}
+          {!hideEmptyStates && showPendingOrderLink({ authenticated: authState === "authenticated", pendingOrderId, empty: Boolean(empty), noneSelected: Boolean(noneSelected), buyNowMissing: Boolean(buyNowMissing) }) ? (
+            <p className="commerce-status co-inline-status" role="status" data-testid="pending-order-link" style={{ marginBottom: 16 }}>
+              {t("Đang chờ thanh toán")}{" · "}
+              <Link className="commerce-link" href={`/don-hang/${pendingOrderId}`}>{t("Về đơn hàng →")}</Link>
+            </p>
+          ) : null}
           {empty ? <div className="commerce-empty"><h2>{t("Giỏ đang trống")}</h2><p>{t("Thêm sản phẩm trước khi thanh toán.")}</p><Link className="commerce-link" href="/san-pham">{t("Xem sản phẩm →")}</Link></div> : null}
           {buyNowMissing ? (
             <div className="commerce-empty" role="alert">
@@ -517,7 +557,16 @@ function CheckoutPageContent() {
               <Link className="commerce-link" href="/gio-hang">{t("Đổi số lượng trong giỏ →")}</Link>
             </p>
           ) : null}
-          {canCheckout && cart && selectedItems.length > 0 ? (
+          {redirecting ? <p className="commerce-status" role="status">{redirecting === "order" ? t("Đang mở đơn hàng…") : t("Đang chuyển sang trang thanh toán…")}</p> : null}
+          {!formShown && !redirecting && createdOrderId !== null ? (
+            <>
+              {error ? <p className="commerce-status is-error co-inline-status" role="alert">{t.text(error)}</p> : null}
+              {uncertain ? <p className="commerce-status co-inline-status" role="alert">{t("Đơn có thể đã được tạo.")}{" "}<Link className="commerce-link" href={`/don-hang/${createdOrderId}`}>{t("Xem Đơn hàng →")}</Link></p> : (
+                <p className="commerce-status co-inline-status" role="status" data-testid="created-order-link">{t("Đang chờ thanh toán")}{" · "}<Link className="commerce-link" href={`/don-hang/${createdOrderId}`}>{t("Về đơn hàng →")}</Link></p>
+              )}
+            </>
+          ) : null}
+          {formShown ? (
             <div className="checkout-grid co-grid">
               <form id="checkout-form" className="checkout-form-panel co-form fa-form" onSubmit={submit} noValidate>
                 <section className="co-section" aria-labelledby="co-delivery">

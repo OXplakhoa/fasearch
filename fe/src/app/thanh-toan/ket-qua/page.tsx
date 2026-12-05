@@ -9,6 +9,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { StorefrontShell } from "@/components/storefront/storefront-shell";
 import { fetchCustomerOrder } from "@/lib/customer-commerce-client";
 import { fetchPaymentAttempt } from "@/lib/customer-payments-client";
+import { repayProviders } from "@/lib/order-payment-mode";
 import {
   CommerceError, formatMoney, orderStatusText, paymentAttemptStatusText,
   type CustomerOrderDetail, type PaymentAttempt,
@@ -155,9 +156,9 @@ function PaymentResultContent() {
     error: t("Không tải được kết quả"),
   };
 
-  // Online (re)payment is only offered by the order page for PENDING orders; COD/confirmed/
+  // Online (re)payment is only offered while the BE still accepts it (repayProviders); COD/paid/
   // completed/cancelled orders must not be sent back to pay.
-  const canRepay = !order || order.status === "PENDING";
+  const canRepay = !order || repayProviders(order).length > 0;
   const providerName = attempt
     ? ({ STRIPE: "Stripe", VNPAY: "VNPay" } as Record<string, string>)[String(attempt.provider).toUpperCase()] ?? attempt.provider
     : "";

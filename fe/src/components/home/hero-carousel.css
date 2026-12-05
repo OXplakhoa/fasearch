@@ -439,8 +439,9 @@ html[data-motion="off"] .hmCarousel .hmCarouselDotFill,
   z-index: 1;
   left: max(14px, calc(var(--hm-ox) + var(--hm-rw) * 0.515));
   right: calc(100cqw - var(--hm-ox) - var(--hm-rw) * 0.74);
-  top: calc(var(--hm-oy) + var(--hm-rh) * 0.12);
-  bottom: calc(100cqh - var(--hm-oy) - var(--hm-rh) * 0.78);
+  top: max(14px, calc(var(--hm-oy) + var(--hm-rh) * 0.12));
+  /* never below the visible hero: wide screens crop the photo's lower part */
+  bottom: max(104px, calc(100cqh - var(--hm-oy) - var(--hm-rh) * 0.78));
   pointer-events: none;
   opacity: 0.9;
   background:
