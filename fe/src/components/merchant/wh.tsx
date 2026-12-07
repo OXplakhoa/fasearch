@@ -23,13 +23,13 @@ export async function toWhError(response: Response): Promise<WhError> {
 }
 
 export function WhAuthNote({ role }: { role: string | null }) {
-  if (role === "ADMIN" || role === "STAFF") return null;
+  if (role === "OWNER" || role === "STAFF") return null;
   return (
     <p className="mpPreviewBar" role="note">
       <span>
         {role
-          ? "Tài khoản của bạn là CUSTOMER — các thao tác kho cần STAFF/ADMIN. Bảng dưới sẽ báo 403 trung thực."
-          : "Bạn chưa đăng nhập — quản lý kho cần phiên STAFF/ADMIN. "}
+          ? "Tài khoản của bạn là CUSTOMER — các thao tác kho cần tài khoản có quyền kho. Bảng dưới sẽ báo 403 trung thực."
+          : "Bạn chưa đăng nhập — quản lý kho cần phiên có quyền kho. "}
         <Link href="/dang-nhap" style={{ fontWeight: 700 }}>Đăng nhập →</Link>
       </span>
     </p>

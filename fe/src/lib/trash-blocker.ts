@@ -37,8 +37,8 @@ function liveHref(blocker: TrashBlocker): string | null {
  * A dependency in the trash opens its trash tab; a live record opens its page when the route permission allows it.
  */
 export function blockerTarget(blocker: TrashBlocker, role: string | null, permissions: readonly string[] | null | undefined): BlockerTarget | null {
-  const adminOnly = blocker.kind === "ACCOUNT" && role !== "ADMIN";
-  if (adminOnly) return null;
+  const systemOnly = blocker.kind === "ACCOUNT" && role !== "SYSTEM_ADMIN";
+  if (systemOnly) return null;
   if (blocker.inTrash) return { type: "tab", tab: TAB[blocker.kind] };
   const href = liveHref(blocker);
   if (!href || missingRoutePermission(href, role, permissions)) return null;

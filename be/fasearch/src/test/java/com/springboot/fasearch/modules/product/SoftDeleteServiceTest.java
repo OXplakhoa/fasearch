@@ -109,7 +109,7 @@ class SoftDeleteServiceTest {
         Account actor = Account.builder().id(42L).username("chapter5_admin").build();
         when(accountRepository.findByUsername("chapter5_admin")).thenReturn(Optional.of(actor));
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                "chapter5_admin", "n/a", com.springboot.fasearch.security.TestAuthorities.forRole("ADMIN")));
+                "chapter5_admin", "n/a", com.springboot.fasearch.security.TestAuthorities.forRole("OWNER")));
 
         productService().deleteProduct(10L, "  Hết mùa  ");
 

@@ -84,7 +84,7 @@ class CsvExportApiWebTest {
     @Test
     void staffAndAdminReachEveryExport() throws Exception {
         for (String url : URLS) {
-            for (String role : new String[] {"STAFF", "ADMIN"}) {
+            for (String role : new String[] {"STAFF", "OWNER"}) {
                 int status = mockMvc.perform(get(url).with(user("tester").authorities(TestAuthorities.forRole(role))))
                         .andReturn().getResponse().getStatus();
                 assertEquals(200, status, role + " " + url);
@@ -148,7 +148,7 @@ class CsvExportApiWebTest {
                 ErrorCode.INVALID_REQUEST,
                 "Tập dữ liệu có 50001 dòng, vượt giới hạn xuất 50000 dòng. Hãy thu hẹp bộ lọc rồi thử lại."));
 
-        MvcResult result = mockMvc.perform(get("/api/v1/admin/csv/customers").with(user("tester").authorities(TestAuthorities.forRole("ADMIN"))))
+        MvcResult result = mockMvc.perform(get("/api/v1/admin/csv/customers").with(user("tester").authorities(TestAuthorities.forRole("OWNER"))))
                 .andReturn();
 
         assertEquals(400, result.getResponse().getStatus());

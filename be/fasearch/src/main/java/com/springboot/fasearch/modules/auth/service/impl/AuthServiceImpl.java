@@ -37,6 +37,7 @@ import com.springboot.fasearch.modules.auth.entity.Role;
 import com.springboot.fasearch.modules.auth.mapper.AccountMapper;
 import com.springboot.fasearch.modules.auth.repository.AccountRepository;
 import com.springboot.fasearch.modules.auth.repository.RoleRepository;
+import com.springboot.fasearch.modules.auth.repository.StaffRoleRepository;
 import com.springboot.fasearch.modules.auth.service.interfaces.AuthService;
 import com.springboot.fasearch.modules.auth.service.interfaces.EmailTokenService;
 import com.springboot.fasearch.modules.trash.service.impl.DeleteGuards;
@@ -77,6 +78,7 @@ public class AuthServiceImpl implements AuthService {
     private final SoftDeleteRecorder softDeleteRecorder;
     private final RolePermissionResolver rolePermissionResolver;
     private final LoginAttemptGuard loginAttemptGuard;
+    private final StaffRoleRepository staffRoleRepository;
 
     private static final String DUMMY_PASSWORD_HASH =
             new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder()
@@ -333,6 +335,10 @@ public class AuthServiceImpl implements AuthService {
         res.setCustomerId(userRepository.findByAccount_Username(username)
                 .map(com.springboot.fasearch.modules.user.entity.Customer::getId).orElse(null));
         res.setPermissions(RolePermissionResolver.codes(rolePermissionResolver.permissionsOf(account)));
+        if (staffRoleRepository != null && account.getRole() != null
+                && account.getRole().getName() == RoleType.STAFF && account.getId() != null) {
+            res.setAssignedRoles(staffRoleRepository.findRolesByAccountId(account.getId()));
+        }
         res.setIsDemo(Boolean.TRUE.equals(account.getIsDemo()));
         return res;
     }
@@ -367,6 +373,10 @@ public class AuthServiceImpl implements AuthService {
         }
 
         RoleType targetRoleType = req.getRole() != null ? req.getRole() : RoleType.STAFF;
+        if (targetRoleType == RoleType.CUSTOMER) {
+            throw new AppException(ErrorCode.INVALID_REQUEST,
+                    "Chỉ được tạo tài khoản nội bộ (STAFF, OWNER, SYSTEM_ADMIN).");
+        }
         Role role = roleRepository.findByName(targetRoleType)
                 .orElseThrow(() -> new AppException(ErrorCode.ROLE_NOT_FOUND));
 
@@ -413,18 +423,36 @@ public class AuthServiceImpl implements AuthService {
             account.setEmail(req.getEmail());
         }
 
+        boolean wasActiveSysAdmin = account.getRole() != null
+                && account.getRole().getName() == RoleType.SYSTEM_ADMIN
+                && account.getStatus() == AccountStatus.ACTIVE;
+        RoleType nextRoleType = req.getRole() != null ? req.getRole()
+                : (account.getRole() != null ? account.getRole().getName() : null);
+        AccountStatus nextStatus = req.getStatus() != null ? req.getStatus() : account.getStatus();
+        if (wasActiveSysAdmin && (nextRoleType != RoleType.SYSTEM_ADMIN || nextStatus != AccountStatus.ACTIVE)) {
+            if (accountRepository.countByRole_NameAndStatusAndIsDeletedFalse(RoleType.SYSTEM_ADMIN, AccountStatus.ACTIVE) == 1L) {
+                throw new AppException(ErrorCode.DELETE_NOT_ALLOWED,
+                        "Không thể hạ quyền hoặc khóa Quản trị hệ thống đang hoạt động cuối cùng.");
+            }
+        }
+
         if (req.getStatus() != null) {
             account.setStatus(req.getStatus());
         }
 
         if (req.getRole() != null) {
-            if (req.getRole() != RoleType.STAFF && req.getRole() != RoleType.ADMIN) {
+            if (req.getRole() != RoleType.STAFF
+                    && req.getRole() != RoleType.OWNER
+                    && req.getRole() != RoleType.SYSTEM_ADMIN) {
                 throw new AppException(ErrorCode.INVALID_REQUEST,
-                        "Chỉ được đổi vai trò giữa Nhân viên và Quản trị viên.");
+                        "Chỉ được đổi tầng tài khoản giữa Nhân viên, Chủ cửa hàng và Quản trị hệ thống.");
             }
             Role role = roleRepository.findByName(req.getRole())
                     .orElseThrow(() -> new AppException(ErrorCode.ROLE_NOT_FOUND));
             account.setRole(role);
+            if (req.getRole() != RoleType.STAFF && staffRoleRepository != null && account.getId() != null) {
+                staffRoleRepository.deleteAllUserRolesForAccount(account.getId());
+            }
         }
 
         if (StringUtils.hasText(req.getNewPassword())) {

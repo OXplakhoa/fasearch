@@ -36,6 +36,7 @@ import com.springboot.fasearch.modules.payment.entity.Invoice;
 import com.springboot.fasearch.common.enums.PaymentStatus;
 import com.springboot.fasearch.modules.user.service.interfaces.UserService;
 import com.springboot.fasearch.security.DemoPiiMasker;
+import com.springboot.fasearch.security.Permission;
 import com.springboot.fasearch.security.SecurityUtils;
 import com.springboot.fasearch.shared.PageResponse;
 import com.springboot.fasearch.shared.PageableSortSanitizer;
@@ -70,7 +71,7 @@ public class UserServiceImpl implements UserService {
                 .orElseThrow(() -> new AppException(ErrorCode.CUSTOMER_NOT_FOUND));
 
         // RBAC check: Customers can only view their own profile
-        verifyCustomerOwnership(customer, id, "access");
+        verifyCustomerOwnership(customer, id, "access", Permission.CUSTOMER_VIEW);
 
         CustomerRes response = userMapper.toCustomerResponse(customer);
         loyaltyService.enrichCustomerProfile(response, customer);
@@ -129,7 +130,7 @@ public class UserServiceImpl implements UserService {
                 .orElseThrow(() -> new AppException(ErrorCode.CUSTOMER_NOT_FOUND));
 
         // RBAC check: Customers can only update their own profile
-        verifyCustomerOwnership(customer, id, "update");
+        verifyCustomerOwnership(customer, id, "update", Permission.CUSTOMER_EDIT);
 
         // Validate phone number uniqueness if modified
         if (StringUtils.hasText(req.getPhoneNumber()) && !req.getPhoneNumber().equals(customer.getPhoneNumber())) {
@@ -168,12 +169,11 @@ public class UserServiceImpl implements UserService {
 
         // Hồ sơ còn tài khoản đăng nhập liên kết: nếu tài khoản vẫn ACTIVE thì phiên đăng nhập sống
         // lâu hơn hồ sơ (mọi lời gọi của khách trả CUSTOMER_NOT_FOUND nhưng thông tin đăng nhập vẫn dùng được).
-        // Khóa tài khoản là việc quản trị tài khoản, nên STAFF (Quản lý) bị từ chối và ADMIN khóa
-        // tài khoản trong cùng transaction; khôi phục hồ sơ không tự mở khóa.
+        // Khóa tài khoản khi xóa hồ sơ khách hàng có liên kết tài khoản chỉ dành cho OWNER.
         if (customer.getAccount() != null) {
-            if (!SecurityUtils.hasRole(RoleType.ADMIN.name())) {
+            if (!SecurityUtils.hasRole(RoleType.OWNER.name())) {
                 throw new AppException(ErrorCode.ACCESS_DENIED,
-                        "Hồ sơ này có tài khoản đăng nhập liên kết; chỉ Quản trị viên hệ thống được xóa.");
+                        "Hồ sơ này có tài khoản đăng nhập liên kết; chỉ Chủ cửa hàng được xóa.");
             }
             Account account = customer.getAccount();
             account.setStatus(AccountStatus.LOCKED);
@@ -188,11 +188,11 @@ public class UserServiceImpl implements UserService {
         log.info("Soft deleted customer successfully with ID: {} (moved to trash)", id);
     }
 
-    private void verifyCustomerOwnership(Customer customer, Long customerId, String action) {
-        boolean isAdminOrStaff = SecurityUtils.hasRole(RoleType.ADMIN.name())
-                || SecurityUtils.hasRole(RoleType.STAFF.name());
-
-        if (!isAdminOrStaff && SecurityUtils.hasRole(RoleType.CUSTOMER.name())) {
+    private void verifyCustomerOwnership(Customer customer, Long customerId, String action, Permission requiredPermission) {
+        if (SecurityUtils.hasPermission(requiredPermission)) {
+            return;
+        }
+        if (SecurityUtils.hasRole(RoleType.CUSTOMER.name())) {
             String currentUsername = SecurityUtils.getCurrentUsername()
                     .orElseThrow(() -> new AppException(ErrorCode.UNAUTHENTICATED));
 
@@ -200,6 +200,8 @@ public class UserServiceImpl implements UserService {
                 log.warn("Customer [{}] attempted to {} customer [{}] without permission", LogMask.identity(currentUsername), action, customerId);
                 throw new AppException(ErrorCode.ACCESS_DENIED);
             }
+            return;
         }
+        throw new AppException(ErrorCode.ACCESS_DENIED);
     }
 }

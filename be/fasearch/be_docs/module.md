@@ -23,8 +23,9 @@ Tài liệu này liệt kê toàn bộ yêu cầu chức năng (Functional Requi
 
 | Viết tắt | Vai trò | Mô tả |
 | :---: | :--- | :--- |
-| `A` | `ADMIN` | Quản trị viên hệ thống (tài khoản đăng nhập, phân quyền, khóa/xóa tài khoản + mọi quyền của Quản lý) |
-| `S` | `STAFF` | **Quản lý** (mã vai trò `STAFF` giữ nguyên): toàn bộ nghiệp vụ cửa hàng — sản phẩm/danh mục, tồn kho, đơn hàng, khách hàng, hồ sơ nhân sự, khuyến mãi/voucher, tích điểm, báo cáo. KHÔNG quản lý tài khoản đăng nhập/phân quyền (chỉ `ADMIN`) |
+| `A` | `OWNER` | Chủ cửa hàng: mọi quyền nghiệp vụ, tạo Vai trò và gán Vai trò cho nhân viên (ADR 0003) |
+| `SA` | `SYSTEM_ADMIN` | Quản trị hệ thống: tài khoản đăng nhập và tầng tài khoản, sao lưu/khôi phục, tình trạng hệ thống, nhật ký hệ thống, đồng bộ AI; KHÔNG có quyền nghiệp vụ nào (đơn hàng, doanh thu, sản phẩm, kho, khách hàng, khuyến mãi) |
+| `S` | `STAFF` | **Nhân viên**: quyền là hợp (union) quyền của các Vai trò do `OWNER` gán (Vai trò mẫu: Kinh doanh, Vận hành / Kho, Kế toán, Nội dung). KHÔNG quản lý tài khoản đăng nhập |
 | `C` | `CUSTOMER` | Khách hàng mua sắm |
 | `P` | `PUBLIC` | Không cần đăng nhập (Công khai) |
 | `SYS` | `SYSTEM` | Hệ thống tự động xử lý (không cần giao diện) |
@@ -35,14 +36,14 @@ Tài liệu này liệt kê toàn bộ yêu cầu chức năng (Functional Requi
 
 | Mã | Chức năng | Mô tả | Vai trò | Trạng thái |
 | :--- | :--- | :--- | :---: | :---: |
-| FR-01 | Xem danh sách tài khoản | Hiển thị danh sách tài khoản, tìm kiếm/lọc theo Tên, Tên đăng nhập, SĐT hoặc Vai trò | `A` | X |
-| FR-02 | Thêm mới tài khoản | Tạo tài khoản mới với Họ tên, Tên đăng nhập, Mật khẩu, Email, SĐT và Vai trò | `A` | X |
-| FR-03 | Cập nhật tài khoản | Chỉnh sửa thông tin cá nhân, Email, SĐT hoặc thay đổi Mật khẩu / Vai trò | `A` | X |
-| FR-04 | Xóa / Khóa tài khoản | Chuyển trạng thái tài khoản sang `LOCKED` hoặc `DELETED` để ngăn đăng nhập | `A` | X |
+| FR-01 | Xem danh sách tài khoản | Hiển thị danh sách tài khoản, tìm kiếm/lọc theo Tên, Tên đăng nhập, SĐT hoặc Vai trò | `SA` | X |
+| FR-02 | Thêm mới tài khoản | Tạo tài khoản mới với Họ tên, Tên đăng nhập, Mật khẩu, Email, SĐT và Vai trò | `SA` | X |
+| FR-03 | Cập nhật tài khoản | Chỉnh sửa thông tin cá nhân, Email, SĐT hoặc thay đổi Mật khẩu / Vai trò | `SA` | X |
+| FR-04 | Xóa / Khóa tài khoản | Chuyển trạng thái tài khoản sang `LOCKED` hoặc `DELETED` để ngăn đăng nhập | `SA` | X |
 | FR-05 | Đăng nhập & Xác thực | Xác thực tên đăng nhập và mật khẩu, cấp JWT Token để truy cập hệ thống | `P` | X |
 | FR-06 | Đăng ký tài khoản | Khách hàng tự đăng ký tài khoản mới với vai trò `CUSTOMER` | `P` | X |
 | FR-07 | Xem thông tin tài khoản hiện tại | Lấy thông tin tài khoản đang đăng nhập từ JWT Token | `A` `S` `C` | X |
-| FR-08 | Phân quyền truy cập (RBAC) | Giới hạn quyền truy cập chức năng và dữ liệu dựa trên Vai trò (`ADMIN`, `STAFF`, `CUSTOMER`) | `SYS` | X |
+| FR-08 | Phân quyền truy cập (RBAC) | Giới hạn quyền truy cập chức năng và dữ liệu dựa trên tầng tài khoản (`OWNER`, `SYSTEM_ADMIN`, `STAFF`, `CUSTOMER`) và Vai trò của nhân viên | `SYS` | X |
 | FR-09 | Ghi nhật ký hệ thống | V33 `activity_log`, trigger cùng transaction, gán người thao tác, trường cho phép, lọc/phân trang/chi tiết/Export CSV; AUDIT_VIEW mặc định tắt STAFF. Xem api-audit.md và r3-fix/READY.md. | `SYS` `A` `S` | X |
 
 **Ghi chú xác thực (đối chiếu source `4e5369c5`):** `AuthController` (`auth/controller/AuthController.java`) có `POST /api/v1/auth/login` (`:32`), `POST /api/v1/auth/register` (`:39`), `GET /api/v1/auth/my-info` (`:46`), `POST /api/v1/auth/change-password` (`:54`); quản trị tài khoản ở `AccountController` `/api/v1/auth/accounts`. **KHÔNG có** `/api/v1/auth/logout`, `/api/v1/auth/csrf`, `/api/v1/auth/profile`. BE chỉ dùng JWT (`SecurityConfig`: `csrf.disable()`, dòng 61); đăng xuất là thao tác phía FE (xóa cookie cục bộ), không có thu hồi token phía BE.
@@ -72,7 +73,7 @@ S2 routes nằm tại `/api/v1/thanh-vien` và `/api/v1/quan-tri/thanh-vien`; hi
 | :--- | :--- | :--- | :---: | :---: |
 | FR-18 | Tích điểm tự động S2 | Cộng earning theo policy version đã snapshot, từ `Invoice.totalActualPaid`; opening chỉ ghi nhận legacy balance, không grant lại — *Evidence @4e5369c5: `PaymentServiceImpl:370` → `LoyaltyServiceImpl#settleOrder:299` (`settleLegacyEarn:357`); policy `LoyaltyController#createPolicy/updatePolicy` `POST /api/v1/thanh-vien/chinh-sach`, `PUT .../{policyId}` (`loyalty/controller/LoyaltyController.java:78,85`); opening `AdminLoyaltyController#openLegacyBalance` `POST /api/v1/quan-tri/thanh-vien/mo-dau` (`:26`)* | `SYS` | X |
 | FR-19 | Hạng theo doanh số | Chọn ngưỡng cumulative paid sales đã cấu hình; giữ nguyên tierId/tierName/thresholdPoint legacy và biểu diễn thiếu lịch sử là unknown — *Evidence @4e5369c5: `LoyaltyServiceImpl#salesSummary:420` + `enrichCustomerProfile:412` (gắn `salesTier*` vào `CustomerRes`); ngưỡng cấu hình qua `LoyaltyController#salesTiers/updateSalesTier` `GET /api/v1/thanh-vien/chinh-sach/hang`, `PUT .../hang/{tierId}` (`:92,98`)* | `SYS` | X |
-| FR-20 | Đổi điểm khi quote/settle | Redeem cần enabled policy; opening tự ghi một lần (trong giao dịch checkout, khóa dòng khách) khi đổi điểm lần đầu, hoặc ADMIN ghi tay; giữ điểm atomically, cap theo remaining merchandise, giải phóng/tiêu thụ đúng một lần — *Evidence @4e5369c5: `CheckoutBenefitServiceImpl:72,121` → `LoyaltyServiceImpl#quote:211`/`quoteForCommit:217`/`holdOrder:263`/`releaseOrderHold:286`/`settleOrder:299`; vào qua `CartController#quote` `POST /api/v1/cart/quote` (`order/controller/CartController.java:45`) và `OrderController#checkout` `POST /api/v1/orders/checkout` (`:52`)* | `C` `S` | X |
+| FR-20 | Đổi điểm khi quote/settle | Redeem cần enabled policy; opening tự ghi một lần (trong giao dịch checkout, khóa dòng khách) khi đổi điểm lần đầu, hoặc OWNER ghi tay; giữ điểm atomically, cap theo remaining merchandise, giải phóng/tiêu thụ đúng một lần — *Evidence @4e5369c5: `CheckoutBenefitServiceImpl:72,121` → `LoyaltyServiceImpl#quote:211`/`quoteForCommit:217`/`holdOrder:263`/`releaseOrderHold:286`/`settleOrder:299`; vào qua `CartController#quote` `POST /api/v1/cart/quote` (`order/controller/CartController.java:45`) và `OrderController#checkout` `POST /api/v1/orders/checkout` (`:52`)* | `C` `S` | X |
 
 ---
 
@@ -100,7 +101,7 @@ S2 routes nằm tại `/api/v1/thanh-vien` và `/api/v1/quan-tri/thanh-vien`; hi
 | FR-NC3 | Tìm kiếm đa phương thức | Kết hợp cả mô tả văn bản và hình ảnh để tìm sản phẩm chính xác nhất | `C` `S` | X |
 | FR-NC4 | Xem đánh giá sản phẩm | Danh sách (lọc sao, sắp xếp, phân trang) và tổng quan đánh giá công khai: trung bình, phân bố sao, cảm nhận kích cỡ — *Evidence: `ReviewController` `GET /api/v1/reviews/products/{id}` + `/summary`* | `C` `S` | X |
 | FR-NC5 | Viết / sửa / xóa đánh giá | Khách có đơn `COMPLETED` chứa sản phẩm viết, sửa, xóa mềm đánh giá của mình (mỗi sản phẩm một đánh giá) — *Evidence: `ReviewController` `POST/PUT/DELETE /api/v1/reviews/products/{id}`, `GET .../me`; Flyway `V23`* | `C` | X |
-| FR-NC6 | Kiểm duyệt đánh giá | ADMIN / Quản lý ẩn hoặc hiện lại đánh giá vi phạm — *Evidence: `AdminReviewController` `GET /api/v1/admin/reviews`, `PATCH .../{id}/visibility`* | `A` `S` | X |
+| FR-NC6 | Kiểm duyệt đánh giá | OWNER / nhân viên có quyền ẩn hoặc hiện lại đánh giá vi phạm — *Evidence: `AdminReviewController` `GET /api/v1/admin/reviews`, `PATCH .../{id}/visibility`* | `A` `S` | X |
 
 ---
 

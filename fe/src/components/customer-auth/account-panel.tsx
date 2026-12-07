@@ -22,7 +22,7 @@ type State =
   | { kind: "ready"; identity: AuthIdentity }
   | { kind: "error"; message: string };
 
-const ROLE_LABEL: Record<string, string> = { CUSTOMER: "Khách hàng", STAFF: "Quản lý", ADMIN: "Quản trị viên" };
+const ROLE_LABEL: Record<string, string> = { CUSTOMER: "Khách hàng", STAFF: "Nhân viên", OWNER: "Chủ cửa hàng", SYSTEM_ADMIN: "Quản trị hệ thống" };
 const STATUS_LABEL: Record<string, string> = { ACTIVE: "Đang hoạt động", INACTIVE: "Chưa hoạt động", LOCKED: "Đang bị khóa", DELETED: "Đã vô hiệu hóa" };
 
 function formatDate(value: string, t: Translator): string {
@@ -125,7 +125,7 @@ export function useAccountHub() {
     getAccountIdentity()
       .then((identity) => {
         if (!live) return;
-        setState(identity.role === "CUSTOMER" || identity.role === "STAFF" || identity.role === "ADMIN"
+        setState(identity.role === "CUSTOMER" || identity.role === "STAFF" || identity.role === "OWNER" || identity.role === "SYSTEM_ADMIN"
           ? { kind: "ready", identity }
           : { kind: "forbidden", message: sourceT("Tài khoản này không có quyền xem khu vực tài khoản.") });
       })

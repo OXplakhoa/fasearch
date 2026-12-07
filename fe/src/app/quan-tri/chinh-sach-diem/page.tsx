@@ -258,7 +258,7 @@ export default function LoyaltyPolicyPage() {
         title="Chính sách điểm"
         hint="Mỗi lần lưu tạo một phiên bản mới, áp dụng cho đơn mới; đơn cũ giữ nguyên. Chính sách mới mặc định ở trạng thái tắt."
         actions={!loading && !error ? <>
-          {role === "ADMIN" ? <button className="secondary" type="button" onClick={() => openModal("legacy")}>Ghi nhận số dư ban đầu</button> : null}
+          {role === "OWNER" ? <button className="secondary" type="button" onClick={() => openModal("legacy")}>Ghi nhận số dư ban đầu</button> : null}
           {canPolicy ? <button className="primary" type="button" onClick={() => openModal("policy")}>{policy ? "Sửa chính sách" : "Tạo chính sách"}</button> : null}
         </> : null}
       />

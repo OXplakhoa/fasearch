@@ -1,6 +1,6 @@
 # TÀI LIỆU API: QUẢN TRỊ HỆ THỐNG
 
-Các endpoint dùng tiền tố `/api/v1/admin/system`. Chúng yêu cầu `ROLE_ADMIN`, ngoại trừ `GET /backups/restore-progress`, vốn dùng khóa của tác vụ. Phiên demo chỉ đọc được `/health` và `/backups`.
+Các endpoint dùng tiền tố `/api/v1/admin/system`. Chúng yêu cầu `ROLE_SYSTEM_ADMIN` (`OWNER` và `STAFF` nhận 403). `GET /health` trả thêm `technicalCounts` (`failedPayments`, `aiSyncPending`, `aiSyncFailed`: chỉ số đếm kỹ thuật, không có nội dung đơn hàng hay số tiền), ngoại trừ `GET /backups/restore-progress`, vốn dùng khóa của tác vụ. Phiên demo chỉ đọc được `/health` và `/backups`.
 
 ## 1. Tình trạng hệ thống
 
@@ -48,7 +48,7 @@ Các endpoint dùng tiền tố `/api/v1/admin/system`. Chúng yêu cầu `ROLE_
 ## 3. Khôi phục
 
 - **Endpoint:** `POST /backups/{id}/restore`
-- **Request:** `{"password":"<mật khẩu ADMIN hiện tại>","confirmText":"RESTORE"}`
+- **Request:** `{"password":"<mật khẩu SYSTEM_ADMIN hiện tại>","confirmText":"RESTORE"}`
 - **Header:** `Idempotency-Key` là UUID v4. Giữ cùng khóa khi gửi lại yêu cầu. Khóa gắn với tài khoản quản trị và bản sao lưu đích.
 - **Thành công:** `202 Accepted`, gồm trạng thái tác vụ. Gửi lại cùng khóa trả cùng tác vụ, kể cả khi tác vụ đã kết thúc. Gửi khóa cho tài khoản hoặc bản sao lưu khác trả `409 DATA_CONFLICT`.
 - **Lỗi thường gặp:** `400 RESTORE_PASSWORD_INVALID`, `401 UNAUTHORIZED`, `403 DEMO_READ_ONLY`, `404 RESOURCE_NOT_FOUND`, `409 DATA_CONFLICT` và `409 RESTORE_DISABLED`.

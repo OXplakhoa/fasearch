@@ -56,10 +56,10 @@ class AccountSelfProtectionTest {
 
     @BeforeEach
     void setUp() {
-        me = account(1L, "boss", RoleType.ADMIN);
-        other = account(2L, "other.admin", RoleType.ADMIN);
+        me = account(1L, "boss", RoleType.SYSTEM_ADMIN);
+        other = account(2L, "other.admin", RoleType.SYSTEM_ADMIN);
         SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated("boss", null, TestAuthorities.admin()));
+                UsernamePasswordAuthenticationToken.authenticated("boss", null, TestAuthorities.systemAdmin()));
         lenient().when(accountRepository.findById(1L)).thenReturn(Optional.of(me));
         lenient().when(accountRepository.findById(2L)).thenReturn(Optional.of(other));
         lenient().when(accountRepository.save(any(Account.class))).thenAnswer(i -> i.getArgument(0));
@@ -68,8 +68,8 @@ class AccountSelfProtectionTest {
         staff.setName(RoleType.STAFF);
         lenient().when(roleRepository.findByName(RoleType.STAFF)).thenReturn(Optional.of(staff));
         Role admin = new Role();
-        admin.setName(RoleType.ADMIN);
-        lenient().when(roleRepository.findByName(RoleType.ADMIN)).thenReturn(Optional.of(admin));
+        admin.setName(RoleType.SYSTEM_ADMIN);
+        lenient().when(roleRepository.findByName(RoleType.SYSTEM_ADMIN)).thenReturn(Optional.of(admin));
     }
 
     @AfterEach
@@ -98,7 +98,7 @@ class AccountSelfProtectionTest {
     @Test
     void sameRoleAndStatusOrEmailOnSelfStillAllowed() {
         assertDoesNotThrow(() -> authService.updateAccount(1L, AccountUpdateReq.builder()
-                .role(RoleType.ADMIN).status(AccountStatus.ACTIVE).build()));
+                .role(RoleType.SYSTEM_ADMIN).status(AccountStatus.ACTIVE).build()));
     }
 
     @Test
@@ -111,6 +111,6 @@ class AccountSelfProtectionTest {
     void roleCustomerIsRefusedForInternalAccounts() {
         assertThrows(AppException.class,
                 () -> authService.updateAccount(2L, AccountUpdateReq.builder().role(RoleType.CUSTOMER).build()));
-        assertEquals(RoleType.ADMIN, other.getRole().getName());
+        assertEquals(RoleType.SYSTEM_ADMIN, other.getRole().getName());
     }
 }

@@ -69,7 +69,7 @@ class AdminSystemControllerWebTest {
     @MockitoBean private SystemBackupService systemBackupService;
 
     private static List<GrantedAuthority> demoAdmin() {
-        List<GrantedAuthority> list = new ArrayList<>(TestAuthorities.admin());
+        List<GrantedAuthority> list = new ArrayList<>(TestAuthorities.systemAdmin());
         list.add(new SimpleGrantedAuthority(SecurityUtils.DEMO_AUTHORITY));
         return list;
     }
@@ -106,29 +106,29 @@ class AdminSystemControllerWebTest {
         when(systemBackupService.startRestore(eq(1L), any(), any(UUID.class)))
                 .thenReturn(new RestoreStatusRes(RestoreStatusRes.State.RUNNING, UUID.randomUUID(), 1L, "fasearch-manual-1.dump", null, null, RestoreStatusRes.Phase.DRAINING, Instant.now(), null, null, List.of(), 0));
 
-        mockMvc.perform(get("/api/v1/admin/system/health").with(user("admin").authorities(TestAuthorities.admin())))
+        mockMvc.perform(get("/api/v1/admin/system/health").with(user("admin").authorities(TestAuthorities.systemAdmin())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.app.flywayVersion").value("53"));
 
-        mockMvc.perform(get("/api/v1/admin/system/backups").with(user("admin").authorities(TestAuthorities.admin())))
+        mockMvc.perform(get("/api/v1/admin/system/backups").with(user("admin").authorities(TestAuthorities.systemAdmin())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result[0].fileName").value("fasearch-manual-1.dump"));
 
         mockMvc.perform(post("/api/v1/admin/system/backups").header("Idempotency-Key", UUID.randomUUID().toString())
-                        .with(user("admin").authorities(TestAuthorities.admin())))
+                        .with(user("admin").authorities(TestAuthorities.systemAdmin())))
                 .andExpect(status().isAccepted());
 
-        mockMvc.perform(get("/api/v1/admin/system/backups/1/download").with(user("admin").authorities(TestAuthorities.admin())))
+        mockMvc.perform(get("/api/v1/admin/system/backups/1/download").with(user("admin").authorities(TestAuthorities.systemAdmin())))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Disposition", "attachment; filename=\"fasearch-manual-1.dump\""));
 
         mockMvc.perform(post("/api/v1/admin/system/backups/1/restore").header("Idempotency-Key", UUID.randomUUID().toString())
-                        .with(user("admin").authorities(TestAuthorities.admin()))
+                        .with(user("admin").authorities(TestAuthorities.systemAdmin()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"password\":\"pass\",\"confirmText\":\"RESTORE\"}"))
                 .andExpect(status().isAccepted());
 
-        mockMvc.perform(delete("/api/v1/admin/system/backups/1").with(user("admin").authorities(TestAuthorities.admin())))
+        mockMvc.perform(delete("/api/v1/admin/system/backups/1").with(user("admin").authorities(TestAuthorities.systemAdmin())))
                 .andExpect(status().isOk());
     }
 

@@ -3,7 +3,10 @@ package com.springboot.fasearch.modules.audit;
 import java.time.LocalDate;
 import java.util.*;
 import com.fasterxml.jackson.databind.*;
+import com.springboot.fasearch.common.enums.RoleType;
 import com.springboot.fasearch.exception.*;
+import com.springboot.fasearch.security.Permission;
+import com.springboot.fasearch.security.SecurityUtils;
 import com.springboot.fasearch.shared.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,16 +20,26 @@ public class AuditService {
     private static final String AUDIT_ROWS = """
          (select * from activity_log union all select * from fasearch_system.backup_audit) audit_rows
         """;
+    private static final List<String> SYSTEM_OBJECT_TYPES = List.of("ACCOUNT", "SYSTEM_BACKUP", "AI_SYNC");
+    private static final List<String> BUSINESS_EXCLUDED_OBJECT_TYPES = List.of("SYSTEM_BACKUP", "ACCOUNT");
     private final JdbcTemplate db;
     private final ObjectMapper json = new ObjectMapper();
     public record Filter(LocalDate from, LocalDate to, String actor, String objectType, String action, String q) {}
     public record Entry(long id, String occurredAt, Long actorId, String actorUsername, String actorRole,
                         String action, String objectType, String objectId, String objectLabel, Map<String, Map<String, Object>> changes) {}
     private record Query(String where, List<Object> args) {}
+    private static boolean isSystemAdminScope() {
+        return SecurityUtils.hasRole(RoleType.SYSTEM_ADMIN.name()) && !SecurityUtils.hasPermission(Permission.AUDIT_VIEW);
+    }
     private Query query(Filter f) {
         if (f.from()!=null && f.to()!=null && f.from().isAfter(f.to()))
             throw new AppException(ErrorCode.INVALID_REQUEST,"Khoảng ngày không hợp lệ.");
         StringBuilder where = new StringBuilder(" where 1=1"); List<Object> args = new ArrayList<>();
+        if (isSystemAdminScope()) {
+            where.append(" and object_type in ('ACCOUNT','SYSTEM_BACKUP','AI_SYNC')");
+        } else {
+            where.append(" and object_type not in ('SYSTEM_BACKUP','ACCOUNT')");
+        }
         if(f.from()!=null){where.append(" and occurred_at>=(?::date::timestamp at time zone 'Asia/Ho_Chi_Minh')");args.add(f.from().toString());}
         if(f.to()!=null){where.append(" and occurred_at<((?::date+interval '1 day') at time zone 'Asia/Ho_Chi_Minh')");args.add(f.to().toString());}
         add(where,args," and (strpos(lower(actor_username),lower(?))>0 or actor_id::text=?)",f.actor(),true);
@@ -61,7 +74,14 @@ public class AuditService {
     public Entry detail(long id) {
         var rows=db.query("select * from "+AUDIT_ROWS+" where id=?",mapper(),id);
         if(rows.isEmpty())throw new AppException(ErrorCode.RESOURCE_NOT_FOUND,"Không tìm thấy hoạt động.");
-        return rows.getFirst();
+        Entry entry = rows.getFirst();
+        if (isSystemAdminScope() && !SYSTEM_OBJECT_TYPES.contains(entry.objectType())) {
+            throw new AppException(ErrorCode.ACCESS_DENIED, "Quản trị hệ thống chỉ xem được nhật ký hệ thống.");
+        }
+        if (!isSystemAdminScope() && BUSINESS_EXCLUDED_OBJECT_TYPES.contains(entry.objectType())) {
+            throw new AppException(ErrorCode.ACCESS_DENIED, "Nhật ký hệ thống chỉ dành cho Quản trị hệ thống.");
+        }
+        return entry;
     }
     @Transactional(readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public String csv(Filter filter) {

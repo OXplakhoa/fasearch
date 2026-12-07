@@ -49,7 +49,7 @@ export default function EmployeesPage() {
         <td data-label="SĐT" className="tabnum">{e.phoneNumber}</td>
         <td data-label="CCCD" className="people-mask tabnum">{maskCccd(e.cccd)}</td>
         <td data-label="Tài khoản">{e.username ?? <span className="empty-value">Chưa liên kết</span>}</td>
-        <td data-label="Vai trò">{e.username ? <StatusBadge status="ROLE" tone={e.role === "ADMIN" ? "violet" : "blue"} label={roleLabel(e.role)} /> : <span className="empty-value">Chưa có</span>}</td>
+        <td data-label="Vai trò">{e.username ? <StatusBadge status="ROLE" tone={e.role === "OWNER" || e.role === "SYSTEM_ADMIN" ? "violet" : "blue"} label={roleLabel(e.role)} /> : <span className="empty-value">Chưa có</span>}</td>
       </RowLink>;
     })}</tbody></table></div> : null}
     {data && data.content.length > 0 ? <Pager page={page} totalPages={data.totalPages} total={data.totalElements} unit="hồ sơ" busy={loading} onPage={setPage} /> : null}

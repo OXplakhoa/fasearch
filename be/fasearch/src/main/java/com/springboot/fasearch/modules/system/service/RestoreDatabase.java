@@ -291,7 +291,11 @@ class RestoreDatabase {
 
     void captureSecurity() {
         writeTx.executeWithoutResult(status -> {
-            jdbc.execute("DROP TABLE IF EXISTS fasearch_system.restore_accounts, fasearch_system.restore_permissions");
+            jdbc.execute("""
+                    DROP TABLE IF EXISTS fasearch_system.restore_accounts, fasearch_system.restore_permissions,
+                        fasearch_system.restore_roles, fasearch_system.restore_role_permissions,
+                        fasearch_system.restore_user_roles
+                    """);
             jdbc.execute("CREATE TABLE fasearch_system.restore_accounts AS TABLE tai_khoan");
             jdbc.execute("CREATE TABLE fasearch_system.restore_permissions AS TABLE quyen_vai_tro");
             jdbc.execute("""
@@ -300,6 +304,17 @@ class RestoreDatabase {
                     """);
             jdbc.execute("TRUNCATE fasearch_system.restore_account_sequence");
             jdbc.execute("INSERT INTO fasearch_system.restore_account_sequence SELECT last_value, is_called FROM tai_khoan_ma_tk_seq");
+            if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT to_regclass('public.roles') IS NOT NULL", Boolean.class))) {
+                jdbc.execute("CREATE TABLE fasearch_system.restore_roles AS TABLE roles");
+                jdbc.execute("CREATE TABLE fasearch_system.restore_role_permissions AS TABLE role_permissions");
+                jdbc.execute("CREATE TABLE fasearch_system.restore_user_roles AS TABLE user_roles");
+                jdbc.execute("""
+                        CREATE TABLE IF NOT EXISTS fasearch_system.restore_roles_sequence AS
+                        SELECT last_value, is_called FROM roles_id_seq WITH NO DATA
+                        """);
+                jdbc.execute("TRUNCATE fasearch_system.restore_roles_sequence");
+                jdbc.execute("INSERT INTO fasearch_system.restore_roles_sequence SELECT last_value, is_called FROM roles_id_seq");
+            }
         });
     }
 
@@ -339,6 +354,42 @@ class RestoreDatabase {
                          WHERE s.ma_vai_tro = p.ma_vai_tro AND s.ma_quyen = p.ma_quyen)
                     """);
             jdbc.execute("INSERT INTO quyen_vai_tro SELECT * FROM fasearch_system.restore_permissions ON CONFLICT DO NOTHING");
+            if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT to_regclass('public.roles') IS NOT NULL AND to_regclass('fasearch_system.restore_roles') IS NOT NULL", Boolean.class))) {
+                jdbc.update("""
+                        UPDATE roles r SET name = ? || r.id
+                        WHERE NOT EXISTS (SELECT FROM fasearch_system.restore_roles s
+                            WHERE s.id = r.id AND LOWER(BTRIM(s.name)) = LOWER(BTRIM(r.name)))
+                        """, prefix);
+                jdbc.execute("""
+                        INSERT INTO roles SELECT * FROM fasearch_system.restore_roles
+                        ON CONFLICT (id) DO UPDATE SET
+                            name = EXCLUDED.name, description = EXCLUDED.description,
+                            is_template = EXCLUDED.is_template, created_at = EXCLUDED.created_at,
+                            updated_at = EXCLUDED.updated_at
+                        WHERE roles IS DISTINCT FROM EXCLUDED
+                        """);
+                jdbc.execute("""
+                        DELETE FROM role_permissions rp WHERE NOT EXISTS
+                            (SELECT FROM fasearch_system.restore_role_permissions s
+                             WHERE s.role_id = rp.role_id AND s.permission_code = rp.permission_code)
+                        """);
+                jdbc.execute("""
+                        DELETE FROM user_roles ur WHERE NOT EXISTS
+                            (SELECT FROM fasearch_system.restore_user_roles s
+                             WHERE s.account_id = ur.account_id AND s.role_id = ur.role_id)
+                        """);
+                jdbc.execute("""
+                        DELETE FROM roles r WHERE NOT EXISTS
+                            (SELECT FROM fasearch_system.restore_roles s WHERE s.id = r.id)
+                        """);
+                jdbc.execute("INSERT INTO role_permissions SELECT * FROM fasearch_system.restore_role_permissions ON CONFLICT DO NOTHING");
+                jdbc.execute("INSERT INTO user_roles SELECT * FROM fasearch_system.restore_user_roles ON CONFLICT DO NOTHING");
+                jdbc.queryForObject("""
+                        SELECT setval(pg_get_serial_sequence('roles','id'),
+                            greatest(last_value, (SELECT coalesce(max(id), 1) FROM roles)), true)
+                        FROM fasearch_system.restore_roles_sequence
+                        """, Long.class);
+            }
             jdbc.execute("DELETE FROM email_token");
             jdbc.queryForObject("""
                     SELECT setval(pg_get_serial_sequence('tai_khoan','ma_tk'),
@@ -351,7 +402,9 @@ class RestoreDatabase {
     void discardSecuritySnapshot() {
         jdbc.execute("""
                 DROP TABLE IF EXISTS fasearch_system.restore_accounts,
-                    fasearch_system.restore_permissions, fasearch_system.restore_account_sequence
+                    fasearch_system.restore_permissions, fasearch_system.restore_account_sequence,
+                    fasearch_system.restore_roles, fasearch_system.restore_role_permissions,
+                    fasearch_system.restore_user_roles, fasearch_system.restore_roles_sequence
                 """);
     }
 

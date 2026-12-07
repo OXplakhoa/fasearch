@@ -29,9 +29,9 @@ Tài liệu này tổng hợp toàn bộ thông số kỹ thuật, cấu trúc R
 | 14 | **Đánh giá sản phẩm** | [api-review.md](./api-review.md) | Danh sách & tổng quan đánh giá, viết / sửa / xóa đánh giá (khách đã nhận hàng), ẩn / hiện và phản hồi đánh giá |
 | 15 | **Nhật ký hoạt động** | [api-audit.md](./api-audit.md) | FR-A1-01: thay đổi cùng transaction, bộ lọc, chi tiết, Export CSV theo quyền |
 | 16 | **Thông báo** | [api-notification.md](./api-notification.md) | FR-N1-01..03, FR-34: email đơn/đổi trả, yêu thích và chuông theo quyền |
-| 17 | **Bộ sưu tập theo mùa** | [api-collection.md](./api-collection.md) | Danh sách và chi tiết bộ sưu tập công khai, sản phẩm theo bộ sưu tập, quản trị ADMIN/STAFF |
-| 18 | **Chiến dịch giảm giá (Black Friday)** | [api-sale-campaign.md](./api-sale-campaign.md) | Giá khuyến mãi theo thời gian và số suất giới hạn, trang chiến dịch công khai, quản trị ADMIN/STAFF, VAT đã bao gồm |
-| 19 | **Quản trị hệ thống** | [api-system.md](./api-system.md) | Tình trạng máy chủ, sao lưu bất đồng bộ và khôi phục trong chế độ bảo trì (chỉ ADMIN) |
+| 17 | **Bộ sưu tập theo mùa** | [api-collection.md](./api-collection.md) | Danh sách và chi tiết bộ sưu tập công khai, sản phẩm theo bộ sưu tập, quản trị OWNER/STAFF |
+| 18 | **Chiến dịch giảm giá (Black Friday)** | [api-sale-campaign.md](./api-sale-campaign.md) | Giá khuyến mãi theo thời gian và số suất giới hạn, trang chiến dịch công khai, quản trị OWNER/STAFF, VAT đã bao gồm |
+| 19 | **Quản trị hệ thống** | [api-system.md](./api-system.md) | Tình trạng máy chủ, sao lưu bất đồng bộ và khôi phục trong chế độ bảo trì (chỉ SYSTEM_ADMIN) |
 
 ---
 
@@ -47,7 +47,7 @@ Tài liệu này tổng hợp toàn bộ thông số kỹ thuật, cấu trúc R
   Content-Type: application/json
   Accept: application/json
   ```
-- Với các endpoint cần xác thực (Role `ADMIN`, `STAFF (Quản lý)`, `CUSTOMER`):
+- Với các endpoint cần xác thực (Tầng `OWNER`, `SYSTEM_ADMIN`, `STAFF`, `CUSTOMER`):
   ```http
   Authorization: Bearer <access_token>
   ```
@@ -137,8 +137,9 @@ Các mã dưới đây độc lập với HTTP status (cột HTTP là status tr�
 
 | Vai trò | Tên hiển thị | Phạm vi |
 | :--- | :--- | :--- |
-| `ADMIN` | Quản trị viên hệ thống | Toàn quyền, gồm quản lý tài khoản đăng nhập / phân quyền (`/api/v1/auth/accounts/**`) và mở đầu điểm tích lũy (`POST /api/v1/quan-tri/thanh-vien/mo-dau`) và điều chỉnh điểm thủ công (`POST /api/v1/quan-tri/thanh-vien/khach-hang/{id}/dieu-chinh`) |
-| `STAFF` | Quản lý | Các nghiệp vụ được cấp quyền trong danh mục; Quản trị viên có thể bật hoặc tắt từng quyền. Không quản lý tài khoản đăng nhập và phân quyền |
+| `OWNER` | Chủ cửa hàng | Mọi quyền nghiệp vụ; tạo, sửa, xóa Vai trò và gán Vai trò cho nhân viên (`/api/v1/auth/roles/**`); ghi nhận số dư điểm ban đầu |
+| `SYSTEM_ADMIN` | Quản trị hệ thống | Tài khoản đăng nhập và tầng tài khoản (`/api/v1/auth/accounts/**`), sao lưu/khôi phục và tình trạng hệ thống (`/api/v1/admin/system/**`), nhật ký hệ thống, đồng bộ AI. Không có quyền nghiệp vụ nào (đơn hàng, doanh thu, sản phẩm, kho, khách hàng, khuyến mãi) và không thể tự cấp |
+| `STAFF` | Nhân viên | Hợp quyền của các Vai trò được `OWNER` gán. Không quản lý tài khoản đăng nhập và Vai trò |
 | `CUSTOMER` | Khách hàng | Giỏ hàng, đặt hàng, thanh toán, hồ sơ và điểm của chính mình |
 
 #### Bản đồ route quản trị (FE) và quyền cần có
@@ -160,8 +161,10 @@ Các đường dẫn cũ `/kenh-ban/**` chuyển hướng sang `/quan-tri/**` (x
 | `/quan-tri/phieu-nhap`, `/phieu-xuat` (cũ `/kenh-ban/nhap-kho`, `/chuyen-kho`) | `INVENTORY_VIEW` (tạo phiếu: `INVENTORY_RECEIPT_CREATE`) | `/api/v1/inventory/**` |
 | `/quan-tri/kiem-ke` (cũ `/kenh-ban/kiem-ke`) | `INVENTORY_VIEW` | `/api/v1/inventory/stocktakes/**` |
 | `/quan-tri/bao-cao` (cũ `/kenh-ban/bao-cao`) | `REPORT_VIEW`; xuất CSV cần thêm `DATA_EXPORT` | `/api/v1/analytics/**` |
-| `/quan-tri/nhan-vien` | `EMPLOYEE_VIEW` (liên kết tài khoản: chỉ `ADMIN`) | `/api/v1/users/employees/**` |
-| `/quan-tri/tai-khoan-noi-bo` | Chỉ `ADMIN` | `/api/v1/auth/accounts/**`, `/api/v1/auth/roles/**` |
-| `/quan-tri/nhat-ky` | `AUDIT_VIEW` | `/api/v1/admin/audit/**` |
-| `/quan-tri/thung-rac` | Theo từng tab; tab tài khoản chỉ `ADMIN` | `/api/v1/admin/trash/**` |
+| `/quan-tri/nhan-vien` | `EMPLOYEE_VIEW` (liên kết tài khoản: chỉ `OWNER`) | `/api/v1/users/employees/**` |
+| `/quan-tri/tai-khoan-noi-bo` | Chỉ `SYSTEM_ADMIN` | `/api/v1/auth/accounts/**` |
+| `/quan-tri/vai-tro` | `ROLE_MANAGE` (mặc định chỉ `OWNER`) | `/api/v1/auth/roles/**` |
+| `/quan-tri/he-thong` | Chỉ `SYSTEM_ADMIN` | `/api/v1/admin/system/**` |
+| `/quan-tri/nhat-ky` | `AUDIT_VIEW` hoặc `SYSTEM_ADMIN` (phạm vi riêng) | `/api/v1/admin/audit/**` |
+| `/quan-tri/thung-rac` | Theo từng tab; tab tài khoản chỉ `SYSTEM_ADMIN` | `/api/v1/admin/trash/**` |
 

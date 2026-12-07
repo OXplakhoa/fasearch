@@ -61,7 +61,7 @@ class CollectionIntegrationTest {
     }
 
     private RequestPostProcessor admin() {
-        return user("collection-admin").authorities(new SimpleGrantedAuthority("ROLE_ADMIN"),
+        return user("collection-admin").authorities(new SimpleGrantedAuthority("ROLE_OWNER"),
                 new SimpleGrantedAuthority("PERM_PRODUCT_EDIT"));
     }
 

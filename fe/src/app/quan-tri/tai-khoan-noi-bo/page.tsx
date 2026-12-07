@@ -6,7 +6,6 @@ import { DeleteReasonPanel } from "@/components/admin-b/delete-reason-panel";
 import { AdminModal } from "@/components/admin-b/modal";
 import { PageHeader } from "@/components/admin-b/page-header";
 import { Pager } from "@/components/admin-b/pagination";
-import { RolePermissionsEditor } from "@/components/admin-b/role-permissions-editor";
 import { TableSkeleton } from "@/components/admin-b/skeleton";
 import { StatusBadge } from "@/components/admin-b/status-badge";
 import { useToast } from "@/components/admin-b/toast";
@@ -18,8 +17,7 @@ const PAGE_SIZE = 10;
 const STATUS_TONE = { ACTIVE: "green", INACTIVE: "gray", LOCKED: "red" } as const;
 export default function InternalAccountsPage() {
   const toast = useToast();
-  const [tab, setTab] = useState<"accounts" | "roles">("accounts");
-  const me = useAdminIdentity(); const allowed: boolean | null = me ? me.role === "ADMIN" : null;
+  const me = useAdminIdentity(); const allowed: boolean | null = me ? me.role === "SYSTEM_ADMIN" : null;
   const [rows, setRows] = useState<InternalAccount[]>([]); const [page, setPage] = useState(0); const [total, setTotal] = useState(0); const [serverPages, setServerPages] = useState(1);
   const [keyword, setKeyword] = useState(""); const [term, setTerm] = useState(""); const [role, setRole] = useState(""); const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [nonce, setNonce] = useState(0);
@@ -56,20 +54,16 @@ export default function InternalAccountsPage() {
   const totalPages = serverPages;
   const current = Math.min(page, totalPages - 1);
   const pageRows = rows;
-  if (allowed === false) return <AdminShellB active="internalAccounts" title="Tài khoản nội bộ"><div className="order-empty" role="alert"><strong>Không có quyền truy cập</strong><p>Chỉ Quản trị viên xem được tài khoản nội bộ.</p></div></AdminShellB>;
+  if (allowed === false) return <AdminShellB active="internalAccounts" title="Tài khoản nội bộ"><div className="order-empty" role="alert"><strong>Không có quyền truy cập</strong><p>Chỉ Quản trị hệ thống xem được tài khoản nội bộ.</p></div></AdminShellB>;
   return <AdminShellB active="internalAccounts" title="Tài khoản nội bộ">
     <PageHeader title="Tài khoản nội bộ"
-      hint="Tài khoản của Quản lý và Quản trị viên; mật khẩu không xem lại được. Xóa tài khoản là chuyển vào thùng rác: chặn đăng nhập ngay và khôi phục ở trạng thái Ngừng hoạt động. Thay đổi vai trò hoặc trạng thái có hiệu lực từ yêu cầu kế tiếp; phiên đang mở bị từ chối nếu tài khoản không còn Hoạt động. Đổi mật khẩu không thu hồi các phiên đang đăng nhập."
-      actions={<button className="primary" type="button" style={{ visibility: tab === "accounts" ? "visible" : "hidden" }} tabIndex={tab === "accounts" ? 0 : -1} aria-hidden={tab !== "accounts"} onClick={() => { setEditing(null); setFormOpen(true); }}>Tạo tài khoản</button>} />
-    <div className="l3-tabs" role="tablist" aria-label="Nội dung">
-      <button type="button" role="tab" id="ia-tab-accounts" aria-selected={tab === "accounts"} aria-controls="ia-panel" onClick={() => setTab("accounts")}>Tài khoản</button>
-      <button type="button" role="tab" id="ia-tab-roles" aria-selected={tab === "roles"} aria-controls="ia-panel" onClick={() => setTab("roles")}>Vai trò &amp; quyền</button>
-    </div>
-    <div id="ia-panel" role="tabpanel" aria-labelledby={`ia-tab-${tab}`}>
-    {tab === "roles" ? <RolePermissionsEditor /> : <>
+      hint="Tài khoản của nhân viên, Chủ cửa hàng và Quản trị hệ thống; Vai trò của nhân viên do Chủ cửa hàng gán; mật khẩu không xem lại được. Xóa tài khoản là chuyển vào thùng rác: chặn đăng nhập ngay và khôi phục ở trạng thái Ngừng hoạt động. Thay đổi vai trò hoặc trạng thái có hiệu lực từ yêu cầu kế tiếp; phiên đang mở bị từ chối nếu tài khoản không còn Hoạt động. Đổi mật khẩu không thu hồi các phiên đang đăng nhập."
+      actions={<button className="primary" type="button" onClick={() => { setEditing(null); setFormOpen(true); }}>Tạo tài khoản</button>} />
+    <div id="ia-panel">
+    <>
       <div className="orders-filters l3-filters" role="search">
         <div className="catalog-field live-search-field"><label htmlFor="ia-search">Tìm tên đăng nhập / email</label><div className="live-search-control"><input id="ia-search" type="search" className="catalog-input" maxLength={100} placeholder="Tìm tên đăng nhập hoặc email" value={keyword} onChange={(e) => onType(e.target.value)} />{keyword ? <button className="live-search-clear" type="button" onClick={() => { if (timer.current) window.clearTimeout(timer.current); setKeyword(""); setTerm(""); setPage(0); }} aria-label="Xóa từ khóa">Xóa</button> : null}</div></div>
-        <div className="catalog-field l3-select"><label htmlFor="ia-role">Vai trò</label><select id="ia-role" className="catalog-input" value={role} onChange={(e) => { setRole(e.target.value); setPage(0); }}><option value="">Tất cả vai trò</option><option value="STAFF">Quản lý</option><option value="ADMIN">Quản trị viên</option></select></div>
+        <div className="catalog-field l3-select"><label htmlFor="ia-role">Vai trò</label><select id="ia-role" className="catalog-input" value={role} onChange={(e) => { setRole(e.target.value); setPage(0); }}><option value="">Tất cả vai trò</option><option value="STAFF">Nhân viên</option><option value="OWNER">Chủ cửa hàng</option><option value="SYSTEM_ADMIN">Quản trị hệ thống</option></select></div>
         <div className="catalog-field l3-select"><label htmlFor="ia-status">Trạng thái</label><select id="ia-status" className="catalog-input" value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }}>{STATUSES.map((v) => <option key={v || "all"} value={v}>{v ? statusLabel(v) : "Tất cả trạng thái"}</option>)}</select></div>
         {filtered ? <button className="secondary" type="button" onClick={reset}>Đặt lại</button> : null}
       </div>
@@ -79,13 +73,13 @@ export default function InternalAccountsPage() {
       {pageRows.length > 0 ? <div className="table-scroll sticky-head review-table-scroll table-cards" tabIndex={0} aria-label="Tài khoản nội bộ" aria-busy={loading}><table className="review-orders-table l3-table"><caption className="sr-only">Tài khoản nội bộ</caption><thead><tr><th>Tên đăng nhập</th><th>Email</th><th>Vai trò</th><th>Trạng thái</th><th>Ngày tạo</th><th className="num">Thao tác</th></tr></thead><tbody>{pageRows.map((a) => <tr key={a.id}>
         <td data-label="Tên đăng nhập" className="cell-title">{a.username}{me?.id === a.id ? <small>Tài khoản đang đăng nhập</small> : null}</td>
         <td data-label="Email"><span className="l3-clip" title={a.email}>{a.email}</span></td>
-        <td data-label="Vai trò"><StatusBadge status="ROLE" tone={a.role === "ADMIN" ? "violet" : "blue"} label={roleLabel(a.role)} /></td>
+        <td data-label="Vai trò"><StatusBadge status="ROLE" tone={a.role === "STAFF" ? "blue" : "violet"} label={roleLabel(a.role)} /></td>
         <td data-label="Trạng thái"><StatusBadge status={a.status} tone={STATUS_TONE[a.status as keyof typeof STATUS_TONE]} label={statusLabel(a.status)} /></td>
         <td data-label="Ngày tạo" className="cell-date">{formatDateTime(a.createdAt)}</td>
         <td data-label="Thao tác" className="num"><div className="row-actions end"><button className="secondary btn-sm" type="button" onClick={() => { setEditing(a); setFormOpen(true); }}>Sửa</button>{me?.id === a.id ? null : <button className="danger btn-sm" type="button" disabled={deleteBusy} onClick={() => { setDeleteIssue(""); setDeleteTarget(a); }}>Xóa</button>}</div></td>
       </tr>)}</tbody></table></div> : null}
       {rows.length > 0 ? <Pager page={current} totalPages={totalPages} total={total} unit="tài khoản" onPage={setPage} /> : null}
-    </>}
+    </>
     </div>
     <AdminModal open={formOpen} title={editing ? `Sửa tài khoản ${editing.username}` : "Tạo tài khoản nội bộ"} size="md" busy={formBusy} onClose={() => { if (!formBusy) { setFormOpen(false); } }}
       footer={<><button className="secondary" type="button" disabled={formBusy} onClick={() => setFormOpen(false)}>Hủy</button><button className="primary" type="submit" form="account-form" disabled={formBusy}>{formBusy ? "Đang lưu…" : editing ? "Lưu tài khoản" : "Tạo tài khoản"}</button></>}>
@@ -95,7 +89,7 @@ export default function InternalAccountsPage() {
       open={deleteTarget !== null}
       title="Xóa tài khoản đăng nhập này?"
       target={deleteTarget ? `${deleteTarget.username} · ${roleLabel(deleteTarget.role)}` : ""}
-      consequence="Tài khoản bị chặn đăng nhập ngay (mọi token đã cấp mất hiệu lực) và chuyển vào thùng rác; dữ liệu không bị xóa vĩnh viễn. Tự xóa tài khoản đang đăng nhập, xóa Quản trị viên đang hoạt động cuối cùng và tài khoản còn hồ sơ liên kết sẽ bị từ chối. Khôi phục đưa tài khoản về Ngừng hoạt động, phải bật Hoạt động mới đăng nhập lại được."
+      consequence="Tài khoản bị chặn đăng nhập ngay (mọi token đã cấp mất hiệu lực) và chuyển vào thùng rác; dữ liệu không bị xóa vĩnh viễn. Tự xóa tài khoản đang đăng nhập, xóa Quản trị hệ thống đang hoạt động cuối cùng và tài khoản còn hồ sơ liên kết sẽ bị từ chối. Khôi phục đưa tài khoản về Ngừng hoạt động, phải bật Hoạt động mới đăng nhập lại được."
       busy={deleteBusy}
       refusal={deleteIssue}
       onClose={() => { if (!deleteBusy) { setDeleteTarget(null); setDeleteIssue(""); } }}

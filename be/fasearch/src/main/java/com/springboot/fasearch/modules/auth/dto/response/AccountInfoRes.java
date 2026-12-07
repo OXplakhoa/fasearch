@@ -33,11 +33,14 @@ public class AccountInfoRes {
     private LocalDateTime createdAt;
 
     /**
-     * Chỉ có ở my-info: mã quyền hiệu lực của chính tài khoản (ADMIN: mọi mã; Quản lý: mã đang bật;
-     * khách hàng: rỗng). Chỉ để FE ẩn/hiện; BE vẫn kiểm tra quyền ở từng endpoint.
+     * Chỉ có ở my-info: mã quyền hiệu lực của chính tài khoản (OWNER: mọi mã; SYSTEM_ADMIN: rỗng;
+     * STAFF: hợp các Vai trò được gán; khách hàng: rỗng). Chỉ để FE ẩn/hiện; BE vẫn kiểm tra quyền ở từng endpoint.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private List<String> permissions;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private List<RoleSummaryRes> assignedRoles;
 
     @JsonProperty("isDemo")
     private Boolean isDemo;

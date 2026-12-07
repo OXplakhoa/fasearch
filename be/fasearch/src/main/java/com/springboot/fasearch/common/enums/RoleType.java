@@ -1,10 +1,11 @@
 package com.springboot.fasearch.common.enums;
 
 /**
- * Các vai trò (Role) trong hệ thống (bảng vai_tro).
+ * Tầng tài khoản cố định trong hệ thống (bảng vai_tro).
  */
 public enum RoleType {
-    ADMIN,       // Quản trị viên cao nhất hệ thống
-    STAFF,       // Nhân viên cửa hàng / thủ kho / thu ngân POS
-    CUSTOMER     // Khách hàng mua sắm
+    OWNER,        // Chủ cửa hàng: toàn quyền nghiệp vụ, tạo và gán Vai trò cho nhân viên
+    SYSTEM_ADMIN, // Quản trị hệ thống: tài khoản, sao lưu, cấu hình, nhật ký hệ thống, sức khỏe AI
+    STAFF,        // Nhân viên cửa hàng: quyền theo hợp các Vai trò được gán
+    CUSTOMER      // Khách hàng mua sắm
 }

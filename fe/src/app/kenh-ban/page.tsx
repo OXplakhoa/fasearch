@@ -68,7 +68,7 @@ export default function MerchantDashboard() {
         const status = (e as { status?: number })?.status ?? 0;
         setOrdersError(
           status === 403
-            ? "Tài khoản này không có quyền xem đơn hàng (cần STAFF/ADMIN)."
+            ? "Tài khoản này không có quyền xem đơn hàng (cần quyền xem đơn hàng)."
             : "Không tải được danh sách đơn hàng.",
         );
       });
@@ -97,7 +97,7 @@ export default function MerchantDashboard() {
   }, []);
 
   const greeting =
-    me?.role === "ADMIN" ? "Chào quản trị" : me?.role === "STAFF" ? "Chào nhân viên" : "Chào bạn";
+    me?.role === "OWNER" ? "Chào chủ cửa hàng" : me?.role === "SYSTEM_ADMIN" ? "Chào quản trị" : me?.role === "STAFF" ? "Chào nhân viên" : "Chào bạn";
 
   return (
     <MerchantShell

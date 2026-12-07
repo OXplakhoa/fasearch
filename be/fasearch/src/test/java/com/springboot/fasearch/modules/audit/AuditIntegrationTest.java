@@ -26,15 +26,16 @@ class AuditIntegrationTest {
  AuditService.Filter filter(String type,String action,String q){return new AuditService.Filter(null,null,null,type,action,q);}
  @BeforeEach void auth(){
   user="audit_"+UUID.randomUUID().toString().substring(0,12);
-  account=id("insert into tai_khoan(ten_dang_nhap,mat_khau,email,trang_thai,ma_vai_tro) values (?,'password_secret',?,'ACTIVE',(select ma_vai_tro from vai_tro where ten_vai_tro='ADMIN')) returning ma_tk",user,user+"@example.test");
-  SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(user,null,TestAuthorities.admin()));
+  account=id("insert into tai_khoan(ten_dang_nhap,mat_khau,email,trang_thai,ma_vai_tro) values (?,'password_secret',?,'ACTIVE',(select ma_vai_tro from vai_tro where ten_vai_tro='OWNER')) returning ma_tk",user,user+"@example.test");
+  SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(user,null,TestAuthorities.owner()));
  }
+ void asSystemAdmin(){SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(user,null,TestAuthorities.systemAdmin()));}
  @AfterEach void clear(){SecurityContextHolder.clearContext();}
  @Test void serviceJpaFlushCapturesAuthenticatedActorAndBeforeAfterInSameTransaction(){
   String label="Danh mục "+UUID.randomUUID();var c=categories.createCategory(new CategoryReq(label));
   categories.updateCategory(c.getId(),new CategoryReq(label+" sửa"));
   var rows=service.list(filter("CATEGORY",null,label),0,20).getContent();assertThat(rows).hasSize(2);
-  var change=rows.getFirst();assertThat(change.actorId()).isEqualTo(account);assertThat(change.actorUsername()).isEqualTo(user);assertThat(change.actorRole()).isEqualTo("ADMIN");
+  var change=rows.getFirst();assertThat(change.actorId()).isEqualTo(account);assertThat(change.actorUsername()).isEqualTo(user);assertThat(change.actorRole()).isEqualTo("OWNER");
   assertThat(change.changes().get("ten_danh_muc").get("before")).isEqualTo(label);
   assertThat(change.changes().get("ten_danh_muc").get("after")).isEqualTo(label+" sửa");
   assertThat(service.detail(change.id())).isEqualTo(change);
@@ -51,6 +52,7 @@ class AuditIntegrationTest {
    db.update("update tai_khoan set mat_khau='new_secret_token',email=? where ma_tk=?",user+"_private@example.test",account);
    db.update("insert into khach_hang(ten_kh,ma_tk,sdt,dia_chi) values ('Audit customer',?,'0999912345','private_address')",account);
   });
+  asSystemAdmin();
   var entry=service.list(filter("ACCOUNT",null,user),0,20).getContent().getFirst();
   assertThat(entry.changes().toString()).contains("credential_changed","email_changed").doesNotContain("secret","mat_khau","@example.test","private");
   assertThat(db.queryForObject("select string_agg(changes::text,' ') from activity_log where actor_id=?",String.class,account)).doesNotContain("0999912345","private_address","new_secret_token","password_secret");
@@ -133,8 +135,9 @@ class AuditIntegrationTest {
 
  @Test void renamingActorKeepsOriginalAuthenticatedIdentity(){
   new TransactionTemplate(manager).executeWithoutResult(s->db.update("update tai_khoan set ten_dang_nhap=? where ma_tk=?",user+"_new",account));
+  asSystemAdmin();
   var entry=service.list(filter("ACCOUNT","UPDATE",user+"_new"),0,20).getContent().getFirst();
-  assertThat(entry.actorId()).isEqualTo(account);assertThat(entry.actorRole()).isEqualTo("ADMIN");assertThat(entry.actorUsername()).isEqualTo(user);
+  assertThat(entry.actorId()).isEqualTo(account);assertThat(entry.actorRole()).isEqualTo("OWNER");assertThat(entry.actorUsername()).isEqualTo(user);
  }
 
 }

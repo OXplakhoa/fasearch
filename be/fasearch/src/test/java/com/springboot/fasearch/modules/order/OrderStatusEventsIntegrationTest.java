@@ -33,7 +33,7 @@ class OrderStatusEventsIntegrationTest {
     @Test
     void statusChangesKeepActorTimeAndTheOriginalNoteWithDelimiterCharacters() {
         long order = order("PENDING");
-        authenticate("status-admin", "ADMIN");
+        authenticate("status-admin", "OWNER");
         String note = "Gọi khách | xác nhận ] lại: [PACKING]";
         var request = new OrderStatusUpdateReq();
         request.setStatus(OrderStatus.CONFIRMED);
@@ -57,7 +57,7 @@ class OrderStatusEventsIntegrationTest {
     void cancellationStoresTheReasonAsAnEventAndAppendsNothingToTheNote() {
         long order = order("PENDING");
         db.update("update don_hang set ghi_chu='Giao giờ hành chính' where ma_don_hang=?", order);
-        authenticate("status-admin", "ADMIN");
+        authenticate("status-admin", "OWNER");
         var detail = orders.cancelOrder(order, OrderCancelReq.builder().reason("Khách đổi ý | hết hàng").build());
 
         var event = detail.getStatusHistory().get(detail.getStatusHistory().size() - 1);
@@ -71,7 +71,7 @@ class OrderStatusEventsIntegrationTest {
     void customersAndRoleWithoutOrderViewDoNotReceiveTheTimeline() {
         long order = order("PENDING");
         db.update("insert into don_hang_su_kien(ma_don_hang,trang_thai,nguoi_thuc_hien) values (?,'PENDING','someone')", order);
-        authenticate("status-admin", "ADMIN");
+        authenticate("status-admin", "OWNER");
         assertThat(orders.getOrderById(order).getStatusHistory()).hasSize(1);
         db.update("insert into don_hang_su_kien(ma_don_hang,trang_thai,nguoi_thuc_hien,ghi_chu) values (?,'CONFIRMED','someone','Đã gọi | khách ] ok')", order);
         db.update("insert into don_hang_su_kien(ma_don_hang,trang_thai,nguoi_thuc_hien,ghi_chu) values (?,'CANCELLED','someone','Hết hàng')", order);

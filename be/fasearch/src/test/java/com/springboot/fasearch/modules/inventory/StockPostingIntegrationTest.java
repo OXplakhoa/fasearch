@@ -90,8 +90,8 @@ class StockPostingIntegrationTest {
     @BeforeEach
     void createSkus() {
         suffix = Long.toString(System.nanoTime(), 36);
-        Account admin = accounts.findByUsername("admin").orElseThrow();
-        adminToken = jwt.generateToken(admin.getUsername(), "ADMIN", admin.getId());
+        Account admin = accounts.findByUsername("owner").orElseThrow();
+        adminToken = jwt.generateToken(admin.getUsername(), "OWNER", admin.getId());
         Category category = categories.save(Category.builder().categoryName("Stock posting " + suffix).build());
         Product product = products.save(Product.builder().productName("Stock posting " + suffix)
                 .category(category).price(new BigDecimal("100000")).build());

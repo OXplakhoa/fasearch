@@ -42,7 +42,7 @@ import com.springboot.fasearch.modules.auth.mapper.AccountMapper;
 import com.springboot.fasearch.modules.auth.repository.AccountRepository;
 import com.springboot.fasearch.modules.auth.repository.EmailTokenRepository;
 import com.springboot.fasearch.modules.auth.repository.PasswordResetOtpRepository;
-import com.springboot.fasearch.modules.auth.repository.RolePermissionRepository;
+import com.springboot.fasearch.modules.auth.repository.StaffRoleRepository;
 import com.springboot.fasearch.modules.auth.repository.RoleRepository;
 import com.springboot.fasearch.modules.auth.service.impl.AuthServiceImpl;
 import com.springboot.fasearch.modules.auth.service.impl.EmailTokenServiceImpl;
@@ -62,7 +62,7 @@ class DemoAccountSecurityTest {
     private PasswordEncoder passwordEncoder;
     private AccountMapper accountMapper;
     private EmailTokenService emailTokenService;
-    private RolePermissionRepository rolePermissionRepository;
+    private StaffRoleRepository staffRoleRepository;
     private RolePermissionResolver rolePermissionResolver;
     private AuthServiceImpl authService;
     private EmailTokenRepository emailTokenRepository;
@@ -75,8 +75,8 @@ class DemoAccountSecurityTest {
         passwordEncoder = mock(PasswordEncoder.class);
         accountMapper = mock(AccountMapper.class);
         emailTokenService = mock(EmailTokenService.class);
-        rolePermissionRepository = mock(RolePermissionRepository.class);
-        rolePermissionResolver = new RolePermissionResolver(rolePermissionRepository);
+        staffRoleRepository = mock(StaffRoleRepository.class);
+        rolePermissionResolver = new RolePermissionResolver(staffRoleRepository);
         authService = new AuthServiceImpl(
                 accountRepository,
                 mock(RoleRepository.class),
@@ -90,7 +90,8 @@ class DemoAccountSecurityTest {
                 mock(DeleteGuards.class),
                 mock(SoftDeleteRecorder.class),
                 rolePermissionResolver,
-                new LoginAttemptGuard(new InMemoryRateLimiter(), 15, 4, 2, 3));
+                new LoginAttemptGuard(new InMemoryRateLimiter(), 15, 4, 2, 3),
+                staffRoleRepository);
 
         emailTokenRepository = mock(EmailTokenRepository.class);
         mailClient = mock(BrevoMailClient.class);
@@ -193,7 +194,7 @@ class DemoAccountSecurityTest {
     @Test
     void rolePermissionResolverAndMyInfoExposeDemoFlag() {
         Account demo = account("demo_manager", RoleType.STAFF, true);
-        when(rolePermissionRepository.findCodesByRoleId(2L)).thenReturn(List.of("CUSTOMER_VIEW"));
+        when(staffRoleRepository.findPermissionCodesByAccountId(any())).thenReturn(List.of("CUSTOMER_VIEW"));
         Set<String> demoAuthorities = rolePermissionResolver.authoritiesOf(demo).stream()
                 .map(GrantedAuthority::getAuthority).collect(Collectors.toSet());
         assertTrue(demoAuthorities.contains(SecurityUtils.DEMO_AUTHORITY));

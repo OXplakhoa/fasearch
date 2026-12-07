@@ -75,9 +75,14 @@ describe("password & header nav state", () => {
 
     const adminNav = resolveHeaderAccountNav({
       status: "authenticated",
-      identity: { id: 1, username: "admin", email: "admin@example.com", role: "ADMIN", status: "ACTIVE", createdAt: "2026-01-01T00:00:00Z" },
+      identity: { id: 1, username: "admin", email: "admin@example.com", role: "OWNER", status: "ACTIVE", createdAt: "2026-01-01T00:00:00Z" },
     });
     assert.equal(adminNav.showAdminEntry, true);
+    const sysNav = resolveHeaderAccountNav({
+      status: "authenticated",
+      identity: { id: 3, username: "sysadmin", email: "sys@example.com", role: "SYSTEM_ADMIN", status: "ACTIVE", createdAt: "2026-01-01T00:00:00Z" },
+    });
+    assert.equal(sysNav.showAdminEntry, true);
 
     const staffNav = resolveHeaderAccountNav({
       status: "authenticated",
@@ -88,7 +93,7 @@ describe("password & header nav state", () => {
 });
 
 describe("customer-auth return allowlist", () => {
-  it("allows the exact ADMIN promotions deep link after login", () => {
+  it("allows the exact OWNER promotions deep link after login", () => {
     assert.equal(safeCustomerAuthReturn("/quan-tri/khuyen-mai"), "/quan-tri/khuyen-mai");
     assert.equal(safeCustomerAuthReturn("/quan-tri/he-thong"), "/quan-tri/he-thong");
     assert.equal(safeCustomerAuthReturn("/quan-tri/he-thong/other"), "/");

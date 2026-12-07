@@ -84,7 +84,7 @@ export function resolveHeaderAccountNav(
         href: destination,
         ariaLabel: `Tài khoản ${state.identity.username}`,
         title: state.identity.username,
-        showAdminEntry: state.identity.role === "ADMIN" || state.identity.role === "STAFF",
+        showAdminEntry: state.identity.role === "OWNER" || state.identity.role === "SYSTEM_ADMIN" || state.identity.role === "STAFF",
         status: "authenticated",
         isGuest: false,
         isDemo: Boolean(state.identity.isDemo),

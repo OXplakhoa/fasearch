@@ -96,7 +96,7 @@ class EmployeeAccountGuardTest {
 
     @Test
     void adminCanLinkAccountOnCreate() {
-        loginAs("ADMIN");
+        loginAs("OWNER");
         Account account = Account.builder().id(7L).build();
         Employee entity = Employee.builder().build();
         when(employeeRepository.findByPhoneNumber("0900000001")).thenReturn(Optional.empty());
@@ -149,7 +149,7 @@ class EmployeeAccountGuardTest {
         assertTrue(unlinked.getIsDeleted());
         verify(accountRepository, never()).save(any());
 
-        loginAs("ADMIN");
+        loginAs("OWNER");
         Account account = Account.builder().id(5L).status(AccountStatus.ACTIVE).build();
         Employee linked = Employee.builder().id(1L).account(account).build();
         when(employeeRepository.findById(1L)).thenReturn(Optional.of(linked));
@@ -159,7 +159,7 @@ class EmployeeAccountGuardTest {
 
     private com.springboot.fasearch.modules.auth.entity.Role adminRole() {
         return com.springboot.fasearch.modules.auth.entity.Role.builder()
-                .name(com.springboot.fasearch.common.enums.RoleType.ADMIN).build();
+                .name(com.springboot.fasearch.common.enums.RoleType.SYSTEM_ADMIN).build();
     }
 
     private com.springboot.fasearch.modules.auth.entity.Role staffRole() {
@@ -196,10 +196,25 @@ class EmployeeAccountGuardTest {
     }
 
     @Test
-    void adminAllowedPatchOnAdminLinkedProfile() {
-        loginAs("ADMIN");
+    void ownerDeniedPatchOnSystemAdminLinkedProfile() {
+        loginAs("OWNER");
         com.springboot.fasearch.modules.auth.entity.Account adminAccount = com.springboot.fasearch.modules.auth.entity.Account.builder()
-                .id(12L).role(adminRole()).build();
+                .id(14L).role(adminRole()).build();
+        Employee adminLinked = Employee.builder().id(24L).account(adminAccount)
+                .phoneNumber("0900000014").cccd("012345678914").build();
+        when(employeeRepository.findById(24L)).thenReturn(Optional.of(adminLinked));
+        EmployeeUpdateReq req = EmployeeUpdateReq.builder().phoneNumber("0900000098").build();
+        AppException error = assertThrows(AppException.class, () -> service.updateEmployee(24L, req));
+        assertEquals(ErrorCode.ACCESS_DENIED, error.getErrorCode());
+        verify(employeeRepository, never()).save(any());
+    }
+
+    @Test
+    void ownerAllowedPatchOnOwnerLinkedProfile() {
+        loginAs("OWNER");
+        com.springboot.fasearch.modules.auth.entity.Account adminAccount = com.springboot.fasearch.modules.auth.entity.Account.builder()
+                .id(12L).role(com.springboot.fasearch.modules.auth.entity.Role.builder()
+                        .name(com.springboot.fasearch.common.enums.RoleType.OWNER).build()).build();
         Employee adminLinked = Employee.builder().id(22L).account(adminAccount)
                 .phoneNumber("0900000012").cccd("012345678912").build();
         when(employeeRepository.findById(22L)).thenReturn(Optional.of(adminLinked));
@@ -249,7 +264,7 @@ class EmployeeAccountGuardTest {
         assertEquals(ErrorCode.ACCESS_DENIED, denied.getErrorCode());
         assertEquals(current, employee.getAccount());
 
-        loginAs("ADMIN");
+        loginAs("OWNER");
         AppException both = assertThrows(AppException.class,
                 () -> service.updateEmployee(1L, EmployeeUpdateReq.builder().unlinkAccount(true).accountId(9L).build()));
         assertEquals(ErrorCode.INVALID_REQUEST, both.getErrorCode());

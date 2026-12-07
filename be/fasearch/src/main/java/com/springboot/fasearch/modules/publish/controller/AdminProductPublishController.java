@@ -123,14 +123,14 @@ public class AdminProductPublishController {
     }
 
     @GetMapping("/{productId}/ai-sync")
-    @PreAuthorize("hasAuthority('PERM_PRODUCT_VIEW')")
+    @PreAuthorize("hasAuthority('PERM_PRODUCT_VIEW') or hasRole('SYSTEM_ADMIN')")
     public ApiResponse<AiSyncRes> aiSyncState(@PathVariable Long productId) {
         return ApiResponse.success(200, "Lấy trạng thái đồng bộ AI thành công",
                 publishService.aiSyncState(productId));
     }
 
     @PostMapping("/{productId}/ai-sync/retry")
-    @PreAuthorize("hasAuthority('PERM_PRODUCT_PUBLISH')")
+    @PreAuthorize("hasAuthority('PERM_PRODUCT_PUBLISH') or hasRole('SYSTEM_ADMIN')")
     public ApiResponse<AiSyncRes> retryAiSync(@PathVariable Long productId) {
         return ApiResponse.success(200, "Thử đồng bộ AI thành công", publishService.retryAiSync(productId));
     }

@@ -17,13 +17,20 @@ const missing = (route, ...grants) => missingRoutePermission(`/quan-tri/${route}
 
 describe("admin roles & route permissions", () => {
   it("maps role labels and canManage boundaries", () => {
-    assert.equal(roleLabel("ADMIN"), "Quản trị viên");
-    assert.equal(roleLabel("STAFF"), "Quản lý");
+    assert.equal(roleLabel("OWNER"), "Chủ cửa hàng");
+    assert.equal(roleLabel("SYSTEM_ADMIN"), "Quản trị hệ thống");
+    assert.equal(roleLabel("STAFF"), "Nhân viên");
     assert.equal(roleLabel("CUSTOMER"), "Khách hàng");
     assert.equal(roleLabel(null), "—");
 
-    assert.equal(canManage("ADMIN"), true);
+    assert.equal(canManage("OWNER"), true);
+    assert.equal(canManage("SYSTEM_ADMIN"), true);
     assert.equal(canManage("STAFF"), true);
+    assert.equal(hasPermission("OWNER", [], "ROLE_MANAGE"), true);
+    assert.equal(hasPermission("SYSTEM_ADMIN", ["ORDER_VIEW"], "ORDER_VIEW"), false);
+    assert.equal(hasPermission("STAFF", [], "ROLE_MANAGE"), false);
+    assert.equal(missingRoutePermission("/quan-tri/vai-tro", "STAFF", []), "ROLE_MANAGE");
+    assert.equal(missingRoutePermission("/quan-tri/vai-tro", "OWNER", []), null);
     assert.equal(canManage("CUSTOMER"), false);
     assert.equal(canManage(null), false);
   });
@@ -100,22 +107,23 @@ describe("admin audit", () => {
 });
 
 describe("admin shell & BFF boundary guards", () => {
-  it("guards ADMIN-only account boundary across AdminFrame and BFFs", () => {
+  it("guards the SYSTEM_ADMIN-only account boundary across AdminFrame and BFFs", () => {
     // Regression/security guard: verifies wiring in TSX/BFF modules that cannot be unit-imported directly in Node.
     const shell = read("src/components/admin-b/admin-frame.tsx");
-    assert.match(shell, /const adminOnly = \["\/quan-tri\/tai-khoan-noi-bo"\]/);
+    assert.match(shell, /href: "\/quan-tri\/tai-khoan-noi-bo"[^\n]*system: true/);
+    assert.match(shell, /href: "\/quan-tri\/vai-tro"[^\n]*perm: "ROLE_MANAGE"/);
     assert.match(shell, /label: "Nhân sự", icon: "user-cog", perm: "EMPLOYEE_VIEW"\s*\}/);
-    assert.match(shell, /href: "\/quan-tri\/tai-khoan-noi-bo"[^\n]*adminOnly: true/);
-    assert.match(shell, /!item\.adminOnly \|\| role === "ADMIN"/);
 
     const people = read("src/lib/server/admin-people.ts");
-    assert.match(people, /adminOnly && who\.identity\.role !== "ADMIN"/);
-    assert.match(people, /current\.role !== "ADMIN" && checked\.body\.accountId !== undefined/);
-    assert.match(people, /checked\.body\.unlinkAccount === true\)\) return authError\("Chỉ Quản trị viên/);
+    assert.match(people, /systemOnly && who\.identity\.role !== "SYSTEM_ADMIN"/);
+    assert.match(people, /current\.role !== "OWNER" && checked\.body\.accountId !== undefined/);
     assert.match(people, /employeeUpdate[\s\S]*ctx\(request, false\)/);
 
+    const roles = read("src/lib/server/admin-staff-roles.ts");
+    assert.match(roles, /role === "SYSTEM_ADMIN"\) return authError/);
+
     for (const f of ["src/lib/server/admin-catalog.ts", "src/lib/server/admin-stock.ts", "src/lib/server/promotions-bff.ts"]) {
-      assert.doesNotMatch(read(f), /identity\.role !== "ADMIN"/, f);
+      assert.doesNotMatch(read(f), /identity\.role !== "(ADMIN|OWNER|SYSTEM_ADMIN)"/, f);
     }
   });
 
