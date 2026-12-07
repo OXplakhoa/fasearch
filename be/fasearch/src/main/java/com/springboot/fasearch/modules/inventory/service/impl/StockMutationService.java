@@ -6,6 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,6 +16,7 @@ import com.springboot.fasearch.exception.AppException;
 import com.springboot.fasearch.exception.ErrorCode;
 import com.springboot.fasearch.modules.inventory.entity.Inventory;
 import com.springboot.fasearch.modules.inventory.repository.InventoryRepository;
+import com.springboot.fasearch.modules.notification.NotificationEvents;
 import com.springboot.fasearch.modules.product.repository.ProductVariantRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -24,6 +27,8 @@ public class StockMutationService {
 
     private final InventoryRepository inventoryRepository;
     private final ProductVariantRepository variantRepository;
+    @Autowired(required = false)
+    private ApplicationEventPublisher notificationEvents;
 
     enum MissingRow { REJECT, INITIALIZE, SKIP }
 
@@ -35,7 +40,13 @@ public class StockMutationService {
     public Map<Long, Inventory> applyPhysicalChanges(Map<Long, Long> changes, boolean initializeMissing) {
         Map<Long, Inventory> locked = lockStock(changes.keySet(),
                 initializeMissing ? MissingRow.INITIALIZE : MissingRow.REJECT).rows();
-        locked.forEach((skuId, stock) -> adjustPhysical(stock, changes.get(skuId)));
+        locked.forEach((skuId, stock) -> {
+            int previousAvailable = stock.getAvailableStock();
+            adjustPhysical(stock, changes.get(skuId));
+            if (previousAvailable <= 0 && stock.getAvailableStock() > 0 && notificationEvents != null) {
+                notificationEvents.publishEvent(new NotificationEvents.StockAvailable(skuId));
+            }
+        });
         return locked;
     }
 

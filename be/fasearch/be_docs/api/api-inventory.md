@@ -40,7 +40,8 @@ Module `inventory` quản lý số lượng tồn kho theo từng mã biến th�
         "reservedStock": 5,
         "availableStock": 25,
         "minThreshold": 10,
-        "productStatus": "ACTIVE"
+        "productStatus": "ACTIVE",
+        "activeAlertCount": 3
       }
     ],
     "pageNumber": 0,
@@ -54,6 +55,7 @@ Module `inventory` quản lý số lượng tồn kho theo từng mã biến th�
 ```
 
 - `productStatus`: trạng thái kinh doanh của sản phẩm chủ (`DRAFT` | `ACTIVE` | `OUT_OF_STOCK` | `DISCONTINUED`), chỉ đọc, lấy từ cùng bản ghi sản phẩm đã dùng cho `productName` nên không thêm truy vấn theo dòng; chỉ có trên endpoint tồn kho `ADMIN`/`STAFF`, endpoint khách hàng không thay đổi.
+- `activeAlertCount`: số lượt đăng ký thông báo có hàng đang ở trạng thái `ACTIVE` (chưa hết hạn 90 ngày) của SKU đó — tín hiệu nhu cầu cho nhân viên có quyền `PERM_INVENTORY_VIEW` (trả về trong `/inventory/stock`, `/inventory/stock/{skuId}`, `/inventory/stock-summary`, và trên `VariantRes` khi người gọi có quyền `PERM_INVENTORY_VIEW`).
 
 ### Response Lỗi thường gặp
 - **HTTP 401 Unauthorized:** Chưa đăng nhập.

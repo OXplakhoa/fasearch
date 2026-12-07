@@ -55,20 +55,19 @@ Toàn bộ API được phục vụ thông qua Spring Boot Backend đóng vai tr
 
 > `ApiResponse` bỏ các trường null: `errors` không xuất hiện khi thành công; `result` cũng không xuất hiện khi giá trị null. Các trường null trong `items[]` được bỏ.
 
-### Quy tắc kết quả (sản phẩm đang bán thật)
+### Quy tắc kết quả (sản phẩm đang hiển thị & xếp hạng tồn kho)
 
-Sau khi AI trả về các điểm vector gần nhất, Backend đối chiếu **một truy vấn gộp** với danh mục sản phẩm (không N+1) và chỉ giữ sản phẩm thỏa **đồng thời**:
+Sau khi AI trả về các điểm vector gần nhất, Backend đối chiếu **một truy vấn gộp** với danh mục sản phẩm (không N+1) và giữ các sản phẩm thỏa:
 
-- chưa xóa mềm (`da_xoa = false`), `publication_status = PUBLISHED`, `trang_thai = ACTIVE`;
-- có ít nhất một biến thể (chưa xóa mềm) với tồn kho khả dụng `so_luong_kha_dung > 0`.
+- chưa xóa mềm (`da_xoa = false`), `publication_status = PUBLISHED`, `trang_thai` thuộc `ACTIVE` hoặc `OUT_OF_STOCK` (loại `DRAFT` và `DISCONTINUED`).
 
-Các bước xử lý: lấy dư từ AI `min(24, 3 × limit)` (trần của AI service là 24) điểm → bỏ điểm không có `product_id` hợp lệ → gộp trùng theo `productId` (giữ điểm cao nhất) → lọc theo điều kiện trên → sắp theo điểm giảm dần → cắt về `limit`. Vì vậy `total` là số kết quả thực sự trả về (có thể ít hơn `limit` nếu không đủ sản phẩm đang bán khớp).
+Các bước xử lý: lấy dư từ AI `min(24, 3 × limit)` (trần của AI service là 24) điểm → bỏ điểm không có `product_id` hợp lệ → gộp trùng theo `productId` (giữ điểm cao nhất) → lọc theo điều kiện trên → phân nhóm **còn hàng** (`trang_thai = ACTIVE` và có ít nhất một biến thể chưa xóa còn `so_luong_kha_dung > 0`) lên trước nhóm **hết hàng** (giữ nguyên thứ tự điểm AI trong mỗi nhóm, không gửi dữ liệu tồn kho sang AI service/Qdrant) → cắt về `limit`. Vì vậy `total` là số kết quả thực sự trả về.
 
 | Trường `items[]` | Kiểu | Mô tả |
 | :--- | :--- | :--- |
 | `id` | `String` | Mã điểm vector trong index AI (khóa ổn định cho UI, không hiển thị) |
 | `score` | `double` | Độ tương đồng thô (không phải xác suất) |
-| `productId` | `Long` | Mã sản phẩm đang bán (`/san-pham/{productId}`) |
+| `productId` | `Long` | Mã sản phẩm (`/san-pham/{productId}`) |
 | `productName` | `String` | Tên sản phẩm |
 | `brandName` | `String` | Thương hiệu (bỏ qua khi sản phẩm chưa gắn hãng) |
 | `price` | `BigDecimal` | Giá thường |
@@ -77,7 +76,8 @@ Các bước xử lý: lấy dư từ AI `min(24, 3 × limit)` (trần của AI 
 | `saleEndsAt` | `String` | Thời điểm giá giảm hết hiệu lực ở dạng ISO 8601, có cùng `salePrice` |
 | `imageUrl` | `String` | Ảnh chính theo catalog `/api/v1/products/images/{file}` |
 | `colors` | `String[]` | Màu còn hàng (đã loại giá trị placeholder `Default Title`) |
-| `status` | `String` | `ACTIVE` |
+| `status` | `String` | `ACTIVE` hoặc `OUT_OF_STOCK` |
+| `inStock` | `Boolean` | `true` nếu sản phẩm còn hàng khả dụng; `false` nếu hết hàng (xếp sau nhóm còn hàng) |
 
 > Các trường kỹ thuật của index AI (`imagePath`, `fullImageUrl`, `fileName`, `catalog`) **không còn** nằm trong phản hồi.
 

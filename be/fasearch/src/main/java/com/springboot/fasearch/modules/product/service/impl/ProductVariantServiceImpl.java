@@ -1,10 +1,12 @@
 package com.springboot.fasearch.modules.product.service.impl;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 
 import org.springframework.stereotype.Service;
@@ -16,6 +18,7 @@ import com.springboot.fasearch.exception.ErrorCode;
 import com.springboot.fasearch.modules.inventory.dto.response.StockRes;
 import com.springboot.fasearch.modules.inventory.entity.Inventory;
 import com.springboot.fasearch.modules.inventory.repository.InventoryRepository;
+import com.springboot.fasearch.modules.notification.BackInStockAlertRepository;
 import com.springboot.fasearch.modules.product.dto.request.VariantCreateReq;
 import com.springboot.fasearch.modules.product.dto.request.VariantUpdateReq;
 import com.springboot.fasearch.modules.product.dto.response.BarcodeRes;
@@ -29,6 +32,8 @@ import com.springboot.fasearch.modules.product.repository.ProductVariantReposito
 import com.springboot.fasearch.modules.product.service.interfaces.BarcodeService;
 import com.springboot.fasearch.modules.product.service.interfaces.ProductVariantService;
 import com.springboot.fasearch.modules.trash.service.impl.DeleteGuards;
+import com.springboot.fasearch.security.Permission;
+import com.springboot.fasearch.security.SecurityUtils;
 
 import lombok.RequiredArgsConstructor;
 
@@ -44,6 +49,9 @@ public class ProductVariantServiceImpl implements ProductVariantService {
     private final SoftDeleteRecorder softDeleteRecorder;
     private final InventoryRepository inventoryRepository;
 
+    @Autowired(required = false)
+    private BackInStockAlertRepository backInStockAlertRepository;
+
     @Override
     @Transactional(readOnly = true)
     public List<VariantRes> getVariantsByProductId(Long productId) {
@@ -51,7 +59,7 @@ public class ProductVariantServiceImpl implements ProductVariantService {
             throw new AppException(ErrorCode.PRODUCT_NOT_FOUND);
         }
         List<ProductVariant> variants = productVariantRepository.findByProductId(productId);
-        return productMapper.toVariantResponseList(variants);
+        return populateAlertCounts(productMapper.toVariantResponseList(variants));
     }
 
     @Override
@@ -59,7 +67,28 @@ public class ProductVariantServiceImpl implements ProductVariantService {
     public VariantRes getVariantById(Long variantId) {
         ProductVariant variant = productVariantRepository.findById(variantId)
                 .orElseThrow(() -> new AppException(ErrorCode.VARIANT_NOT_FOUND));
-        return productMapper.toVariantResponse(variant);
+        return populateAlertCounts(List.of(productMapper.toVariantResponse(variant))).getFirst();
+    }
+
+    private List<VariantRes> populateAlertCounts(List<VariantRes> list) {
+        if (list == null || list.isEmpty() || backInStockAlertRepository == null
+                || !SecurityUtils.hasPermission(Permission.INVENTORY_VIEW)) {
+            return list;
+        }
+        List<Long> skuIds = list.stream().map(VariantRes::getSkuId).filter(java.util.Objects::nonNull).distinct().toList();
+        if (skuIds.isEmpty()) {
+            return list;
+        }
+        Map<Long, Long> counts = new HashMap<>();
+        for (Object[] row : backInStockAlertRepository.countActiveBySkuIdIn(skuIds)) {
+            counts.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+        }
+        for (VariantRes v : list) {
+            if (v.getSkuId() != null) {
+                v.setActiveAlertCount(counts.getOrDefault(v.getSkuId(), 0L));
+            }
+        }
+        return list;
     }
 
     @Override

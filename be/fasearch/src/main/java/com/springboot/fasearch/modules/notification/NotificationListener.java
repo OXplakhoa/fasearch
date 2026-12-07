@@ -33,6 +33,8 @@ public class NotificationListener {
     public void returned(ReturnService.ReturnChanged event) {wake();}
     @TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT)
     public void published(ProductPublishedEvent event) {wake();}
+    @TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT)
+    public void stock(NotificationEvents.StockAvailable event) {wake();}
     @Scheduled(fixedDelayString="${notifications.poll-ms:5000}",initialDelayString="${notifications.initial-delay-ms:10000}")
     public void poll() {wake();}
     public void wake() {

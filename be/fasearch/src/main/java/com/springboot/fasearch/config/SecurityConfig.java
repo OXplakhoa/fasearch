@@ -85,6 +85,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/products/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/categories/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/reviews/products/*", "/api/v1/reviews/products/*/summary").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/back-in-stock-alerts", "/api/v1/back-in-stock-alerts/confirm", "/api/v1/back-in-stock-alerts/unsubscribe").permitAll()
 
                         // 2. Nhóm quyền nghiệp vụ cửa hàng: Quản trị viên (ADMIN) hoặc Quản lý (STAFF)
                         .requestMatchers("/api/v1/khuyen-mai", "/api/v1/khuyen-mai/**")

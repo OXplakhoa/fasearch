@@ -96,7 +96,7 @@ class SearchLiveHydrationIntegrationTest {
     }
 
     @Test
-    void textSearch_returnsOnlyLiveInStockProducts_dedupedAndOverfetched() {
+    void textSearch_keepsOutOfStockPublishedDemotedAfterInStock_preservingAiOrder() {
         String u = UUID.randomUUID().toString().substring(0, 8);
         Category cat = categoryRepository.saveAndFlush(Category.builder().categoryName("Live Cat " + u).isDeleted(false).build());
         Product live = product(cat, "Live " + u, ProductStatus.ACTIVE, PublicationStatus.PUBLISHED, false);
@@ -109,6 +109,8 @@ class SearchLiveHydrationIntegrationTest {
         variant(unpublished, "Đỏ", 5);
         Product outOfStock = product(cat, "OOS " + u, ProductStatus.ACTIVE, PublicationStatus.PUBLISHED, false);
         variant(outOfStock, "Đỏ", 0);
+        Product outOfStockSecond = product(cat, "OOS2 " + u, ProductStatus.OUT_OF_STOCK, PublicationStatus.PUBLISHED, false);
+        variant(outOfStockSecond, "Đen", 5);
         Product discontinued = product(cat, "Disc " + u, ProductStatus.DISCONTINUED, PublicationStatus.PUBLISHED, false);
         variant(discontinued, "Đỏ", 5);
         Product deleted = product(cat, "Del " + u, ProductStatus.ACTIVE, PublicationStatus.PUBLISHED, true);
@@ -124,7 +126,8 @@ class SearchLiveHydrationIntegrationTest {
                 hit("p7", null, 0.79),                // không có product_id
                 hit("p8", "abc", 0.78),               // product_id sai định dạng
                 hit("p9", 999999999L, 0.77),          // không tồn tại
-                hit("p10", liveSecond.getId(), 0.70));
+                hit("p10", liveSecond.getId(), 0.70),
+                hit("p11", outOfStockSecond.getId(), 0.65));
 
         TextSearchReq req = new TextSearchReq();
         req.setQuery("ao thun trang");
@@ -132,8 +135,11 @@ class SearchLiveHydrationIntegrationTest {
         AiSearchRes res = searchService.searchByText(req);
 
         verify(fashionAiClient).searchByText("ao thun trang", 15); // lấy dư 3x
-        assertThat(res.getItems()).extracting(i -> i.getProductId()).containsExactly(live.getId(), liveSecond.getId());
-        assertThat(res.getTotal()).isEqualTo(2);
+        assertThat(res.getItems()).extracting(i -> i.getProductId())
+                .containsExactly(live.getId(), liveSecond.getId(), outOfStock.getId(), outOfStockSecond.getId());
+        assertThat(res.getItems()).extracting(i -> i.getInStock())
+                .containsExactly(true, true, false, false);
+        assertThat(res.getTotal()).isEqualTo(4);
         var first = res.getItems().get(0);
         assertThat(first.getId()).isEqualTo("p3");             // giữ điểm cao nhất
         assertThat(first.getScore()).isEqualTo(0.90);
@@ -141,6 +147,30 @@ class SearchLiveHydrationIntegrationTest {
         assertThat(first.getPrice()).isEqualByComparingTo("199000.00");
         assertThat(first.getColors()).containsExactly("Đỏ");   // bỏ placeholder và biến thể hết hàng
         assertThat(first.getStatus()).isEqualTo(ProductStatus.ACTIVE);
+    }
+
+    @Test
+    void textSearch_truncatesDemotedOutOfStockAfterInStock() {
+        String u = UUID.randomUUID().toString().substring(0, 8);
+        Category cat = categoryRepository.saveAndFlush(Category.builder().categoryName("Live Cat " + u).isDeleted(false).build());
+        Product oosHigh = product(cat, "OOS High " + u, ProductStatus.ACTIVE, PublicationStatus.PUBLISHED, false);
+        variant(oosHigh, "Đen", 0);
+        Product inStockA = product(cat, "In A " + u, ProductStatus.ACTIVE, PublicationStatus.PUBLISHED, false);
+        variant(inStockA, "Đỏ", 2);
+        Product inStockB = product(cat, "In B " + u, ProductStatus.ACTIVE, PublicationStatus.PUBLISHED, false);
+        variant(inStockB, "Trắng", 1);
+        aiReturns(
+                hit("o1", oosHigh.getId(), 0.99),
+                hit("a1", inStockA.getId(), 0.80),
+                hit("b1", inStockB.getId(), 0.70));
+
+        TextSearchReq req = new TextSearchReq();
+        req.setQuery("ao thun trang");
+        req.setLimit(2);
+        AiSearchRes res = searchService.searchByText(req);
+
+        assertThat(res.getItems()).extracting(i -> i.getProductId())
+                .containsExactly(inStockA.getId(), inStockB.getId());
     }
 
     @Test

@@ -871,13 +871,18 @@ public class OrderServiceImpl implements OrderService {
                     .orElseThrow(() -> new AppException(ErrorCode.INVENTORY_NOT_FOUND));
             int physical = stock.getPhysicalStock();
             int reserved = stock.getReservedStock();
+            int previousAvailable = stock.getAvailableStock();
             if (quantity <= 0 || reserved < quantity || physical < reserved
-                    || stock.getAvailableStock() != physical - reserved) {
+                    || previousAvailable != physical - reserved) {
                 throw new AppException(ErrorCode.DATA_CONFLICT);
             }
             stock.setReservedStock(reserved - quantity);
             stock.setPhysicalStock(delivered ? physical - quantity : physical);
             stock.setAvailableStock(stock.getPhysicalStock() - stock.getReservedStock());
+            if (previousAvailable <= 0 && stock.getAvailableStock() > 0) {
+                notificationEvents.publishEvent(
+                        new com.springboot.fasearch.modules.notification.NotificationEvents.StockAvailable(sku));
+            }
         });
     }
 
