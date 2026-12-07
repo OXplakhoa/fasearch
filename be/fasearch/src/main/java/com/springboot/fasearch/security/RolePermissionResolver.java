@@ -52,7 +52,7 @@ public class RolePermissionResolver {
         Set<Permission> out = EnumSet.noneOf(Permission.class);
         try {
             for (String code : staffRoleRepository.findPermissionCodesByAccountId(accountId)) {
-                Permission.fromCode(code).ifPresent(out::add);
+                Permission.fromCode(code).filter(p -> !Permission.OWNER_ONLY.contains(p)).ifPresent(out::add);
             }
         } catch (RuntimeException e) {
             log.error("Không đọc được user_roles/role_permissions cho tài khoản {}: Nhân viên tạm thời không có quyền nghiệp vụ", accountId, e);

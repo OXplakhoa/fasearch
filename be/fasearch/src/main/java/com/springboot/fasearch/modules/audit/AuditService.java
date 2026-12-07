@@ -18,8 +18,12 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class AuditService {
     private static final String AUDIT_ROWS = """
-         (select * from activity_log union all select * from fasearch_system.backup_audit) audit_rows
+         (select u.*, case when u.object_type='ACCOUNT' then (select v.ten_vai_tro from tai_khoan t
+              join vai_tro v on v.ma_vai_tro=t.ma_vai_tro where t.ma_tk::text=u.object_id) end as target_kind
+            from (select * from activity_log union all select * from fasearch_system.backup_audit) u) audit_rows
         """;
+    // Chủ cửa hàng chỉ thấy nhật ký tài khoản của OWNER/STAFF; tài khoản khách (hoặc đã xóa hẳn) không bao giờ.
+    private static final String OWNER_VISIBLE_TARGET = "(object_type<>'ACCOUNT' or target_kind in ('OWNER','STAFF'))";
     private static final List<String> SYSTEM_OBJECT_TYPES = List.of("ACCOUNT", "SYSTEM_BACKUP", "AI_SYNC");
     private static final List<String> BUSINESS_EXCLUDED_OBJECT_TYPES = List.of("SYSTEM_BACKUP", "ACCOUNT");
     private final JdbcTemplate db;
@@ -37,6 +41,8 @@ public class AuditService {
         StringBuilder where = new StringBuilder(" where 1=1"); List<Object> args = new ArrayList<>();
         if (isSystemAdminScope()) {
             where.append(" and object_type in ('ACCOUNT','SYSTEM_BACKUP','AI_SYNC')");
+        } else if (SecurityUtils.hasRole(RoleType.OWNER.name())) {
+            where.append(" and object_type<>'SYSTEM_BACKUP' and ").append(OWNER_VISIBLE_TARGET);
         } else {
             where.append(" and object_type not in ('SYSTEM_BACKUP','ACCOUNT')");
         }
@@ -45,7 +51,7 @@ public class AuditService {
         add(where,args," and (strpos(lower(actor_username),lower(?))>0 or actor_id::text=?)",f.actor(),true);
         add(where,args," and object_type=?",f.objectType(),false);
         add(where,args," and action=?",f.action(),false);
-        add(where,args," and (strpos(lower(object_label),lower(?))>0 or strpos(lower(object_id),lower(?))>0)",f.q(),true);
+        add(where,args," and ((((object_type<>'ACCOUNT' or target_kind in ('OWNER','STAFF')) and strpos(lower(object_label),lower(?))>0)) or strpos(lower(object_id),lower(?))>0)",f.q(),true);
         return new Query(where.toString(),args);
     }
     private static void add(StringBuilder sql,List<Object> args,String clause,String value,boolean twice) {
@@ -55,11 +61,29 @@ public class AuditService {
     }
     private RowMapper<Entry> mapper() {
         return (r,n) -> {
-            try { return new Entry(r.getLong("id"),r.getTimestamp("occurred_at").toInstant().toString(),
+            try { return mask(r.getString("object_type"), r.getString("target_kind"), new Entry(r.getLong("id"),r.getTimestamp("occurred_at").toInstant().toString(),
                 r.getObject("actor_id",Long.class),r.getString("actor_username"),r.getString("actor_role"),
-                r.getString("action"),r.getString("object_type"),r.getString("object_id"),r.getString("object_label"),json.readValue(r.getString("changes"), new com.fasterxml.jackson.core.type.TypeReference<Map<String, Map<String, Object>>>() {}));
+                r.getString("action"),r.getString("object_type"),r.getString("object_id"),r.getString("object_label"),json.readValue(r.getString("changes"), new com.fasterxml.jackson.core.type.TypeReference<Map<String, Map<String, Object>>>() {})));
             } catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new java.sql.SQLException("Nhật ký không hợp lệ.",e);}
         };
+    }
+    /** Tên đăng nhập của tài khoản khách trong nhật ký tài khoản: 2 ký tự đầu + ***. */
+    private static Entry mask(String objectType, String targetKind, Entry e) {
+        if (!"ACCOUNT".equals(objectType) || "OWNER".equals(targetKind) || "STAFF".equals(targetKind)) return e;
+        Map<String, Map<String, Object>> changes = new LinkedHashMap<>();
+        e.changes().forEach((k, v) -> {
+            if ("ten_dang_nhap".equals(k)) {
+                Map<String, Object> m = new LinkedHashMap<>(v);
+                m.replaceAll((mk, mv) -> mv instanceof String str ? maskName(str) : mv);
+                changes.put(k, m);
+            } else changes.put(k, v);
+        });
+        return new Entry(e.id(), e.occurredAt(), e.actorId(), e.actorUsername(), e.actorRole(), e.action(),
+                e.objectType(), e.objectId(), maskName(e.objectLabel()), changes);
+    }
+    static String maskName(String name) {
+        if (name == null || name.isEmpty()) return name;
+        return name.substring(0, Math.min(2, name.length())) + "***";
     }
     @Transactional(readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public PageResponse<Entry> list(Filter filter,int page,int size) {
@@ -78,10 +102,21 @@ public class AuditService {
         if (isSystemAdminScope() && !SYSTEM_OBJECT_TYPES.contains(entry.objectType())) {
             throw new AppException(ErrorCode.ACCESS_DENIED, "Quản trị hệ thống chỉ xem được nhật ký hệ thống.");
         }
+        if (!isSystemAdminScope() && SecurityUtils.hasRole(RoleType.OWNER.name())) {
+            if ("SYSTEM_BACKUP".equals(entry.objectType()) || ("ACCOUNT".equals(entry.objectType())
+                    && !rows.isEmpty() && !ownerVisibleAccount(id))) {
+                throw new AppException(ErrorCode.ACCESS_DENIED, "Nhật ký này chỉ dành cho Quản trị hệ thống.");
+            }
+            return entry;
+        }
         if (!isSystemAdminScope() && BUSINESS_EXCLUDED_OBJECT_TYPES.contains(entry.objectType())) {
             throw new AppException(ErrorCode.ACCESS_DENIED, "Nhật ký hệ thống chỉ dành cho Quản trị hệ thống.");
         }
         return entry;
+    }
+    private boolean ownerVisibleAccount(long id) {
+        Long n = db.queryForObject("select count(*) from "+AUDIT_ROWS+" where id=? and target_kind in ('OWNER','STAFF')", Long.class, id);
+        return n != null && n > 0;
     }
     @Transactional(readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public String csv(Filter filter) {

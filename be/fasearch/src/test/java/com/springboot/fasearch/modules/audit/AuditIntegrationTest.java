@@ -113,6 +113,26 @@ class AuditIntegrationTest {
   assertThatThrownBy(()->service.detail(Long.MAX_VALUE)).hasMessageContaining("Không tìm thấy");
   assertThat(Permission.staffDefaults()).doesNotContain(Permission.AUDIT_VIEW);
  }
+ @Test void ownerSeesAccountAuditOfOwnerAndStaffOnlyAndSystemAdminSeesMaskedCustomerNames(){
+  String tag=UUID.randomUUID().toString().substring(0,8);
+  String staffName="nvaudit"+tag,customerName="khachaudit"+tag;
+  long staff=id("insert into tai_khoan(ten_dang_nhap,mat_khau,email,trang_thai,ma_vai_tro) values (?,'x',?,'ACTIVE',(select ma_vai_tro from vai_tro where ten_vai_tro='STAFF')) returning ma_tk",staffName,staffName+"@example.test");
+  long customer=id("insert into tai_khoan(ten_dang_nhap,mat_khau,email,trang_thai,ma_vai_tro) values (?,'x',?,'ACTIVE',(select ma_vai_tro from vai_tro where ten_vai_tro='CUSTOMER')) returning ma_tk",customerName,customerName+"@example.test");
+  var ownerRows=service.list(filter("ACCOUNT",null,tag),0,20).getContent();
+  assertThat(ownerRows).extracting(AuditService.Entry::objectId).contains(String.valueOf(staff)).doesNotContain(String.valueOf(customer));
+  long customerEntry=id("select id from activity_log where object_type='ACCOUNT' and object_id=?",String.valueOf(customer));
+  assertThatThrownBy(()->service.detail(customerEntry)).hasMessageContaining("Quản trị hệ thống");
+  assertThat(service.detail(id("select id from activity_log where object_type='ACCOUNT' and object_id=?",String.valueOf(staff))).objectLabel()).isEqualTo(staffName);
+  assertThat(service.list(filter("SYSTEM_BACKUP",null,null),0,20).getTotalElements()).isZero();
+  asSystemAdmin();
+  var sysRows=service.list(filter("ACCOUNT",null,String.valueOf(customer)),0,20).getContent();
+  assertThat(sysRows).hasSize(1);
+  assertThat(sysRows.getFirst().objectLabel()).isEqualTo(customerName.substring(0,2)+"***");
+  assertThat(sysRows.getFirst().changes().get("ten_dang_nhap").get("after")).isEqualTo(customerName.substring(0,2)+"***");
+  assertThat(service.csv(filter("ACCOUNT",null,String.valueOf(customer)))).doesNotContain(customerName);
+  assertThat(service.list(filter("ACCOUNT",null,customerName),0,20).getTotalElements()).isZero();
+  assertThat(service.list(filter("ACCOUNT",null,staffName),0,20).getContent()).extracting(AuditService.Entry::objectLabel).contains(staffName);
+ }
  @Test void auditRowsAreAppendOnly(){
   String label="immutable-"+UUID.randomUUID();categories.createCategory(new CategoryReq(label));long row=service.list(filter("CATEGORY",null,label),0,20).getContent().getFirst().id();
   assertThatThrownBy(()->db.update("update activity_log set action='UPDATE' where id=?",row)).hasMessageContaining("append-only");

@@ -140,13 +140,10 @@ class RoleAuthorizationWebTest {
         }
     }
 
-    /** Login account administration stays SYSTEM_ADMIN-only: OWNER, STAFF and CUSTOMER get 403. */
+    /** Account listing and deletion stay SYSTEM_ADMIN-only: OWNER, STAFF and CUSTOMER get 403. */
     @ParameterizedTest(name = "{0} {1}")
     @CsvSource(delimiter = '|', value = {
             "GET|/api/v1/auth/accounts",
-            "POST|/api/v1/auth/accounts",
-            "PATCH|/api/v1/auth/accounts/1",
-            "PUT|/api/v1/auth/accounts/1",
             "DELETE|/api/v1/auth/accounts/1"
     })
     void accountAdministrationStaysSystemAdminOnly(String method, String url) throws Exception {
@@ -154,6 +151,20 @@ class RoleAuthorizationWebTest {
         assertDenied(method, url, "STAFF");
         assertDenied(method, url, "CUSTOMER");
         assertNotEquals(403, status(method, url, "SYSTEM_ADMIN"));
+    }
+
+    /** Creating and editing internal accounts is open to OWNER too (the service limits what it may touch). */
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource(delimiter = '|', value = {
+            "POST|/api/v1/auth/accounts",
+            "PATCH|/api/v1/auth/accounts/1",
+            "PUT|/api/v1/auth/accounts/1"
+    })
+    void accountCreateAndEditAreSystemAdminOrOwner(String method, String url) throws Exception {
+        assertAllowed(method, url, "OWNER");
+        assertAllowed(method, url, "SYSTEM_ADMIN");
+        assertDenied(method, url, "STAFF");
+        assertDenied(method, url, "CUSTOMER");
     }
 
     /** Custom staff Role management stays PERM_ROLE_MANAGE (OWNER by default; SYSTEM_ADMIN, STAFF, CUSTOMER get 403). */

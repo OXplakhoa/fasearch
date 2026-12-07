@@ -97,6 +97,13 @@ public class SecurityConfig {
                         // 2. Nhóm quản trị hệ thống: CHỈ SYSTEM_ADMIN (tài khoản, sao lưu, sức khỏe hệ thống, thùng rác tài khoản)
                         .requestMatchers(HttpMethod.GET, PROGRESS_PATH).permitAll()
                         .requestMatchers("/api/v1/admin/system", "/api/v1/admin/system/**").hasRole(RoleType.SYSTEM_ADMIN.name())
+                        // Tạo / sửa tài khoản nội bộ cũng mở cho OWNER (service giới hạn đối tượng: chỉ OWNER và STAFF)
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/accounts")
+                                .hasAnyRole(RoleType.SYSTEM_ADMIN.name(), RoleType.OWNER.name())
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/auth/accounts/*")
+                                .hasAnyRole(RoleType.SYSTEM_ADMIN.name(), RoleType.OWNER.name())
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/auth/accounts/*")
+                                .hasAnyRole(RoleType.SYSTEM_ADMIN.name(), RoleType.OWNER.name())
                         .requestMatchers("/api/v1/auth/accounts", "/api/v1/auth/accounts/**").hasRole(RoleType.SYSTEM_ADMIN.name())
                         .requestMatchers("/api/v1/admin/trash/accounts", "/api/v1/admin/trash/accounts/**").hasRole(RoleType.SYSTEM_ADMIN.name())
 

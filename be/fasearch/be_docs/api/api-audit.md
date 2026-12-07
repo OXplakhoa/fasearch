@@ -5,7 +5,7 @@
 ## 1. Tra cứu nhật ký hoạt động (FR-A1-01)
 
 - **Endpoint:** `GET /api/v1/admin/audit`
-- **Quyền hạn:** `PERM_AUDIT_VIEW` (nhật ký nghiệp vụ, không gồm đối tượng `ACCOUNT`, `SYSTEM_BACKUP`) hoặc `SYSTEM_ADMIN` (chỉ đối tượng hệ thống `ACCOUNT`, `SYSTEM_BACKUP`, `AI_SYNC`; xem chi tiết đối tượng ngoài phạm vi trả 403). Thay đổi Vai trò và gán Vai trò ghi đối tượng `ROLE`, `ROLE_PERMISSION`, `USER_ROLE`.
+- **Quyền hạn:** `PERM_AUDIT_VIEW` (nhật ký nghiệp vụ, không gồm đối tượng `ACCOUNT`, `SYSTEM_BACKUP`) hoặc `OWNER` (thêm nhật ký `ACCOUNT` của tài khoản `OWNER`/`STAFF`, không có `SYSTEM_BACKUP`) hoặc `SYSTEM_ADMIN` (tên đăng nhập của tài khoản khách bị che thành 2 ký tự đầu + `***`; chỉ đối tượng hệ thống `ACCOUNT`, `SYSTEM_BACKUP`, `AI_SYNC`; xem chi tiết đối tượng ngoài phạm vi trả 403). Thay đổi Vai trò và gán Vai trò ghi đối tượng `ROLE`, `ROLE_PERMISSION`, `USER_ROLE`.
 - **Mô tả:** Nhật ký bất biến từ V33, mới nhất trước theo thời gian và ID. Bản ghi và thay đổi nghiệp vụ commit/rollback cùng transaction. Danh sách trường cho phép theo từng bảng; không lưu mật khẩu, token, email, điện thoại, địa chỉ, CCCD, ghi chú tự do hoặc phản hồi nhà cung cấp. Thao tác tự động không có phiên đăng nhập ghi SYSTEM; không suy đoán người thực hiện cho dữ liệu cũ. Phạm vi: sản phẩm/SKU/danh mục, đơn/trạng thái/hóa đơn/thu tiền, đổi trả/hoàn tiền, nhập/xuất/kiểm kê/tồn, khuyến mãi/Voucher, chính sách/phiên bản/giao dịch điểm, khách hàng/nhân sự/tài khoản/phân quyền và khôi phục.
 
 ### Request Body

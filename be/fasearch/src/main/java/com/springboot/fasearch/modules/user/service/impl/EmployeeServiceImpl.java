@@ -159,7 +159,7 @@ public class EmployeeServiceImpl implements EmployeeService {
             requireOwnerForAccountLink();
             account = accountRepository.findById(req.getAccountId())
                     .orElseThrow(() -> new AppException(ErrorCode.ACCOUNT_NOT_FOUND));
-            if (account.getRole() != null && account.getRole().getName() != RoleType.STAFF) {
+            if (account.getRole() == null || account.getRole().getName() != RoleType.STAFF) {
                 throw new AppException(ErrorCode.ACCESS_DENIED,
                         "Chỉ được liên kết tài khoản nhân viên (STAFF) vào hồ sơ nhân sự.");
             }
@@ -221,7 +221,7 @@ public class EmployeeServiceImpl implements EmployeeService {
                 requireOwnerForAccountLink();
                 Account account = accountRepository.findById(req.getAccountId())
                         .orElseThrow(() -> new AppException(ErrorCode.ACCOUNT_NOT_FOUND));
-                if (account.getRole() != null && account.getRole().getName() != RoleType.STAFF) {
+                if (account.getRole() == null || account.getRole().getName() != RoleType.STAFF) {
                     throw new AppException(ErrorCode.ACCESS_DENIED,
                             "Chỉ được liên kết tài khoản nhân viên (STAFF) vào hồ sơ nhân sự.");
                 }

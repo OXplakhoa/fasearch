@@ -97,7 +97,8 @@ class EmployeeAccountGuardTest {
     @Test
     void adminCanLinkAccountOnCreate() {
         loginAs("OWNER");
-        Account account = Account.builder().id(7L).build();
+        Account account = Account.builder().id(7L)
+                .role(com.springboot.fasearch.modules.auth.entity.Role.builder().name(com.springboot.fasearch.common.enums.RoleType.STAFF).build()).build();
         Employee entity = Employee.builder().build();
         when(employeeRepository.findByPhoneNumber("0900000001")).thenReturn(Optional.empty());
         when(employeeRepository.findByCccd("012345678901")).thenReturn(Optional.empty());
@@ -274,5 +275,23 @@ class EmployeeAccountGuardTest {
         service.updateEmployee(1L, EmployeeUpdateReq.builder().unlinkAccount(true).build());
         assertEquals(null, employee.getAccount());
         assertEquals(AccountStatus.ACTIVE, current.getStatus() == null ? AccountStatus.ACTIVE : current.getStatus());
+    }
+
+    @Test
+    void accountWithoutRoleIsNotLinkableOnCreateOrUpdate() {
+        loginAs("OWNER");
+        Account noRole = Account.builder().id(9L).build();
+        when(employeeRepository.findByPhoneNumber("0900000001")).thenReturn(Optional.empty());
+        when(employeeRepository.findByCccd("012345678901")).thenReturn(Optional.empty());
+        when(accountRepository.findById(9L)).thenReturn(Optional.of(noRole));
+        AppException create = assertThrows(AppException.class, () -> service.createEmployee(createReq(9L)));
+        assertEquals(ErrorCode.ACCESS_DENIED, create.getErrorCode());
+
+        Employee existing = Employee.builder().id(4L).build();
+        when(employeeRepository.findById(4L)).thenReturn(Optional.of(existing));
+        AppException update = assertThrows(AppException.class,
+                () -> service.updateEmployee(4L, EmployeeUpdateReq.builder().accountId(9L).build()));
+        assertEquals(ErrorCode.ACCESS_DENIED, update.getErrorCode());
+        verify(employeeRepository, never()).save(any());
     }
 }

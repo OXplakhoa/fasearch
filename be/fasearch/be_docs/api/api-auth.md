@@ -204,8 +204,8 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
 ## 5. Thêm mới tài khoản nội bộ (FR-02)
 
 - **Endpoint:** `POST /api/v1/auth/accounts`
-- **Quyền hạn:** `SYSTEM_ADMIN`
-- **Mô tả:** Quản trị hệ thống khởi tạo tài khoản nội bộ: nhân viên (`STAFF`), Chủ cửa hàng (`OWNER`) hoặc Quản trị hệ thống (`SYSTEM_ADMIN`). Việc gán Vai trò cho nhân viên do `OWNER` thực hiện ở mục 16.
+- **Quyền hạn:** `SYSTEM_ADMIN` hoặc `OWNER`
+- **Mô tả:** Quản trị hệ thống khởi tạo tài khoản nội bộ: nhân viên (`STAFF`), Chủ cửa hàng (`OWNER`) hoặc Quản trị hệ thống (`SYSTEM_ADMIN`). Tạo `OWNER` chỉ được khi chưa có `OWNER` hoạt động nào (khởi tạo ban đầu, do `SYSTEM_ADMIN`); sau đó chỉ `OWNER` được tạo `OWNER` khác (`403 ACCESS_DENIED`). `OWNER` không tạo được `SYSTEM_ADMIN`. Việc gán Vai trò cho nhân viên do `OWNER` thực hiện ở mục 16.
 
 ### Request Body
 ```json
@@ -254,7 +254,7 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
 ## 6. Cập nhật tài khoản (FR-03)
 
 - **Endpoint:** `PUT /api/v1/auth/accounts/{id}` (hoặc `PATCH`)
-- **Quyền hạn:** `SYSTEM_ADMIN`
+- **Quyền hạn:** `SYSTEM_ADMIN` hoặc `OWNER` (`OWNER` chỉ sửa được tài khoản `OWNER` và `STAFF`)
 - **Mô tả:** Cập nhật email, trạng thái tài khoản, vai trò hoặc đặt lại mật khẩu; chỉ các trường được gửi lên mới đổi.
 
 ### Path Params
@@ -276,7 +276,8 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
 | :--- | :--- | :---: | :--- |
 | `email` | String | Không | Định dạng Email, duy nhất |
 | `status` | String | Không | `ACTIVE`, `INACTIVE`, `LOCKED`, `DELETED` |
-| `role` | String | Không | `SYSTEM_ADMIN`, `OWNER`, `STAFF` (service từ chối `CUSTOMER`). Đổi sang tầng khác `STAFF` sẽ xóa các Vai trò đã gán cho tài khoản |
+| `role` | String | Không | `SYSTEM_ADMIN`, `OWNER`, `STAFF` (từ chối mọi đổi tầng từ hoặc sang `CUSTOMER`: `403`). Đổi sang tầng khác `STAFF` sẽ xóa các Vai trò đã gán cho tài khoản |
+- **Quy tắc quản trị (403 `ACCESS_DENIED`):** không đặt `newPassword` cho tài khoản `CUSTOMER` (khách dùng quên mật khẩu); nâng tài khoản lên `OWNER` hoặc đặt lại mật khẩu của `OWNER` chỉ khi chưa có `OWNER` hoạt động nào, sau đó chỉ `OWNER` được làm (`OWNER` vẫn đặt lại được mật khẩu `STAFF`). Mọi `newPassword` do quản trị đặt đều tăng `token_version`, nên phiên đang mở của tài khoản đó hết hiệu lực.
 | `newPassword` | String | Không | Tối thiểu 6 ký tự |
 
 ### Response Thành công (HTTP 200 OK)
@@ -744,7 +745,7 @@ Bảng endpoint → quyền. "KH hoặc" = endpoint dùng chung: khách hàng v�
 | `POST /api/v1/admin/trash/{products,variants,categories,customers,employees}/{id}/restore` | `TRASH_RESTORE` (hồ sơ nhân sự của `SYSTEM_ADMIN` không khôi phục được; của `OWNER` chỉ `OWNER` khôi phục) |
 | `GET /api/v1/admin/system/health`, `GET /api/v1/admin/system/backups`, `POST /api/v1/admin/system/backups`, `GET /api/v1/admin/system/backups/restore-status?operationId=…`, `GET /api/v1/admin/system/backups/{id}`, `GET /api/v1/admin/system/backups/{id}/download`, `POST /api/v1/admin/system/backups/{id}/restore`, `DELETE /api/v1/admin/system/backups/{id}` | Chỉ `SYSTEM_ADMIN` (xem [api-system.md](./api-system.md)) |
 
-Tầng URL (`SecurityConfig`) kiểm tra theo `PERM_*` (không còn `hasAnyRole(ADMIN, STAFF)`): mỗi nhóm đường dẫn nghiệp vụ yêu cầu ít nhất một quyền tương ứng; `/api/v1/auth/accounts/**`, `/api/v1/admin/system/**` và `/api/v1/admin/trash/accounts/**` yêu cầu `ROLE_SYSTEM_ADMIN`; `/api/v1/auth/roles/**` yêu cầu `PERM_ROLE_MANAGE`. `@PreAuthorize` ở từng endpoint kiểm tra lại quyền chi tiết.
+Tầng URL (`SecurityConfig`) kiểm tra theo `PERM_*` (không còn `hasAnyRole(ADMIN, STAFF)`): mỗi nhóm đường dẫn nghiệp vụ yêu cầu ít nhất một quyền tương ứng; `/api/v1/auth/accounts/**` (riêng `POST` và `PUT/PATCH` còn mở cho `OWNER`), `/api/v1/admin/system/**` và `/api/v1/admin/trash/accounts/**` yêu cầu `ROLE_SYSTEM_ADMIN`; `/api/v1/auth/roles/**` yêu cầu `PERM_ROLE_MANAGE`. `@PreAuthorize` ở từng endpoint kiểm tra lại quyền chi tiết.
 
 ---
 
@@ -784,6 +785,8 @@ Không thêm permission code; xem [api-notification.md](./api-notification.md).
 Các endpoint `/api/v1/auth/roles/**` yêu cầu `PERM_ROLE_MANAGE` (mặc định chỉ `OWNER`). `SYSTEM_ADMIN` và `STAFF` không có quyền này nhận **HTTP 403**. Thay đổi Vai trò được ghi vào nhật ký hoạt động (trigger `capture_activity` trên `roles`, `role_permissions`, `user_roles`; đối tượng `ROLE`, `ROLE_PERMISSION`, `USER_ROLE`, kèm người thao tác).
 
 ### 16.1 Danh mục quyền
+
+`ROLE_MANAGE` là quyền chỉ của `OWNER`: không có trong danh mục này, bị từ chối (`400 INVALID_REQUEST`) khi tạo/sửa Vai trò, và bị bỏ qua cho `STAFF` dù còn dòng cũ trong DB. Người không phải `OWNER` không tự đổi Vai trò của chính mình (`403`).
 
 - **Endpoint:** `GET /api/v1/auth/roles/permissions-catalog`
 - **Mô tả:** Danh mục quyền theo nhóm (mục 15), dùng để dựng bảng tích chọn.
@@ -864,7 +867,7 @@ Các endpoint `/api/v1/auth/roles/**` yêu cầu `PERM_ROLE_MANAGE` (mặc đị
 
 ### Di chuyển dữ liệu V60
 
-`V60__two_tier_roles.sql`: `SYSTEM_ADMIN` thành `SYSTEM_ADMIN`; thêm `OWNER`; tạo `roles`, `role_permissions`, `user_roles`; seed 4 Vai trò mẫu; mọi tài khoản `STAFF` hiện có được gán Vai trò "Quản lý cửa hàng" chứa đúng bộ quyền `quyen_vai_tro` cũ của `STAFF`. Không có tài khoản `OWNER` sau migration: `SYSTEM_ADMIN` tạo tài khoản `OWNER` (mục 5). Bảng cũ `quyen_vai_tro` được giữ, không còn được đọc. Seed phát triển `V60_1__seed_demo_owner.sql` tạo tài khoản mẫu `owner` chỉ khi tài khoản mẫu `admin` còn mật khẩu seed.
+`V60__two_tier_roles.sql`: `SYSTEM_ADMIN` thành `SYSTEM_ADMIN`; thêm `OWNER`; tạo `roles`, `role_permissions`, `user_roles`; seed 4 Vai trò mẫu; mọi tài khoản `STAFF` hiện có được gán Vai trò "Quản lý cửa hàng" chứa đúng bộ quyền `quyen_vai_tro` cũ của `STAFF`. Không có tài khoản `OWNER` sau migration: `SYSTEM_ADMIN` tạo tài khoản `OWNER` (mục 5). Bảng cũ `quyen_vai_tro` được giữ, không còn được đọc. Chủ cửa hàng mẫu `owner` không còn là migration Flyway: `DemoOwnerSeeder` (script `db/seed-demo-owner/demo_owner.sql`) chỉ chạy khi `FASEARCH_SEED_DEMO_OWNER=true` (mặc định `false`), idempotent và chỉ chèn khi tài khoản mẫu `admin` còn mật khẩu seed.
 
 ---
 

@@ -216,9 +216,15 @@ class RolePermissionPostgresIntegrationTest {
                 "password", "SecretPass@123",
                 "email", "owner_" + uniq + "@fasearch.invalid",
                 "role", "OWNER"));
-        Resp created = call(sysAdmin, "POST", "/api/v1/auth/accounts", body);
-        assertThat(created.status()).as(created.body()).isEqualTo(201);
-        assertThat(json.readTree(created.body()).path("result").path("role").asText()).isEqualTo("OWNER");
+        // An active OWNER already exists (it_owner): System Admin may no longer create one, only an Owner may.
+        assertThat(call(sysAdmin, "POST", "/api/v1/auth/accounts", body).status()).isEqualTo(403);
+        Resp created = call(owner, "POST", "/api/v1/auth/accounts", body);
+        try {
+            assertThat(created.status()).as(created.body()).isEqualTo(201);
+            assertThat(json.readTree(created.body()).path("result").path("role").asText()).isEqualTo("OWNER");
+        } finally {
+            jdbc.update("delete from tai_khoan where ten_dang_nhap = ?", "owner_" + uniq);
+        }
 
         // Owner cannot call system health or account endpoints
         assertThat(call(owner, "GET", "/api/v1/auth/accounts", null).status()).isEqualTo(403);

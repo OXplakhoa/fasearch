@@ -128,6 +128,10 @@ public enum Permission {
             new LinkedHashSet<>(List.of(
                     SOURCING_HANDLE, QUOTE_APPROVE, CATALOG_ENRICH_REVIEW, TRANSLATION_EDIT, ROLE_MANAGE)));
 
+    /** Quyền chỉ OWNER có: không đưa vào Vai trò nhân viên, resolver bỏ qua cho STAFF dù DB có dòng cũ. */
+    public static final Set<Permission> OWNER_ONLY = Collections.unmodifiableSet(
+            new LinkedHashSet<>(List.of(ROLE_MANAGE)));
+
     /** Quyền chờ các module đang phát triển (chưa gắn endpoint trên BE). */
     public static final Set<Permission> RESERVED_FOR_UPCOMING_MODULES = Collections.unmodifiableSet(
             new LinkedHashSet<>(List.of(

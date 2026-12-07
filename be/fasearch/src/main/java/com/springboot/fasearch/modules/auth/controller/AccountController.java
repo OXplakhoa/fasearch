@@ -55,7 +55,7 @@ public class AccountController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @PreAuthorize("hasAnyRole('SYSTEM_ADMIN','OWNER')")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<AccountInfoRes> createInternalAccount(@Valid @RequestBody AccountCreateReq req) {
         AccountInfoRes result = authService.createInternalAccount(req);
@@ -63,7 +63,7 @@ public class AccountController {
     }
 
     @RequestMapping(value = "/{id}", method = {RequestMethod.PATCH, RequestMethod.PUT})
-    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @PreAuthorize("hasAnyRole('SYSTEM_ADMIN','OWNER')")
     @ResponseStatus(HttpStatus.OK)
     public ApiResponse<AccountInfoRes> updateAccount(
             @PathVariable Long id,

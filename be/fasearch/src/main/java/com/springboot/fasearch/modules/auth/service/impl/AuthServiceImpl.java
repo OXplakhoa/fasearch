@@ -377,6 +377,12 @@ public class AuthServiceImpl implements AuthService {
             throw new AppException(ErrorCode.INVALID_REQUEST,
                     "Chỉ được tạo tài khoản nội bộ (STAFF, OWNER, SYSTEM_ADMIN).");
         }
+        if (targetRoleType == RoleType.SYSTEM_ADMIN && SecurityUtils.hasRole(RoleType.OWNER.name())) {
+            throw new AppException(ErrorCode.ACCESS_DENIED, "Chủ cửa hàng không tạo tài khoản Quản trị hệ thống.");
+        }
+        if (targetRoleType == RoleType.OWNER) {
+            requireOwnerOrBootstrap();
+        }
         Role role = roleRepository.findByName(targetRoleType)
                 .orElseThrow(() -> new AppException(ErrorCode.ROLE_NOT_FOUND));
 
@@ -397,11 +403,44 @@ public class AuthServiceImpl implements AuthService {
         return created;
     }
 
+    /** Tạo/nâng/đặt lại mật khẩu OWNER: chỉ OWNER, trừ khi chưa có OWNER hoạt động nào (khởi tạo ban đầu). */
+    private void requireOwnerOrBootstrap() {
+        if (SecurityUtils.hasRole(RoleType.OWNER.name())) {
+            return;
+        }
+        if (accountRepository.countByRole_NameAndStatusAndIsDeletedFalse(RoleType.OWNER, AccountStatus.ACTIVE) > 0L) {
+            throw new AppException(ErrorCode.ACCESS_DENIED,
+                    "Đã có Chủ cửa hàng: chỉ Chủ cửa hàng được tạo, nâng quyền hoặc đặt lại mật khẩu Chủ cửa hàng.");
+        }
+    }
+
     @Override
     @Transactional
     public AccountInfoRes updateAccount(Long id, AccountUpdateReq req) {
         Account account = accountRepository.findById(id)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+
+        RoleType currentKind = account.getRole() != null ? account.getRole().getName() : null;
+        boolean actorIsOwner = SecurityUtils.hasRole(RoleType.OWNER.name());
+        if (actorIsOwner && currentKind != RoleType.OWNER && currentKind != RoleType.STAFF) {
+            throw new AppException(ErrorCode.ACCESS_DENIED,
+                    "Chủ cửa hàng chỉ quản lý tài khoản Chủ cửa hàng và Nhân viên.");
+        }
+        if (actorIsOwner && req.getRole() == RoleType.SYSTEM_ADMIN) {
+            throw new AppException(ErrorCode.ACCESS_DENIED, "Chủ cửa hàng không nâng tài khoản lên Quản trị hệ thống.");
+        }
+        if (req.getRole() != null && req.getRole() != currentKind
+                && (currentKind == RoleType.CUSTOMER || req.getRole() == RoleType.CUSTOMER)) {
+            throw new AppException(ErrorCode.ACCESS_DENIED, "Không thể đổi tầng của hoặc sang tài khoản khách hàng.");
+        }
+        if (StringUtils.hasText(req.getNewPassword()) && currentKind == RoleType.CUSTOMER) {
+            throw new AppException(ErrorCode.ACCESS_DENIED,
+                    "Không đặt mật khẩu cho tài khoản khách hàng; khách dùng chức năng quên mật khẩu.");
+        }
+        if ((req.getRole() == RoleType.OWNER && currentKind != RoleType.OWNER)
+                || (StringUtils.hasText(req.getNewPassword()) && currentKind == RoleType.OWNER)) {
+            requireOwnerOrBootstrap();
+        }
 
         // Tự bảo vệ ở BE (không chỉ ở BFF): Quản trị viên không tự đổi vai trò hay trạng thái của chính mình,
         // để không tự khóa mình hoặc tự hạ quyền làm hệ thống mất Quản trị viên đang hoạt động.
@@ -457,6 +496,8 @@ public class AuthServiceImpl implements AuthService {
 
         if (StringUtils.hasText(req.getNewPassword())) {
             account.setPassword(passwordEncoder.encode(req.getNewPassword()));
+            // Mật khẩu do quản trị đặt: mọi phiên đang mở phải chết.
+            account.setTokenVersion(account.getTokenVersion() == null ? 1L : account.getTokenVersion() + 1);
         }
 
         Account updated = accountRepository.save(account);

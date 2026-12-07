@@ -168,6 +168,38 @@ class StaffRoleServiceTest {
     @Test
     void catalogGroupsContainAllCatalogPermissions() {
         long count = service.catalog().stream().mapToLong(g -> g.permissions().size()).sum();
-        assertEquals(Permission.values().length, count);
+        assertEquals(Permission.values().length - Permission.OWNER_ONLY.size(), count);
+    }
+
+    @Test
+    void roleManageIsOwnerOnlyEverywhereForRoles() {
+        assertTrue(service.catalog().stream().flatMap(g -> g.permissions().stream())
+                .noneMatch(item -> "ROLE_MANAGE".equals(item.code())));
+        when(staffRoleRepository.findRoleById(5L))
+                .thenReturn(Optional.of(new RoleRow(5L, "Custom", null, false, 1L, Instant.now(), Instant.now())));
+        AppException update = assertThrows(AppException.class, () -> service.updateRole(5L,
+                new StaffRoleUpdateReq("Custom 2", null, List.of("REPORT_VIEW", "ROLE_MANAGE"))));
+        assertEquals(ErrorCode.INVALID_REQUEST, update.getErrorCode());
+        StaffRoleCreateReq create = new StaffRoleCreateReq();
+        create.setName("Giả owner");
+        create.setPermissions(List.of("ROLE_MANAGE"));
+        assertThrows(AppException.class, () -> service.createRole(create));
+        verify(staffRoleRepository, never()).insertRole(anyString(), any(), anyBoolean());
+        verify(staffRoleRepository, never()).replaceRolePermissions(anyLong(), any());
+
+        // stale row for STAFF is ignored by the resolver and by role/account views
+        Account staff = Account.builder().id(30L).role(Role.builder().name(RoleType.STAFF).build()).build();
+        when(staffRoleRepository.findPermissionCodesByAccountId(30L)).thenReturn(List.of("REPORT_VIEW", "ROLE_MANAGE"));
+        assertEquals(Set.of(Permission.REPORT_VIEW), resolver.permissionsOf(staff));
+    }
+
+    @Test
+    void nonOwnerCannotChangeOwnRoleAssignments() {
+        Account staff = Account.builder().id(23L).username("staff1")
+                .role(Role.builder().name(RoleType.STAFF).build()).build();
+        when(accountRepository.findById(23L)).thenReturn(Optional.of(staff));
+        AppException e = assertThrows(AppException.class, () -> service.assignAccountRoles(23L, List.of(), "staff1"));
+        assertEquals(ErrorCode.ACCESS_DENIED, e.getErrorCode());
+        verify(staffRoleRepository, never()).replaceUserRoles(anyLong(), any(), any());
     }
 }

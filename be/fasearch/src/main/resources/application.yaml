@@ -77,6 +77,9 @@ shipping:
     cap: 150000
 
 fasearch:
+  seed:
+    # Chủ cửa hàng mẫu (demo/dev). Mặc định tắt; bật bằng FASEARCH_SEED_DEMO_OWNER=true
+    demo-owner: ${FASEARCH_SEED_DEMO_OWNER:false}
   backup:
     dir: ${FASEARCH_BACKUP_DIR:/var/lib/fasearch/backups}
     pg-dump-bin: ${FASEARCH_PG_DUMP_BIN:/usr/bin/pg_dump}

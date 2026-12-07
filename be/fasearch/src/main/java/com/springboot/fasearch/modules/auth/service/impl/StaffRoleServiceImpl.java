@@ -55,6 +55,9 @@ public class StaffRoleServiceImpl implements StaffRoleService {
             grouped.put(g, new ArrayList<>());
         }
         for (Permission p : Permission.values()) {
+            if (Permission.OWNER_ONLY.contains(p)) {
+                continue;
+            }
             grouped.get(p.group()).add(new PermissionCatalogGroupRes.PermissionItem(p.name(), p.label()));
         }
         return Arrays.stream(Permission.Group.values())
@@ -225,6 +228,10 @@ public class StaffRoleServiceImpl implements StaffRoleService {
                 throw new AppException(ErrorCode.ROLE_NOT_FOUND, "Một hoặc nhiều vai trò không tồn tại.");
             }
         }
+        if (!SecurityUtils.hasRole(RoleType.OWNER.name()) && actorUsername != null
+                && actorUsername.equals(account.getUsername())) {
+            throw new AppException(ErrorCode.ACCESS_DENIED, "Không thể tự đổi vai trò của chính mình.");
+        }
         Long actorId = StringUtils.hasText(actorUsername)
                 ? accountRepository.findByUsername(actorUsername).map(Account::getId).orElse(null)
                 : null;
@@ -303,6 +310,9 @@ public class StaffRoleServiceImpl implements StaffRoleService {
         for (String code : codes) {
             Permission.fromCode(code).ifPresentOrElse(out::add, () -> unknown.add(String.valueOf(code)));
         }
+        if (out.stream().anyMatch(Permission.OWNER_ONLY::contains)) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Quyền này chỉ dành cho Chủ cửa hàng, không đưa vào vai trò.");
+        }
         if (!unknown.isEmpty()) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Mã quyền không hợp lệ: " + String.join(", ", unknown));
         }
@@ -313,7 +323,7 @@ public class StaffRoleServiceImpl implements StaffRoleService {
         Set<Permission> out = EnumSet.noneOf(Permission.class);
         if (codes != null) {
             for (String code : codes) {
-                Permission.fromCode(code).ifPresent(out::add);
+                Permission.fromCode(code).filter(p -> !Permission.OWNER_ONLY.contains(p)).ifPresent(out::add);
             }
         }
         return out;

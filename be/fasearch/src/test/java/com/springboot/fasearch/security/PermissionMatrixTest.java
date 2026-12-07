@@ -49,13 +49,14 @@ import org.springframework.web.bind.annotation.RestController;
  */
 class PermissionMatrixTest {
 
-    enum Kind { PERM_ALL, PERM_ANY, SHARED_ANY, SYSTEM_ADMIN_ONLY, OWNER_ONLY, SYSTEM_OR_PERM, CUSTOMER_ONLY, OPEN }
+    enum Kind { PERM_ALL, PERM_ANY, SHARED_ANY, SYSTEM_ADMIN_ONLY, SYSTEM_OR_OWNER, OWNER_ONLY, SYSTEM_OR_PERM, CUSTOMER_ONLY, OPEN }
 
     record Rule(Kind kind, Set<Permission> perms) {
         static Rule all(Permission... p) { return new Rule(Kind.PERM_ALL, EnumSet.copyOf(Arrays.asList(p))); }
         static Rule any(Permission... p) { return new Rule(Kind.PERM_ANY, EnumSet.copyOf(Arrays.asList(p))); }
         static Rule shared(Permission... p) { return new Rule(Kind.SHARED_ANY, EnumSet.copyOf(Arrays.asList(p))); }
         static Rule systemAdmin() { return new Rule(Kind.SYSTEM_ADMIN_ONLY, EnumSet.noneOf(Permission.class)); }
+        static Rule systemOrOwner() { return new Rule(Kind.SYSTEM_OR_OWNER, EnumSet.noneOf(Permission.class)); }
         static Rule ownerOnly() { return new Rule(Kind.OWNER_ONLY, EnumSet.noneOf(Permission.class)); }
         static Rule systemOr(Permission... p) { return new Rule(Kind.SYSTEM_OR_PERM, EnumSet.copyOf(Arrays.asList(p))); }
         static Rule customer() { return new Rule(Kind.CUSTOMER_ONLY, EnumSet.noneOf(Permission.class)); }
@@ -247,8 +248,8 @@ class PermissionMatrixTest {
 
         // ---- Tài khoản đăng nhập & quản trị hệ thống: CHỈ SYSTEM_ADMIN
         put("GET /api/v1/auth/accounts", Rule.systemAdmin());
-        put("POST /api/v1/auth/accounts", Rule.systemAdmin());
-        put("PATCH/PUT /api/v1/auth/accounts/{id}", Rule.systemAdmin());
+        put("POST /api/v1/auth/accounts", Rule.systemOrOwner());
+        put("PATCH/PUT /api/v1/auth/accounts/{id}", Rule.systemOrOwner());
         put("DELETE /api/v1/auth/accounts/{id}", Rule.systemAdmin());
         put("GET /api/v1/admin/system/health", Rule.systemAdmin());
         put("GET /api/v1/admin/system/backups", Rule.systemAdmin());
@@ -384,6 +385,12 @@ class PermissionMatrixTest {
                 case SYSTEM_ADMIN_ONLY -> {
                     assertTrue(granted(e, TestAuthorities.systemAdmin()), "SYSTEM_ADMIN");
                     assertFalse(granted(e, TestAuthorities.owner()), "OWNER không vào mục hệ thống");
+                    assertFalse(granted(e, TestAuthorities.staffAllExcept()), "Nhân viên có MỌI quyền vẫn bị từ chối");
+                    assertFalse(granted(e, TestAuthorities.customer()), "khách hàng");
+                }
+                case SYSTEM_OR_OWNER -> {
+                    assertTrue(granted(e, TestAuthorities.systemAdmin()), "SYSTEM_ADMIN");
+                    assertTrue(granted(e, TestAuthorities.owner()), "OWNER (service giới hạn đối tượng)");
                     assertFalse(granted(e, TestAuthorities.staffAllExcept()), "Nhân viên có MỌI quyền vẫn bị từ chối");
                     assertFalse(granted(e, TestAuthorities.customer()), "khách hàng");
                 }
