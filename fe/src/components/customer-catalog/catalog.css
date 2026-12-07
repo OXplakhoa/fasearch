@@ -1050,3 +1050,4 @@ html[data-motion="off"] .catPage .cat-buybar { transition: none; }
   .catPage .cat-product-card[data-just-viewed="true"] .cat-product-photo { animation: none; box-shadow: 0 0 0 3px var(--st-brand, #3730d8); }
 }
 html[data-motion="off"] .catPage .cat-product-card[data-just-viewed="true"] .cat-product-photo { animation: none; box-shadow: 0 0 0 3px var(--st-brand, #3730d8); }
+.catPage .cat-filter-option:has(input[type="checkbox"])[data-active="true"] { font-weight: 600; }

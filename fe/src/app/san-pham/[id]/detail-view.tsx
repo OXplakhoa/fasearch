@@ -10,6 +10,8 @@ import { addLocalLineCapped, buyNowCheckoutHref, clearBuyNowIntent, writeBuyNowI
 import { PriceTag } from "@/components/storefront/price-tag";
 import { SaleBadge } from "@/components/promo/sale-price";
 import { SizeGuide, sizeGuideFor } from "./size-guide";
+import { SizeChartSheet } from "./size-chart-sheet";
+import { specGroups } from "@/lib/catalog-enrichment";
 import { DeliveryEstimate } from "./delivery-estimate";
 import { PdpSaleNote } from "./pdp-sale-note";
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
@@ -912,6 +914,8 @@ export function DetailView({
   const colors = selection.colors;
   const sizesForColor = selection.sizes;
   const guide = sizeGuideFor(product?.categoryName, product?.categoryNameEn, sizesForColor);
+  // A real brand x category chart replaces the generic guide; size advice only exists with a chart.
+  const sizeSheet = product?.hasSizeChart ? <SizeChartSheet productId={product.id} /> : guide ? <SizeGuide kind={guide} /> : null;
   // Nhãn trục trung thực: mau_sac đôi khi mang chữ nguồn không phải màu
   // (đặt cọc/đặt hàng) — khi đó nhãn trung tính, không bao giờ hiện "Màu".
   const optionPrompt = (label: string) => {
@@ -1309,7 +1313,7 @@ export function DetailView({
                 >
                   <div className="pdSizeHead">
                     <h2 id="pdp-size-label">{sizeAxisLabel} <span>{size || t("Chọn")}</span></h2>
-                    {guide ? <SizeGuide kind={guide} /> : null}
+                    {sizeSheet}
                   </div>
                   <div className="cat-option-options">
                     {sizesForColor.map((option) => {
@@ -1337,10 +1341,10 @@ export function DetailView({
                   </p>
                   {lowNote ? <p className="cat-low-note" role="status">{t.text(lowNote)}</p> : null}
                 </div>
-              ) : guide || lowNote ? (
+              ) : sizeSheet || lowNote ? (
                 <div className="pdSizeHead">
                   {lowNote ? <p className="cat-low-note" role="status">{t.text(lowNote)}</p> : null}
-                  {guide ? <SizeGuide kind={guide} /> : null}
+                  {sizeSheet}
                 </div>
               ) : null}
 
@@ -1468,7 +1472,8 @@ export function DetailView({
                     {product.material ? (<div><dt>{t("Chất liệu")}</dt><dd>{product.material}</dd></div>) : null}
                     {product.style ? (<div><dt>{t("Kiểu dáng")}</dt><dd>{product.style}</dd></div>) : null}
                     {product.brandName ? (<div><dt>{t("pdp.brand")}</dt><dd>{product.brandName}</dd></div>) : null}
-                    {!categoryLabel && !product.material && !product.style && !product.brandName && !product.description ? (
+                    {specGroups(product.attributes).map(([code, label, values]) => (<div key={code}><dt>{label}</dt><dd>{values}</dd></div>))}
+                    {!categoryLabel && !product.material && !product.style && !product.brandName && !product.description && !product.attributes?.length ? (
                       <div><dt>{t("Thông tin")}</dt><dd>{t("Chưa có thông tin bổ sung.")}</dd></div>
                     ) : null}
                   </dl>

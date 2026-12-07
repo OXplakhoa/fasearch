@@ -49,7 +49,8 @@ class DemoReadOnlyFilterTest {
             "POST /api/v1/cart/quote",
             "POST /api/v1/orders/calculate-shipping-fee",
             "POST /api/v1/payments/calculate",
-            "POST /api/v1/orders/pos/{orderId}/quote"
+            "POST /api/v1/orders/pos/{orderId}/quote",
+            "POST /api/v1/products/{id}/size-advice"
     );
 
     private static final Set<String> BLOCKED_GETS = Set.of(

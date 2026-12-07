@@ -663,8 +663,8 @@ Danh mục mã quyền (nhóm → mã: nhãn):
 | Sản phẩm | `PRODUCT_IMPORT` | Import sản phẩm (CSV, đường dẫn) |
 | Sản phẩm | `CATEGORY_MANAGE` | Thêm, sửa, xóa danh mục |
 | Sản phẩm | `REVIEW_MODERATE` | Xem, ẩn/hiện và phản hồi đánh giá |
-| Sản phẩm | `CATALOG_ENRICH_REVIEW` | Duyệt làm giàu danh mục (chưa gắn endpoint) |
-| Sản phẩm | `TRANSLATION_EDIT` | Sửa bản dịch sản phẩm (chưa gắn endpoint) |
+| Sản phẩm | `CATALOG_ENRICH_REVIEW` | Duyệt, nhập và xếp hàng làm giàu thuộc tính danh mục |
+| Sản phẩm | `TRANSLATION_EDIT` | Sửa và xếp hàng dịch sản phẩm |
 | Tìm hàng & Báo giá | `SOURCING_HANDLE` / `QUOTE_APPROVE` | Xử lý yêu cầu tìm hàng / Duyệt báo giá (chưa gắn endpoint) |
 | Kho | `INVENTORY_VIEW` | Xem tồn kho, phiếu và kiểm kê |
 | Kho | `INVENTORY_RECEIPT_CREATE` | Tạo phiếu nhập, phiếu xuất |
@@ -720,6 +720,10 @@ Bảng endpoint → quyền. "KH hoặc" = endpoint dùng chung: khách hàng v�
 | `GET /api/v1/admin/products/{productId}/ai-sync` | `PRODUCT_VIEW` hoặc `SYSTEM_ADMIN` |
 | `POST .../drafts/{draftId}/publish`, `POST /api/v1/admin/products/{productId}/unpublish` | `PRODUCT_PUBLISH` |
 | `POST /api/v1/admin/products/{productId}/ai-sync/retry`, `POST /api/v1/admin/products/ai-sync/reindex` | `PRODUCT_PUBLISH` hoặc `SYSTEM_ADMIN` |
+| `GET /api/v1/admin/catalog/taxonomy`, `GET .../catalog/ai-jobs`, `GET .../catalog/products/{productId}/attributes`, `GET .../catalog/products/{productId}/translations`, `GET /api/v1/admin/size-charts[/{id}]` | `PRODUCT_VIEW` |
+| `PUT .../catalog/products/{productId}/attributes`, `POST .../attributes/{attributeCode}/accept`, `POST .../attributes/accept-all`, `POST .../products/{productId}/enrichment/enqueue`, `POST .../catalog/enrichment/import[/raw]` | `CATALOG_ENRICH_REVIEW` |
+| `PUT .../catalog/products/{productId}/translations/{lang}`, `POST .../translations/enqueue`, `POST .../catalog/translations/enqueue-all` | `TRANSLATION_EDIT` |
+| `POST/PUT/DELETE /api/v1/admin/size-charts[/{id}]` | `PRODUCT_EDIT` |
 | `POST /api/v1/admin/products/import-url`, `POST /api/v1/admin/csv/products/import`, `GET /api/v1/admin/csv/products/template` | `PRODUCT_IMPORT` |
 | `POST /api/v1/categories`, `PUT/PATCH/DELETE /api/v1/categories/{id}` | `CATEGORY_MANAGE` |
 | `GET /api/v1/admin/reviews`, `PATCH /api/v1/admin/reviews/{reviewId}/visibility`, `PUT/DELETE /api/v1/admin/reviews/{reviewId}/reply` | `REVIEW_MODERATE` |

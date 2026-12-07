@@ -240,6 +240,8 @@ Phản hồi danh mục và sản phẩm có `categoryNameEn` (String hoặc `nu
 | `status` | String | Không | `DRAFT`, `ACTIVE`, `OUT_OF_STOCK`, `DISCONTINUED` |
 | `brand` | String | Không | Lọc theo slug thương hiệu |
 | `brandId` | Long | Không | Lọc theo ID thương hiệu |
+| `attr` | String (lặp lại) | Không | Lọc theo thuộc tính catalog dạng `mãThuộcTính:mãGiáTrị`, ví dụ `attr=color:black&attr=color:white&attr=fit:slim`: OR trong cùng thuộc tính, AND giữa các thuộc tính; token sai định dạng bị bỏ qua ([api-catalog.md](./api-catalog.md)) |
+| `lang` | String | Không | `vi`, `en`, `ja`; mặc định lấy từ cookie `fa-lang`. Với khách/ẩn danh `productName` trả bản dịch của ngôn ngữ đó, rơi về tiếng Việt khi chưa có bản dịch. Người có `PRODUCT_VIEW` luôn nhận nguồn tiếng Việt |
 
 ### Response Thành công (HTTP 200 OK)
 ```json
@@ -339,6 +341,8 @@ Phản hồi danh mục và sản phẩm có `categoryNameEn` (String hoặc `nu
   "timestamp": "2026-10-25T15:30:00"
 }
 ```
+
+`GET /api/v1/products/{id}` nhận thêm `lang` như danh sách (dịch `productName`, `description`) và trả thêm `attributes` (danh sách `attributeCode`, `attributeLabel`, `valueCode`, `valueLabel` theo ngôn ngữ) và `hasSizeChart` (có bảng size cho thương hiệu × danh mục của sản phẩm hay không).
 
 Các trường tùy chọn của `ProductDetailRes` gồm `sourceBrand`, `sourcePrice` (Number), `sourceCurrency`, `curationClass`; các trường null bị bỏ qua.
 

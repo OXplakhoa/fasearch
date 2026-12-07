@@ -40,6 +40,11 @@ public class ProductDetailRes implements com.springboot.fasearch.modules.sale.dt
     private String modelCode;
     private List<VariantRes> variants;
 
+    /** Catalog attribute spec list (storefront labels in the requested language). */
+    private List<com.springboot.fasearch.modules.catalog.dto.response.PublicProductAttributeRes> attributes;
+    /** True when a size chart exists for this product's brand and category. */
+    private Boolean hasSizeChart;
+
     private String sourceBrand;
     private java.math.BigDecimal sourcePrice;
     private String sourceCurrency;

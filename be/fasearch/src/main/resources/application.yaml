@@ -100,3 +100,10 @@ fasearch:
     data-dir: ${FASEARCH_DATA_DIR:${product.image.upload-dir:uploads/products}}
     app-version: ${FASEARCH_APP_VERSION:0.0.1-SNAPSHOT}
     build-time: ${FASEARCH_BUILD_TIME:}
+
+catalog:
+  ai:
+    # Without GEMINI_API_KEY the catalog enrichment/translation jobs stay PENDING.
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:gemini-2.5-flash}

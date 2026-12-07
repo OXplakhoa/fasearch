@@ -41,6 +41,7 @@ import {
   fetchCatalogBrands,
   type CatalogBrand,
 } from "@/lib/customer-catalog";
+import { fetchAttributeFacets, parseAttrTokens, toggleAttrToken, type AttributeFacet } from "@/lib/catalog-enrichment";
 import "@/components/customer-catalog/catalog.css";
 
 type Filters = {
@@ -50,9 +51,11 @@ type Filters = {
   minPrice: string;
   maxPrice: string;
   sort: string;
+  /** Catalog attribute filters as `code:value` tokens. */
+  attrs: string[];
 };
 
-const EMPTY_FILTERS: Filters = { brand: "", categoryId: "", keyword: "", minPrice: "", maxPrice: "", sort: "id,desc" };
+const EMPTY_FILTERS: Filters = { brand: "", categoryId: "", keyword: "", minPrice: "", maxPrice: "", sort: "id,desc", attrs: [] };
 const BRAND_VISIBLE_COUNT = 8;
 // R5/DESIGN: tập danh mục có thể vượt 11 sau sửa taxonomy — 20 radio sẽ đẩy
 // giá/tên/hãng xuống dưới. Cùng mẫu disclosure gọn như hãng: luồng trang
@@ -67,7 +70,7 @@ export function brandLabel(slug: string, name: string): string {
 }
 
 /** Đọc bộ lọc từ URL — giữ tương thích query cũ (categoryId/brand/keyword/giá/sort/page). */
-function filtersFromParams(p: { get: (k: string) => string | null }): Filters {
+function filtersFromParams(p: { get: (k: string) => string | null; getAll: (k: string) => string[] }): Filters {
   const num = (k: string) => {
     const raw = p.get(k);
     return raw !== null && raw !== "" && Number.isFinite(Number(raw)) ? raw : "";
@@ -80,6 +83,7 @@ function filtersFromParams(p: { get: (k: string) => string | null }): Filters {
     minPrice: num("minPrice"),
     maxPrice: num("maxPrice"),
     sort: sort === "price,asc" || sort === "price,desc" || sort === "productName,asc" || sort === "productName,desc" ? sort : "id,desc",
+    attrs: parseAttrTokens(p.getAll("attr")),
   };
 }
 
@@ -149,6 +153,8 @@ function FilterFields({
   filters,
   brands,
   onBrand,
+  facets,
+  onAttr,
   categories,
   categoriesLoading,
   categoriesError,
@@ -181,6 +187,8 @@ function FilterFields({
   onCategory: (value: string) => void;
   brands: CatalogBrand[];
   onBrand: (value: string) => void;
+  facets: AttributeFacet[];
+  onAttr: (token: string) => void;
   onReset: () => void;
   onNarrow?: () => void;
   error: string;
@@ -318,6 +326,26 @@ function FilterFields({
           </div>
         </details>
       ) : null}
+      {facets.map((facet) => {
+        const picked = facet.values.filter((v) => filters.attrs.includes(`${facet.attributeCode}:${v.valueCode}`)).length;
+        return (
+          <details className="cat-filter-group" key={facet.attributeCode} open={picked > 0}>
+            <summary>{facet.attributeLabel}{picked ? ` · ${picked}` : ""}</summary>
+            <div className="cat-brand-body">
+              {facet.values.map((v) => {
+                const token = `${facet.attributeCode}:${v.valueCode}`;
+                const on = filters.attrs.includes(token);
+                return (
+                  <label className="cat-filter-option" key={token} data-active={on}>
+                    <input type="checkbox" name={`${prefix}-${facet.attributeCode}`} checked={on} onChange={() => onAttr(token)} />
+                    <span>{v.valueLabel} <span className="cat-filter-count">{v.count}</span></span>
+                  </label>
+                );
+              })}
+            </div>
+          </details>
+        );
+      })}
       {error ? <p className="cat-filter-note" role="alert">{t.text(error)}</p> : null}
       <button className="cat-text-button cat-filter-reset" type="button" onClick={() => { onReset(); onNarrow?.(); }}>
         {t("Xóa bộ lọc")}</button>
@@ -656,6 +684,7 @@ function CatalogListingContent({ variant, initialBrands }: { variant: ListingVar
         page,
         size: PAGE_SIZE,
         sort: filters.sort,
+        attrs: filters.attrs,
       },
       controller.signal,
     )
@@ -672,6 +701,16 @@ function CatalogListingContent({ variant, initialBrands }: { variant: ListingVar
       });
     return () => controller.abort();
   }, [filters, page, retry, queryKey]);
+
+  const [facets, setFacets] = useState<AttributeFacet[]>([]);
+  useEffect(() => {
+    const c = new AbortController();
+    fetchAttributeFacets({ categoryId: filters.categoryId ? Number(filters.categoryId) : null, brand: filters.brand || undefined, keyword: filters.keyword }, c.signal)
+      .then((list) => { if (!c.signal.aborted) setFacets(list); });
+    return () => c.abort();
+    // extentKey gom đúng brand/danh mục/từ khóa ảnh hưởng tới các giá trị còn hàng.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [extentKey]);
 
   useEffect(() => {
     const c = new AbortController();
@@ -718,6 +757,7 @@ function CatalogListingContent({ variant, initialBrands }: { variant: ListingVar
     if (next.keyword) q.set("keyword", next.keyword);
     if (next.minPrice) q.set("minPrice", next.minPrice);
     if (next.maxPrice) q.set("maxPrice", next.maxPrice);
+    for (const token of next.attrs) q.append("attr", token);
     if (next.sort !== EMPTY_FILTERS.sort) q.set("sort", next.sort);
     if (nextPage > 0) q.set("page", String(nextPage));
     const qs = q.toString();
@@ -855,6 +895,11 @@ function CatalogListingContent({ variant, initialBrands }: { variant: ListingVar
     filters.keyword ? { key: "keyword", label: `“${filters.keyword}”` } : null,
     filters.minPrice ? { key: "min", label: t("Từ {0}", [formatVnd(Number(filters.minPrice))]) } : null,
     filters.maxPrice ? { key: "max", label: `${t("Đến")} ${formatVnd(Number(filters.maxPrice))}` } : null,
+    ...filters.attrs.map((token) => {
+      const [code, value] = token.split(":");
+      const label = facets.find((f) => f.attributeCode === code)?.values.find((v) => v.valueCode === value)?.valueLabel ?? value;
+      return { key: `attr:${token}`, label };
+    }),
   ].filter(Boolean) as Array<{ key: string; label: string }>;
   const appliedFilters = appliedChips.length ? (
     <div className="cat-applied-row">
@@ -870,7 +915,8 @@ function CatalogListingContent({ variant, initialBrands }: { variant: ListingVar
             else if (chip.key === "keyword") {
               setKeywordDraft("");
               commit({ ...filters, keyword: "" });
-            } else if (chip.key === "min") commit({ ...filters, minPrice: "" });
+            } else if (chip.key.startsWith("attr:")) commit({ ...filters, attrs: filters.attrs.filter((a) => `attr:${a}` !== chip.key) });
+            else if (chip.key === "min") commit({ ...filters, minPrice: "" });
             else commit({ ...filters, maxPrice: "" });
           }}
         >
@@ -884,6 +930,8 @@ function CatalogListingContent({ variant, initialBrands }: { variant: ListingVar
     filters,
     brands,
     onBrand: (brand: string) => commit({ ...filters, brand }),
+    facets,
+    onAttr: (token: string) => commit({ ...filters, attrs: toggleAttrToken(filters.attrs, token) }),
     keyword: keywordDraft,
     onKeyword: setKeywordDraft,
     onKeywordCompose,
