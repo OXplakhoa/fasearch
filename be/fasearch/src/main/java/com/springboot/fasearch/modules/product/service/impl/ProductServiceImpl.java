@@ -73,11 +73,15 @@ public class ProductServiceImpl implements ProductService {
             BigDecimal maxPrice,
             ProductStatus status,
             String brand,
-            Long brandId) {
+            Long brandId,
+            Specification<Product> extra) {
         // Decided once from the security context, never from a request parameter.
         boolean privileged = SecurityUtils.hasPermission(Permission.PRODUCT_VIEW);
         Specification<Product> spec = ProductSpecifications.list(
                 keyword, categoryId, minPrice, maxPrice, status, brand, brandId, privileged);
+        if (extra != null) {
+            spec = spec.and(extra);
+        }
 
         Page<Product> page = productRepository.findAll(spec, pageable);
         Page<ProductRes> resPage = page.map(productMapper::toProductResponse);

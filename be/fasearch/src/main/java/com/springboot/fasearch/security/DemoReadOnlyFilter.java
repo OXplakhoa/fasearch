@@ -44,6 +44,7 @@ public class DemoReadOnlyFilter extends OncePerRequestFilter {
             "/api/v1/payments/calculate"
     );
 
+    private static final Pattern SIZE_ADVICE_PATH = Pattern.compile("^/api/v1/products/\\d+/size-advice$");
     private static final Pattern POS_QUOTE_PATH = Pattern.compile("^/api/v1/orders/pos/\\d+/quote$");
     /** Ảnh đổi trả do khách thật tải lên (có thể chứa nhãn giao hàng, khuôn mặt): không cho demo xem. */
     private static final Pattern RETURN_PHOTO_PATH = Pattern.compile("^/api/v1/(admin/)?returns/[^/]+/photos(/.*)?$");
@@ -94,7 +95,8 @@ public class DemoReadOnlyFilter extends OncePerRequestFilter {
         if (path.indexOf('%') >= 0 || path.indexOf('\\') >= 0 || path.contains("//") || path.contains("/.")) {
             return false;
         }
-        return ALLOWED_WRITE_POST_PATHS.contains(path) || POS_QUOTE_PATH.matcher(path).matches();
+        return ALLOWED_WRITE_POST_PATHS.contains(path) || POS_QUOTE_PATH.matcher(path).matches()
+                || SIZE_ADVICE_PATH.matcher(path).matches();
     }
 
     private static boolean isBlockedGetPath(String path) {

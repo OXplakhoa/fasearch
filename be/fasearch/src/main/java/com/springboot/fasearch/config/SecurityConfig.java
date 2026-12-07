@@ -83,6 +83,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/products/pos-lookup/**", "/api/v1/products/pos-search/**", "/api/v1/products/variants/*/barcode/**")
                                 .hasAnyRole(RoleType.ADMIN.name(), RoleType.STAFF.name())
                         .requestMatchers(HttpMethod.GET, "/api/v1/products/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/products/*/size-advice").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/categories/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/reviews/products/*", "/api/v1/reviews/products/*/summary").permitAll()
 

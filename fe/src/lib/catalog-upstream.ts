@@ -57,3 +57,14 @@ export async function readJson(response: Response): Promise<unknown> {
 export function jsonError(message: string, status: number) {
   return Response.json({ success: false, code: status, message, result: null }, { status });
 }
+
+/** Narrow public POST (size advice only): no cookies, no Authorization. */
+export async function catalogUpstreamPost(path: string, body: unknown, timeoutMs = 8000): Promise<Response> {
+  return fetch(`${BASE()}${path}`, {
+    method: "POST",
+    cache: "no-store",
+    headers: { accept: "application/json", "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+}

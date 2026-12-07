@@ -165,6 +165,28 @@ class PermissionMatrixTest {
         put("POST /api/v1/admin/products/drafts/{draftId}/publish", Rule.all(Permission.PRODUCT_PUBLISH));
         put("POST /api/v1/admin/products/{productId}/unpublish", Rule.all(Permission.PRODUCT_PUBLISH));
         put("POST /api/v1/admin/products/{productId}/ai-sync/retry", Rule.all(Permission.PRODUCT_PUBLISH));
+        // T5 catalog enrichment (T1: PERM_CATALOG_ENRICH_REVIEW / PERM_TRANSLATION_EDIT replace PRODUCT_EDIT on the matching rows)
+        put("GET /api/v1/admin/catalog/taxonomy", Rule.all(Permission.PRODUCT_VIEW));
+        put("GET /api/v1/admin/catalog/ai-jobs", Rule.all(Permission.PRODUCT_VIEW));
+        put("GET /api/v1/admin/catalog/products/{productId}/attributes", Rule.all(Permission.PRODUCT_VIEW));
+        put("GET /api/v1/admin/catalog/products/{productId}/translations", Rule.all(Permission.PRODUCT_VIEW));
+        put("GET /api/v1/admin/size-charts", Rule.all(Permission.PRODUCT_VIEW));
+        put("GET /api/v1/admin/size-charts/{id}", Rule.all(Permission.PRODUCT_VIEW));
+        put("DELETE /api/v1/admin/size-charts/{id}", Rule.all(Permission.PRODUCT_EDIT));
+        put("POST /api/v1/admin/catalog/enrichment/import", Rule.all(Permission.PRODUCT_EDIT));
+        put("POST /api/v1/admin/catalog/enrichment/import/raw", Rule.all(Permission.PRODUCT_EDIT));
+        put("POST /api/v1/admin/catalog/products/{productId}/attributes/accept-all", Rule.all(Permission.PRODUCT_EDIT));
+        put("POST /api/v1/admin/catalog/products/{productId}/attributes/{attributeCode}/accept", Rule.all(Permission.PRODUCT_EDIT));
+        put("POST /api/v1/admin/catalog/products/{productId}/enrichment/enqueue", Rule.all(Permission.PRODUCT_EDIT));
+        put("POST /api/v1/admin/catalog/products/{productId}/translations/enqueue", Rule.all(Permission.PRODUCT_EDIT));
+        put("POST /api/v1/admin/catalog/translations/enqueue-all", Rule.all(Permission.PRODUCT_EDIT));
+        put("POST /api/v1/admin/size-charts", Rule.all(Permission.PRODUCT_EDIT));
+        put("PUT /api/v1/admin/catalog/products/{productId}/attributes", Rule.all(Permission.PRODUCT_EDIT));
+        put("PUT /api/v1/admin/catalog/products/{productId}/translations/{lang}", Rule.all(Permission.PRODUCT_EDIT));
+        put("PUT /api/v1/admin/size-charts/{id}", Rule.all(Permission.PRODUCT_EDIT));
+        put("GET /api/v1/products/attribute-facets", Rule.open());
+        put("GET /api/v1/products/{id}/size-chart", Rule.open());
+        put("POST /api/v1/products/{id}/size-advice", Rule.open());
         put("POST /api/v1/admin/products/import-url", Rule.all(Permission.PRODUCT_IMPORT));
         put("POST /api/v1/admin/csv/products/import", Rule.all(Permission.PRODUCT_IMPORT));
         put("GET /api/v1/admin/csv/products/template", Rule.all(Permission.PRODUCT_IMPORT));
