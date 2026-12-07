@@ -15,6 +15,8 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import com.springboot.fasearch.modules.product.repository.ProductRepository;
+import com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService;
 import com.springboot.fasearch.modules.trash.repository.TrashRepository;
 import com.springboot.fasearch.modules.trash.service.impl.TrashServiceImpl;
 import com.springboot.fasearch.security.SecurityUtils;
@@ -31,7 +33,7 @@ class TrashDemoReadTest {
         var deletedAt = LocalDateTime.of(2026, 11, 28, 12, 0);
         when(repository.findDeletedCategories(0, 20)).thenReturn(Collections.singletonList(
                 new Object[] {42L, "Sample category", deletedAt, "Private reason", "private_operator"}));
-        var service = new TrashServiceImpl(repository);
+        var service = new TrashServiceImpl(repository, mock(ProductRepository.class), mock(AiSyncOutboxService.class));
         var request = PageRequest.of(0, 20);
 
         var operator = service.listDeletedCategories(request).getContent().getFirst();

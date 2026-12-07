@@ -708,7 +708,7 @@ Bảng endpoint → quyền. "KH hoặc" = endpoint dùng chung: khách hàng v�
 | `GET /api/v1/products`, `GET /api/v1/products/{id}` (công khai; xem sản phẩm chưa Publish) | `PRODUCT_VIEW` |
 | `POST /api/v1/admin/products/drafts`, `PUT/DELETE /api/v1/admin/products/drafts/{draftId}`, `POST .../drafts/{draftId}/images` | `PRODUCT_EDIT` |
 | `GET /api/v1/admin/products/drafts`, `GET .../drafts/{draftId}`, `GET .../drafts/{draftId}/images/{fileName}`, `GET /api/v1/admin/products/{productId}/ai-sync` | `PRODUCT_VIEW` |
-| `POST .../drafts/{draftId}/publish`, `POST /api/v1/admin/products/{productId}/unpublish`, `POST .../{productId}/ai-sync/retry` | `PRODUCT_PUBLISH` |
+| `POST .../drafts/{draftId}/publish`, `POST /api/v1/admin/products/{productId}/unpublish`, `POST .../{productId}/ai-sync/retry`, `POST /api/v1/admin/products/ai-sync/reindex` | `PRODUCT_PUBLISH` |
 | `POST /api/v1/admin/products/import-url`, `POST /api/v1/admin/csv/products/import`, `GET /api/v1/admin/csv/products/template` | `PRODUCT_IMPORT` |
 | `POST /api/v1/categories`, `PUT/PATCH/DELETE /api/v1/categories/{id}` | `CATEGORY_MANAGE` |
 | `GET /api/v1/admin/reviews`, `PATCH /api/v1/admin/reviews/{reviewId}/visibility`, `PUT/DELETE /api/v1/admin/reviews/{reviewId}/reply` | `REVIEW_MODERATE` |

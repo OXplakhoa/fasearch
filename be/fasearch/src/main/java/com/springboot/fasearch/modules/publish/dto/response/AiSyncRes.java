@@ -10,6 +10,7 @@ import lombok.Getter;
 public class AiSyncRes {
     private Long productId;
     private Long version;
+    private String operation;
     private String status;
     private Integer attempts;
     private LocalDateTime updatedAt;

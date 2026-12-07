@@ -62,6 +62,7 @@ public class ProductServiceImpl implements ProductService {
     private final DeleteGuards deleteGuards;
     private final SoftDeleteRecorder softDeleteRecorder;
     private final com.springboot.fasearch.modules.sale.service.SalePricingService salePricing;
+    private final com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService aiSyncOutboxService;
 
     @Override
     @Transactional(readOnly = true)
@@ -269,7 +270,13 @@ public class ProductServiceImpl implements ProductService {
             }
         }
 
+        boolean needsAiDelete = product.getPublicationStatus() != PublicationStatus.DRAFT
+                || aiSyncOutboxService.hasSyncRecord(id);
+        long syncVersion = needsAiDelete ? aiSyncOutboxService.bumpVersion(product) : 0L;
         productRepository.save(product);
+        if (needsAiDelete) {
+            aiSyncOutboxService.enqueueDelete(id, syncVersion);
+        }
         log.info("Soft deleted product ID [{}] with variants, moved to trash", id);
     }
 

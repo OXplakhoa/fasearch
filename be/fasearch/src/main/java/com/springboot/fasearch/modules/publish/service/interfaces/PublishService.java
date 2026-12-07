@@ -6,6 +6,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.springboot.fasearch.modules.publish.dto.request.AdminDraftCreateReq;
 import com.springboot.fasearch.modules.publish.dto.request.AdminDraftUpdateReq;
 import com.springboot.fasearch.modules.publish.dto.response.AdminDraftRes;
+import com.springboot.fasearch.modules.publish.dto.response.AiReindexRes;
 import com.springboot.fasearch.modules.publish.dto.response.AiSyncRes;
 import com.springboot.fasearch.modules.publish.dto.response.PublishRes;
 import com.springboot.fasearch.shared.PageResponse;
@@ -21,6 +22,7 @@ public interface PublishService {
     PublishRes unpublishProduct(Long productId, String reason);
     AiSyncRes aiSyncState(Long productId);
     AiSyncRes retryAiSync(Long productId);
+    AiReindexRes reindexAllPublished();
     void reconcilePending(Long productId);
     void markInterruptedRunsPending();
     AdminDraftRes importFromUrl(String url);

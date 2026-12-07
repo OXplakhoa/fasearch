@@ -34,6 +34,12 @@ ai-service:
   api-prefix: /api
   timeout-seconds: 15
 
+publish:
+  ai:
+    reconcile-interval-ms: ${PUBLISH_AI_RECONCILE_INTERVAL_MS:20000}
+    reconcile-initial-delay-ms: ${PUBLISH_AI_RECONCILE_INITIAL_DELAY_MS:15000}
+    nightly-reconcile-cron: ${PUBLISH_AI_NIGHTLY_RECONCILE_CRON:0 17 3 * * *}
+
 brevo:
   api-url: ${BREVO_API_URL:https://api.brevo.com}
   api-key: ${BREVO_API_KEY:}

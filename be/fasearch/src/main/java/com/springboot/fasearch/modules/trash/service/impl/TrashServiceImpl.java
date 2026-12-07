@@ -12,6 +12,10 @@ import com.springboot.fasearch.common.enums.RoleType;
 import com.springboot.fasearch.exception.AppException;
 import com.springboot.fasearch.exception.ErrorCode;
 import com.springboot.fasearch.exception.RestoreBlocker;
+import com.springboot.fasearch.modules.product.entity.Product;
+import com.springboot.fasearch.modules.product.repository.ProductRepository;
+import com.springboot.fasearch.modules.publish.entity.PublicationStatus;
+import com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService;
 import com.springboot.fasearch.modules.trash.dto.response.TrashItemRes;
 import com.springboot.fasearch.modules.trash.repository.TrashRepository;
 import com.springboot.fasearch.modules.trash.service.interfaces.TrashService;
@@ -34,6 +38,8 @@ public class TrashServiceImpl implements TrashService {
     private static final int MAX_PAGE_SIZE = 100;
 
     private final TrashRepository trashRepository;
+    private final ProductRepository productRepository;
+    private final AiSyncOutboxService aiSyncOutboxService;
 
     @Override
     @Transactional(readOnly = true)
@@ -118,6 +124,7 @@ public class TrashServiceImpl implements TrashService {
         if (trashRepository.restoreProduct(productId) != 1) {
             throw new AppException(ErrorCode.TRASH_ITEM_NOT_FOUND, "Không tìm thấy sản phẩm này trong thùng rác.");
         }
+        productRepository.findById(productId).ifPresent(this::enqueueUpsertIfPublished);
         log.info("Restored product ID [{}] (DISCONTINUED/UNPUBLISHED) with {} variant(s)", productId, variants);
     }
 
@@ -145,7 +152,19 @@ public class TrashServiceImpl implements TrashService {
         if (trashRepository.restoreVariant(skuId) != 1) {
             throw new AppException(ErrorCode.TRASH_ITEM_NOT_FOUND, "Không tìm thấy SKU này trong thùng rác.");
         }
+        trashRepository.findProductIdOfVariant(skuId)
+                .flatMap(productRepository::findById)
+                .ifPresent(this::enqueueUpsertIfPublished);
         log.info("Restored variant ID [{}]", skuId);
+    }
+
+    private void enqueueUpsertIfPublished(Product product) {
+        if (!Boolean.TRUE.equals(product.getIsDeleted())
+                && product.getPublicationStatus() == PublicationStatus.PUBLISHED) {
+            long version = aiSyncOutboxService.bumpVersion(product);
+            productRepository.save(product);
+            aiSyncOutboxService.enqueueUpsert(product.getId(), version);
+        }
     }
 
     @Override

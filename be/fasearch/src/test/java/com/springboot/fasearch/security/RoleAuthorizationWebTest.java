@@ -116,6 +116,7 @@ class RoleAuthorizationWebTest {
             "POST|/api/v1/admin/products/drafts",
             "GET|/api/v1/admin/products/drafts",
             "POST|/api/v1/admin/products/1/ai-sync/retry",
+            "POST|/api/v1/admin/products/ai-sync/reindex",
             "POST|/api/v1/inventory/import-receipts",
             "POST|/api/v1/inventory/export-receipts",
             "POST|/api/v1/inventory/stocktakes",

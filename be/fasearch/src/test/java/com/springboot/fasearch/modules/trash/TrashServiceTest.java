@@ -24,6 +24,8 @@ import org.springframework.data.domain.PageRequest;
 
 import com.springboot.fasearch.exception.AppException;
 import com.springboot.fasearch.exception.ErrorCode;
+import com.springboot.fasearch.modules.product.repository.ProductRepository;
+import com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService;
 import com.springboot.fasearch.modules.trash.dto.response.TrashItemRes;
 import com.springboot.fasearch.modules.trash.repository.TrashRepository;
 import com.springboot.fasearch.modules.trash.service.impl.TrashServiceImpl;
@@ -37,6 +39,8 @@ import com.springboot.fasearch.shared.PageResponse;
 class TrashServiceTest {
 
     @Mock private TrashRepository trashRepository;
+    @Mock private ProductRepository productRepository;
+    @Mock private AiSyncOutboxService aiSyncOutboxService;
     @InjectMocks private TrashServiceImpl service;
 
     private static final LocalDateTime DELETED_AT = LocalDateTime.of(2026, 11, 7, 9, 30);
