@@ -12,52 +12,56 @@ import org.springframework.stereotype.Component;
 
 import com.springboot.fasearch.common.enums.RoleType;
 import com.springboot.fasearch.modules.auth.entity.Account;
-import com.springboot.fasearch.modules.auth.repository.RolePermissionRepository;
+import com.springboot.fasearch.modules.auth.repository.StaffRoleRepository;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Tính quyền hiệu lực của một tài khoản từ vai trò HIỆN TẠI trong DB:
- * ADMIN = mọi quyền, STAFF = quyền đang bật trong quyen_vai_tro (mã lạ bỏ qua), CUSTOMER/khác = không có.
- * Lỗi đọc bảng quyền -> Quản lý không có quyền nào (đóng khi lỗi), không bao giờ mở thêm.
+ * Tính quyền hiệu lực của một tài khoản từ tầng cố định và các Vai trò được gán trong DB:
+ * <ul>
+ *   <li>{@code OWNER}: mọi quyền nghiệp vụ (kể cả {@code ROLE_MANAGE}).</li>
+ *   <li>{@code SYSTEM_ADMIN}: KHÔNG BAO GIỜ có quyền nghiệp vụ nào (kể cả nếu có dòng lạ trong DB).</li>
+ *   <li>{@code STAFF}: hợp (union) các quyền từ {@code user_roles}/{@code role_permissions} (mã lạ bỏ qua; lỗi DB -> rỗng).</li>
+ *   <li>{@code CUSTOMER}: không có quyền nghiệp vụ nào.</li>
+ * </ul>
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class RolePermissionResolver {
 
-    private final RolePermissionRepository rolePermissionRepository;
+    private final StaffRoleRepository staffRoleRepository;
 
     public Set<Permission> permissionsOf(Account account) {
         if (account == null || account.getRole() == null || account.getRole().getName() == null) {
             return EnumSet.noneOf(Permission.class);
         }
-        RoleType role = account.getRole().getName();
-        if (role == RoleType.ADMIN) {
+        RoleType kind = account.getRole().getName();
+        if (kind == RoleType.OWNER) {
             return EnumSet.allOf(Permission.class);
         }
-        if (role != RoleType.STAFF || account.getRole().getId() == null) {
+        if (kind == RoleType.SYSTEM_ADMIN || kind != RoleType.STAFF || account.getId() == null) {
             return EnumSet.noneOf(Permission.class);
         }
-        return enabledFor(account.getRole().getId());
+        return enabledForAccount(account.getId());
     }
 
-    /** Quyền đang bật của một vai trò trong bảng (chỉ mã thuộc danh mục). */
-    public Set<Permission> enabledFor(Long roleId) {
+    /** Hợp các quyền của những Vai trò được gán cho tài khoản STAFF (chỉ mã thuộc danh mục). */
+    public Set<Permission> enabledForAccount(Long accountId) {
         Set<Permission> out = EnumSet.noneOf(Permission.class);
         try {
-            for (String code : rolePermissionRepository.findCodesByRoleId(roleId)) {
-                Permission.fromCode(code).ifPresent(out::add);
+            for (String code : staffRoleRepository.findPermissionCodesByAccountId(accountId)) {
+                Permission.fromCode(code).filter(p -> !Permission.OWNER_ONLY.contains(p)).ifPresent(out::add);
             }
         } catch (RuntimeException e) {
-            log.error("Không đọc được quyen_vai_tro cho vai trò {}: Quản lý tạm thời không có quyền nghiệp vụ", roleId, e);
+            log.error("Không đọc được user_roles/role_permissions cho tài khoản {}: Nhân viên tạm thời không có quyền nghiệp vụ", accountId, e);
             return EnumSet.noneOf(Permission.class);
         }
         return out;
     }
 
-    /** ROLE_<vai trò> + PERM_<mã> cho mỗi quyền hiệu lực. */
+    /** ROLE_<tầng> + PERM_<mã> cho mỗi quyền hiệu lực. */
     public List<GrantedAuthority> authoritiesOf(Account account) {
         List<GrantedAuthority> authorities = new ArrayList<>();
         if (account == null || account.getRole() == null || account.getRole().getName() == null) {

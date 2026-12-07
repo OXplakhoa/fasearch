@@ -34,13 +34,13 @@ test("restore confirmation requires password, exact RESTORE phrase, and idle sta
   assert.equal(canSubmitRestore("secret", " RESTORE ", false), true);
 });
 
-test("system admin page is gated to ADMIN only in admin-frame and BFF", () => {
+test("system admin page is gated to SYSTEM_ADMIN only in admin-frame and BFF", () => {
   const frameSource = fs.readFileSync(new URL("../src/components/admin-b/admin-frame.tsx", import.meta.url), "utf8");
-  assert.match(frameSource, /href:\s*"\/quan-tri\/he-thong".*adminOnly:\s*true/);
+  assert.match(frameSource, /href:\s*"\/quan-tri\/he-thong".*system:\s*true/);
   assert.match(frameSource, /pathname === "\/quan-tri\/he-thong"/);
 
   const bffSource = fs.readFileSync(new URL("../src/lib/server/admin-system.ts", import.meta.url), "utf8");
-  assert.match(bffSource, /payload\?\.result\?\.role !== "ADMIN"/);
+  assert.match(bffSource, /payload\?\.result\?\.role !== "SYSTEM_ADMIN"/);
 });
 
 test("the BFF polls the durable restore status without calling account identity", async (t) => {
@@ -133,7 +133,7 @@ test("404 while polling a manual backup clears tracking without leaving a stale 
       throw new Error(`Unexpected request: ${url}`);
     }, async () => {
       await act(async () => {
-        root.render(createElement(AdminIdentityContext.Provider, { value: { id: 1, role: "ADMIN", status: "ACTIVE", isDemo: false } }, createElement(AdminSystemPage)));
+        root.render(createElement(AdminIdentityContext.Provider, { value: { id: 1, role: "SYSTEM_ADMIN", status: "ACTIVE", isDemo: false } }, createElement(AdminSystemPage)));
       });
       // Allow the 0ms sessionStorage bootstrap timeout and async poll/refresh effects to settle.
       await act(async () => {

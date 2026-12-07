@@ -22,19 +22,19 @@ function refusal(status: number, code: number, upstream: string | null, noun: st
  *
  * Hộp thoại gửi JSON nên phải qua kiểm tra origin; thông báo từ chối của guard BE (4401-4408,
  * viết cho nhân viên) được chuyển nguyên văn, mọi lỗi khác đổi sang câu tiếng Việt để không lộ
- * chuỗi kỹ thuật của BE. Tài khoản đăng nhập là việc quản trị: chỉ ADMIN đi qua nhánh này.
+ * chuỗi kỹ thuật của BE. Tài khoản đăng nhập là việc quản trị: chỉ SYSTEM_ADMIN đi qua nhánh này.
  */
 export async function deleteWithReason(
   request: NextRequest,
   path: string,
-  options: { noun: string; adminOnly: boolean; unavailable: string },
+  options: { noun: string; systemOnly: boolean; unavailable: string },
 ): Promise<Response> {
   const guard = requireJsonPost(request);
   if (guard) return guard;
   const who = await adminIdentity(request);
   if ("response" in who) return who.response;
-  if (options.adminOnly && who.identity.role !== "ADMIN") {
-    return authError("Chỉ Quản trị viên hệ thống được xóa tài khoản đăng nhập.", 403, "ADMIN_REQUIRED");
+  if (options.systemOnly && who.identity.role !== "SYSTEM_ADMIN") {
+    return authError("Chỉ Quản trị hệ thống được xóa tài khoản đăng nhập.", 403, "ADMIN_REQUIRED");
   }
   const token = authCookie(request);
   if (!token) return authError("Thiếu phiên quản trị.", 401, "AUTH_REQUIRED");

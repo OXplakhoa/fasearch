@@ -132,7 +132,7 @@ public class DeleteGuards {
         if (trashRepository.countActiveAdminAccount(accountId) > 0
                 && trashRepository.countActiveAdmins() <= 1) {
             throw blocked(ErrorCode.DELETE_NOT_ALLOWED,
-                    "Không thể xóa Quản trị viên đang hoạt động cuối cùng của hệ thống.");
+                    "Không thể xóa Quản trị hệ thống đang hoạt động cuối cùng.");
         }
     }
 

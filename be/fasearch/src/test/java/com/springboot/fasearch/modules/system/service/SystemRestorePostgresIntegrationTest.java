@@ -103,7 +103,7 @@ class SystemRestorePostgresIntegrationTest {
                 .target("53").load().migrate();
         new JdbcTemplate(testDataSource).update("""
                 INSERT INTO activity_log (actor_username, actor_role, action, object_type, object_id, object_label, changes)
-                VALUES ('legacy_operator', 'ADMIN', 'CREATE', 'SYSTEM_BACKUP', '77', 'legacy-v53.dump', '{}'::jsonb)
+                VALUES ('legacy_operator', 'SYSTEM_ADMIN', 'CREATE', 'SYSTEM_BACKUP', '77', 'legacy-v53.dump', '{}'::jsonb)
                 """);
         registry.add("spring.datasource.url", () -> url);
         registry.add("spring.datasource.username", () -> "sysadmin2test");
@@ -513,7 +513,7 @@ class SystemRestorePostgresIntegrationTest {
     private long account(String username, String raw, boolean demo) {
         return scalar("""
                 INSERT INTO tai_khoan(ten_dang_nhap,mat_khau,trang_thai,ma_vai_tro,is_demo)
-                SELECT ?,?,'ACTIVE',ma_vai_tro,? FROM vai_tro WHERE ten_vai_tro='ADMIN'
+                SELECT ?,?,'ACTIVE',ma_vai_tro,? FROM vai_tro WHERE ten_vai_tro='SYSTEM_ADMIN'
                 RETURNING ma_tk
                 """, username, passwords.encode(raw), demo);
     }
@@ -527,7 +527,7 @@ class SystemRestorePostgresIntegrationTest {
     }
 
     private String accessToken(String username, long id, long version) {
-        return "Bearer " + jwt.generateToken(username, "ADMIN", id, version);
+        return "Bearer " + jwt.generateToken(username, "SYSTEM_ADMIN", id, version);
     }
 
     private void login(String username, String password, int expected) throws Exception {
@@ -585,7 +585,7 @@ class SystemRestorePostgresIntegrationTest {
 
     private <T> T asAdmin(Supplier<T> call) {
         SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(AUDITOR, null, TestAuthorities.admin()));
+                new UsernamePasswordAuthenticationToken(AUDITOR, null, TestAuthorities.systemAdmin()));
         try {
             return call.get();
         } finally {

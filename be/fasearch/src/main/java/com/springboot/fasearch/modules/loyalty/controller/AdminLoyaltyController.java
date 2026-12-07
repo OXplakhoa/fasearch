@@ -36,7 +36,7 @@ public class AdminLoyaltyController {
     private final LoyaltyService loyaltyService;
 
     @PostMapping("/mo-dau")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('OWNER')")
     public ResponseEntity<ApiResponse<LegacyOpeningResponse>> openLegacyBalance(
             @Valid @RequestBody LegacyOpeningRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())

@@ -63,14 +63,27 @@ class TrashRestoreAdminProfileTest {
     }
 
     @Test
-    void adminCanRestoreAdminLinkedProfile() {
-        login(TestAuthorities.admin());
+    void ownerCanRestoreOwnerLinkedProfile() {
+        login(TestAuthorities.owner());
         when(trashRepository.countDeletedEmployee(9L)).thenReturn(1L);
+        when(trashRepository.countSystemAdminLinkedEmployee(9L)).thenReturn(0L);
         when(trashRepository.restoreEmployee(9L)).thenReturn(1);
 
         service.restoreEmployee(9L);
 
         verify(trashRepository).restoreEmployee(9L);
         verify(trashRepository, never()).countAdminLinkedEmployee(9L);
+    }
+
+    @Test
+    void ownerCannotRestoreSystemAdminLinkedProfile() {
+        login(TestAuthorities.owner());
+        when(trashRepository.countDeletedEmployee(9L)).thenReturn(1L);
+        when(trashRepository.countSystemAdminLinkedEmployee(9L)).thenReturn(1L);
+
+        AppException error = assertThrows(AppException.class, () -> service.restoreEmployee(9L));
+
+        assertEquals(ErrorCode.ACCESS_DENIED, error.getErrorCode());
+        verify(trashRepository, never()).restoreEmployee(9L);
     }
 }

@@ -5,15 +5,17 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
+import java.util.Set;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.springboot.fasearch.config.SecurityConfig;
@@ -24,7 +26,7 @@ import com.springboot.fasearch.modules.auth.controller.AccountController;
 import com.springboot.fasearch.modules.auth.controller.RolePermissionController;
 import com.springboot.fasearch.modules.auth.repository.AccountRepository;
 import com.springboot.fasearch.modules.auth.service.interfaces.AuthService;
-import com.springboot.fasearch.modules.auth.service.interfaces.RolePermissionService;
+import com.springboot.fasearch.modules.auth.service.interfaces.StaffRoleService;
 import com.springboot.fasearch.modules.inventory.controller.InventoryController;
 import com.springboot.fasearch.modules.inventory.service.interfaces.InventoryService;
 import com.springboot.fasearch.modules.khuyenmai.controller.AdminCampaignController;
@@ -48,13 +50,9 @@ import com.springboot.fasearch.modules.user.service.interfaces.EmployeeService;
 import com.springboot.fasearch.modules.user.service.interfaces.UserService;
 
 /**
- * Role matrix (URL gates + method security wiring) for the Quản lý (STAFF) rollout. STAFF here carries the
- * default permission set seeded by V27 ({@link TestAuthorities#staffDefaults()}); the per-permission matrix is
- * {@link PermissionMatrixTest}. Exercised through the real {@link SecurityConfig}
- * filter chain AND method security (no database): ADMIN = Quản trị viên hệ thống, STAFF = Quản lý,
- * CUSTOMER = Khách hàng. "Allowed" means the request was not rejected by authorization (any non-403
- * status, e.g. 200/400 from mocked services or validation); "denied" must be exactly 403.
- * See live/be/AUTHZ-MATRIX.md in the task packet.
+ * Role matrix (URL gates + method security wiring) for the two-tier model:
+ * OWNER (all business + role management), SYSTEM_ADMIN (accounts/system only, 403 on business),
+ * STAFF (union of Role permissions), CUSTOMER (storefront only).
  */
 @WebMvcTest(controllers = {
         AccountController.class, CategoryController.class, ProductController.class, ProductVariantController.class,
@@ -83,11 +81,11 @@ class RoleAuthorizationWebTest {
     @MockitoBean private PublishService publishService;
     @MockitoBean private EmployeeService employeeService;
     @MockitoBean private UserService userService;
-    @MockitoBean private RolePermissionService rolePermissionService;
+    @MockitoBean private StaffRoleService staffRoleService;
 
     private int status(String method, String url, String role) throws Exception {
         return mockMvc.perform(request(HttpMethod.valueOf(method), url)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"customerId\":1}") // valid for the one @Valid body guarded only at method level
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"customerId\":1}")
                         .with(user("tester").authorities(TestAuthorities.forRole(role))))
                 .andReturn().getResponse().getStatus();
     }
@@ -101,7 +99,7 @@ class RoleAuthorizationWebTest {
         assertEquals(403, status(method, url, role), role + " must be denied on " + method + " " + url);
     }
 
-    /** Business endpoints that Quản lý (STAFF) can now use, one or more per module. ADMIN unchanged. */
+    /** Business endpoints: OWNER and permitted STAFF allowed; SYSTEM_ADMIN and CUSTOMER denied (403). */
     @ParameterizedTest(name = "{0} {1}")
     @CsvSource(delimiter = '|', value = {
             "POST|/api/v1/categories",
@@ -115,8 +113,6 @@ class RoleAuthorizationWebTest {
             "POST|/api/v1/products/1/image",
             "POST|/api/v1/admin/products/drafts",
             "GET|/api/v1/admin/products/drafts",
-            "POST|/api/v1/admin/products/1/ai-sync/retry",
-            "POST|/api/v1/admin/products/ai-sync/reindex",
             "POST|/api/v1/inventory/import-receipts",
             "POST|/api/v1/inventory/export-receipts",
             "POST|/api/v1/inventory/stocktakes",
@@ -135,33 +131,74 @@ class RoleAuthorizationWebTest {
             "GET|/api/v1/users/employees",
             "GET|/api/v1/users/employees/1"
     })
-    void adminAndStaffAllowedCustomerDenied(String method, String url) throws Exception {
-        assertAllowed(method, url, "ADMIN");
+    void ownerAndStaffAllowedSystemAdminAndCustomerDenied(String method, String url) throws Exception {
+        assertAllowed(method, url, "OWNER");
         assertAllowed(method, url, "STAFF");
-        // CUSTOMER is blocked either by the URL matcher or @PreAuthorize (the latter only after argument
-        // binding, so endpoints reachable at URL level get a request that binds cleanly).
+        assertDenied(method, url, "SYSTEM_ADMIN");
         if (!url.startsWith("/api/v1/users/")) {
             assertDenied(method, url, "CUSTOMER");
         }
     }
 
-    /** Login accounts and role assignment stay ADMIN-only: STAFF (Quản lý) gets 403 on every verb. */
+    /** Account listing and deletion stay SYSTEM_ADMIN-only: OWNER, STAFF and CUSTOMER get 403. */
     @ParameterizedTest(name = "{0} {1}")
     @CsvSource(delimiter = '|', value = {
             "GET|/api/v1/auth/accounts",
-            "POST|/api/v1/auth/accounts",
-            "PATCH|/api/v1/auth/accounts/1",
-            "PUT|/api/v1/auth/accounts/1",
-            "DELETE|/api/v1/auth/accounts/1",
-            "POST|/api/v1/quan-tri/thanh-vien/mo-dau",
-            "GET|/api/v1/auth/roles/STAFF/permissions",
-            "PUT|/api/v1/auth/roles/STAFF/permissions",
-            "GET|/api/v1/auth/roles/STAFF/permissions/audit"
+            "DELETE|/api/v1/auth/accounts/1"
     })
-    void accountAndRoleAdministrationStaysAdminOnly(String method, String url) throws Exception {
+    void accountAdministrationStaysSystemAdminOnly(String method, String url) throws Exception {
+        assertDenied(method, url, "OWNER");
         assertDenied(method, url, "STAFF");
         assertDenied(method, url, "CUSTOMER");
-        assertNotEquals(403, status(method, url, "ADMIN"));
+        assertNotEquals(403, status(method, url, "SYSTEM_ADMIN"));
+    }
+
+    /** Creating and editing internal accounts is open to OWNER too (the service limits what it may touch). */
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource(delimiter = '|', value = {
+            "POST|/api/v1/auth/accounts",
+            "PATCH|/api/v1/auth/accounts/1",
+            "PUT|/api/v1/auth/accounts/1"
+    })
+    void accountCreateAndEditAreSystemAdminOrOwner(String method, String url) throws Exception {
+        assertAllowed(method, url, "OWNER");
+        assertAllowed(method, url, "SYSTEM_ADMIN");
+        assertDenied(method, url, "STAFF");
+        assertDenied(method, url, "CUSTOMER");
+    }
+
+    /** Custom staff Role management stays PERM_ROLE_MANAGE (OWNER by default; SYSTEM_ADMIN, STAFF, CUSTOMER get 403). */
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource(delimiter = '|', value = {
+            "GET|/api/v1/auth/roles/permissions-catalog",
+            "GET|/api/v1/auth/roles",
+            "GET|/api/v1/auth/roles/1",
+            "POST|/api/v1/auth/roles",
+            "PUT|/api/v1/auth/roles/1",
+            "DELETE|/api/v1/auth/roles/1",
+            "GET|/api/v1/auth/roles/staff-accounts",
+            "GET|/api/v1/auth/roles/accounts/1",
+            "PUT|/api/v1/auth/roles/accounts/1"
+    })
+    void roleManagementIsOwnerByDefaultAndDeniedToSystemAdmin(String method, String url) throws Exception {
+        assertAllowed(method, url, "OWNER");
+        assertDenied(method, url, "SYSTEM_ADMIN");
+        assertDenied(method, url, "STAFF");
+        assertDenied(method, url, "CUSTOMER");
+    }
+
+    /** AI sync health/retry is accessible to both SYSTEM_ADMIN and permitted business users. */
+    @Test
+    void aiSyncAllowsSystemAdminAndPermittedBusinessUsers() throws Exception {
+        assertAllowed("GET", "/api/v1/admin/products/1/ai-sync", "SYSTEM_ADMIN");
+        assertAllowed("POST", "/api/v1/admin/products/1/ai-sync/retry", "SYSTEM_ADMIN");
+        assertAllowed("GET", "/api/v1/admin/products/1/ai-sync", "OWNER");
+        assertAllowed("POST", "/api/v1/admin/products/1/ai-sync/retry", "OWNER");
+        assertAllowed("POST", "/api/v1/admin/products/ai-sync/reindex", "SYSTEM_ADMIN");
+        assertAllowed("POST", "/api/v1/admin/products/ai-sync/reindex", "OWNER");
+        assertDenied("POST", "/api/v1/admin/products/ai-sync/reindex", "CUSTOMER");
+        assertDenied("POST", "/api/v1/admin/products/ai-sync/reindex", "STAFF");
+        assertDenied("GET", "/api/v1/admin/products/1/ai-sync", "CUSTOMER");
     }
 
     /** Employee/manager profile records are open to STAFF; the account-link/lock guard is in the service. */
@@ -172,19 +209,21 @@ class RoleAuthorizationWebTest {
         assertAllowed("DELETE", "/api/v1/users/employees/1", "STAFF");
         assertDenied("GET", "/api/v1/users/employees", "CUSTOMER");
         assertDenied("DELETE", "/api/v1/users/employees/1", "CUSTOMER");
+        assertDenied("GET", "/api/v1/users/employees", "SYSTEM_ADMIN");
     }
 
-    /** URL gates added with permissions: customers never reach staff-only prefixes, even before method security. */
+    /** URL gates: customers and system admin never reach staff/business prefixes. */
     @ParameterizedTest(name = "{0} {1}")
     @CsvSource(delimiter = '|', value = {
             "POST|/api/v1/users/employees",
             "PATCH|/api/v1/users/employees/1",
             "GET|/api/v1/analytics/revenue?startDate=2026-01-01&endDate=2026-01-02",
             "GET|/api/v1/quan-tri/thanh-vien/anything",
-            "GET|/api/v1/auth/roles/STAFF/permissions"
+            "GET|/api/v1/auth/roles"
     })
-    void customerStoppedAtUrlLevel(String method, String url) throws Exception {
+    void customerAndSystemAdminStoppedAtUrlLevel(String method, String url) throws Exception {
         assertDenied(method, url, "CUSTOMER");
+        assertDenied(method, url, "SYSTEM_ADMIN");
     }
 
     /** A STAFF token with the permission switched off is refused (403), with it switched on allowed. */
@@ -194,7 +233,7 @@ class RoleAuthorizationWebTest {
                         .with(user("tester").authorities(TestAuthorities.staffAllExcept(Permission.INVENTORY_VIEW))))
                 .andReturn().getResponse().getStatus();
         int on = mockMvc.perform(request(HttpMethod.GET, "/api/v1/inventory/stock-summary")
-                        .with(user("tester").authorities(TestAuthorities.staff(java.util.Set.of(Permission.INVENTORY_VIEW)))))
+                        .with(user("tester").authorities(TestAuthorities.staff(Set.of(Permission.INVENTORY_VIEW)))))
                 .andReturn().getResponse().getStatus();
         assertEquals(403, off);
         assertEquals(200, on);
@@ -220,7 +259,6 @@ class RoleAuthorizationWebTest {
                         .with(user("demo_manager").authorities(demo)))
                 .andReturn().getResponse().getStatus();
         assertEquals(200, read);
-        // The same write by a normal STAFF is not touched by the demo guard.
         assertNotEquals(403, status("POST", "/api/v1/categories", "STAFF"));
     }
 }

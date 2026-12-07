@@ -138,7 +138,7 @@ class CategoryEnglishIntegrationTest {
     }
 
     private RequestPostProcessor categoryAdmin() {
-        return user("category-admin").authorities(new SimpleGrantedAuthority("ROLE_ADMIN"),
+        return user("category-admin").authorities(new SimpleGrantedAuthority("ROLE_OWNER"),
                 new SimpleGrantedAuthority("PERM_CATEGORY_MANAGE"));
     }
 }

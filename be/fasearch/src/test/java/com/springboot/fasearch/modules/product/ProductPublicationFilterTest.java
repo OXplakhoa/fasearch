@@ -171,14 +171,14 @@ class ProductPublicationFilterTest {
 
     @Test
     void adminNullStatusWidensList() {
-        asRole("ADMIN");
+        asRole("OWNER");
         ProductRepository repo = mock(ProductRepository.class);
         org.junit.jupiter.api.Assertions.assertFalse(publicationPredicateApplied(repo, null));
     }
 
     @Test
     void adminDiscontinuedWidensList() {
-        asRole("ADMIN");
+        asRole("OWNER");
         ProductRepository repo = mock(ProductRepository.class);
         org.junit.jupiter.api.Assertions.assertFalse(
                 publicationPredicateApplied(repo, ProductStatus.DISCONTINUED));
@@ -221,7 +221,7 @@ class ProductPublicationFilterTest {
 
     @Test
     void adminDraftWidensList() {
-        asRole("ADMIN");
+        asRole("OWNER");
         ProductRepository repo = mock(ProductRepository.class);
         org.junit.jupiter.api.Assertions.assertFalse(
                 publicationPredicateApplied(repo, ProductStatus.DRAFT));
@@ -276,7 +276,7 @@ class ProductPublicationFilterTest {
 
     @Test
     void adminGetUnpublishedSucceeds() {
-        asRole("ADMIN");
+        asRole("OWNER");
         com.springboot.fasearch.modules.product.entity.Product product = unpublishedProduct(50L);
         com.springboot.fasearch.modules.product.mapper.ProductMapper mapper = mock(com.springboot.fasearch.modules.product.mapper.ProductMapper.class);
         com.springboot.fasearch.modules.product.dto.response.ProductDetailRes detail =

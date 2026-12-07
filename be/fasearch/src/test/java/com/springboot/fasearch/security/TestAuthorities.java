@@ -9,14 +9,21 @@ import java.util.Set;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
-/** Authorities như bộ lọc JWT cấp: ROLE_<vai trò> + PERM_<mã> (ADMIN mọi quyền, STAFF theo bộ cho trước). */
+/**
+ * Authorities như bộ lọc JWT cấp: {@code ROLE_<tầng>} + {@code PERM_<mã>}
+ * ({@code OWNER} mọi quyền, {@code SYSTEM_ADMIN} không có quyền nghiệp vụ nào, {@code STAFF} theo bộ cho trước).
+ */
 public final class TestAuthorities {
 
     private TestAuthorities() {
     }
 
-    public static List<GrantedAuthority> admin() {
-        return with("ADMIN", EnumSet.allOf(Permission.class));
+    public static List<GrantedAuthority> owner() {
+        return with("OWNER", EnumSet.allOf(Permission.class));
+    }
+
+    public static List<GrantedAuthority> systemAdmin() {
+        return with("SYSTEM_ADMIN", EnumSet.noneOf(Permission.class));
     }
 
     public static List<GrantedAuthority> staffDefaults() {
@@ -39,10 +46,10 @@ public final class TestAuthorities {
         return with("CUSTOMER", EnumSet.noneOf(Permission.class));
     }
 
-    /** Vai trò như cách test cũ gọi roles(role): STAFF nhận bộ quyền mặc định của seed V27. */
     public static List<GrantedAuthority> forRole(String role) {
         return switch (role) {
-            case "ADMIN" -> admin();
+            case "OWNER" -> owner();
+            case "SYSTEM_ADMIN" -> systemAdmin();
             case "STAFF" -> staffDefaults();
             case "CUSTOMER" -> customer();
             default -> with(role, EnumSet.noneOf(Permission.class));

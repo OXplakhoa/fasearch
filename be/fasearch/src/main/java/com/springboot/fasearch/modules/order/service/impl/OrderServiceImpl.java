@@ -994,8 +994,7 @@ public class OrderServiceImpl implements OrderService {
     public CartQuoteResponse quotePosOrder(Long orderId, CartQuoteRequest req) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || !auth.isAuthenticated()) throw new AppException(ErrorCode.UNAUTHENTICATED);
-        if (!auth.getAuthorities().stream().anyMatch(authority ->
-                authority.getAuthority().equals("ROLE_ADMIN") || authority.getAuthority().equals("ROLE_STAFF"))) {
+        if (!SecurityUtils.hasPermission(Permission.POS_USE)) {
             throw new AppException(ErrorCode.FORBIDDEN);
         }
         Order order = orderRepository.findById(orderId).orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));

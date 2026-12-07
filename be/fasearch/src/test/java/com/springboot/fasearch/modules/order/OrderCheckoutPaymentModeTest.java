@@ -130,7 +130,7 @@ class OrderCheckoutPaymentModeTest {
         OrderRepository orders = mock(OrderRepository.class);
         when(orders.findAll(any(Specification.class), any(org.springframework.data.domain.Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(order(73L, CheckoutPaymentMode.VNPAY), order(74L, null)), PageRequest.of(0, 10), 2));
-        as("admin", "ADMIN");
+        as("admin", "OWNER");
         PageResponse<OrderRes> page = service(orders, mock(InvoiceRepository.class), mock(UserRepository.class))
                 .getOrders(PageRequest.of(0, 10), null, null, null, null, null, null);
         assertThat(page.getContent()).extracting(OrderRes::getCheckoutPaymentMode)

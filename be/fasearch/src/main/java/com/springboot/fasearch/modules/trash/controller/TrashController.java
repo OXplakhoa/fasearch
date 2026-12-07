@@ -23,8 +23,8 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * Thùng rác cho sản phẩm, biến thể, danh mục, khách hàng, hồ sơ nhân sự và tài khoản đăng nhập.
- * ADMIN và STAFF xem/khôi phục dữ liệu nghiệp vụ; riêng tab tài khoản chỉ ADMIN, và không có
- * endpoint xóa vĩnh viễn nào.
+ * OWNER và STAFF có quyền xem/khôi phục dữ liệu nghiệp vụ; riêng tab tài khoản chỉ SYSTEM_ADMIN,
+ * và không có endpoint xóa vĩnh viễn nào.
  */
 @SecurityRequirement(name = "BearerAuth")
 @RestController
@@ -80,7 +80,7 @@ public class TrashController {
     }
 
     @GetMapping("/accounts")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
     @ResponseStatus(HttpStatus.OK)
     public ApiResponse<PageResponse<TrashItemRes>> getDeletedAccounts(
             @ParameterObject @PageableDefault(page = 0, size = 20) Pageable pageable) {
@@ -129,7 +129,7 @@ public class TrashController {
     }
 
     @PostMapping("/accounts/{id}/restore")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
     @ResponseStatus(HttpStatus.OK)
     public ApiResponse<Boolean> restoreAccount(@PathVariable Long id) {
         trashService.restoreAccount(id);

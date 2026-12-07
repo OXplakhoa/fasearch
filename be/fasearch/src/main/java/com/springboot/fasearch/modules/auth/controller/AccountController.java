@@ -40,7 +40,7 @@ public class AccountController {
     private final AuthService authService;
 
     @GetMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
     @ResponseStatus(HttpStatus.OK)
     public ApiResponse<PageResponse<AccountInfoRes>> getAccounts(
             @ParameterObject @PageableDefault(page = 0, size = 10, sort = "id", direction = Sort.Direction.DESC) Pageable pageable,
@@ -55,7 +55,7 @@ public class AccountController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('SYSTEM_ADMIN','OWNER')")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<AccountInfoRes> createInternalAccount(@Valid @RequestBody AccountCreateReq req) {
         AccountInfoRes result = authService.createInternalAccount(req);
@@ -63,7 +63,7 @@ public class AccountController {
     }
 
     @RequestMapping(value = "/{id}", method = {RequestMethod.PATCH, RequestMethod.PUT})
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('SYSTEM_ADMIN','OWNER')")
     @ResponseStatus(HttpStatus.OK)
     public ApiResponse<AccountInfoRes> updateAccount(
             @PathVariable Long id,
@@ -73,7 +73,7 @@ public class AccountController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
     @ResponseStatus(HttpStatus.OK)
     public ApiResponse<Boolean> deleteAccount(@PathVariable Long id,
             @Valid @RequestBody(required = false) DeleteReasonReq req) {

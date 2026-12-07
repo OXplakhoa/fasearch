@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { authLogout, authMe, AuthApiError, type AuthIdentity } from "@/lib/customer-auth-client";
 import { roleLabel } from "@/lib/admin-people-client";
 import { DEMO_READ_ONLY_TOOLTIP, notifyDemoReadOnly } from "@/lib/demo-guard";
-import { hasPermission, missingRoutePermission, routePermission, type PermissionCode } from "@/lib/admin-roles";
+import { canManage, hasPermission, isSystemAdmin, isSystemOnlyPath, missingRoutePermission, routePermission, systemAdminMayOpen, type PermissionCode } from "@/lib/admin-roles";
 import { useT } from "@/i18n/provider";
 import { Icon } from "./icons";
 import { ToastProvider } from "./toast";
@@ -18,8 +18,11 @@ type State = { kind: "loading" } | { kind: "guest" } | { kind: "denied" } | { ki
 
 const THEME_KEY = "fasearch-admin-theme";
 
-/** `perm`: quyền xem của mục; thiếu quyền thì mục bị ẩn (ADMIN luôn thấy). */
-type NavItem = { href: string; label: string; icon: string; adminOnly?: boolean; pending?: boolean; perm?: PermissionCode; fallbackFor?: PermissionCode };
+/**
+ * `perm`: quyền xem của mục; thiếu quyền thì mục bị ẩn (Chủ cửa hàng luôn thấy).
+ * `system`: chỉ Quản trị hệ thống thấy; `sysShared`: Quản trị hệ thống thấy thêm các mục có quyền nghiệp vụ. Mục khác là nghiệp vụ và bị ẩn với Quản trị hệ thống.
+ */
+type NavItem = { href: string; label: string; icon: string; system?: boolean; sysShared?: boolean; pending?: boolean; perm?: PermissionCode; fallbackFor?: PermissionCode };
 const NAV: { label: string | null; items: NavItem[] }[] = [
   { label: null, items: [{ href: "/quan-tri", label: "Tổng quan", icon: "layout-dashboard" }] },
   {
@@ -58,10 +61,11 @@ const NAV: { label: string | null; items: NavItem[] }[] = [
     label: "Hệ thống",
     items: [
       { href: "/quan-tri/nhan-vien", label: "Nhân sự", icon: "user-cog", perm: "EMPLOYEE_VIEW" },
-      { href: "/quan-tri/tai-khoan-noi-bo", label: "Tài khoản nội bộ", icon: "key-round", adminOnly: true },
-      { href: "/quan-tri/nhat-ky", label: "Nhật ký hoạt động", icon: "clipboard-check", perm: "AUDIT_VIEW" },
-      { href: "/quan-tri/thung-rac", label: "Thùng rác", icon: "trash-2", perm: "TRASH_VIEW" },
-      { href: "/quan-tri/he-thong", label: "Tình trạng & sao lưu", icon: "server", adminOnly: true },
+      { href: "/quan-tri/vai-tro", label: "Vai trò", icon: "shield-check", perm: "ROLE_MANAGE" },
+      { href: "/quan-tri/tai-khoan-noi-bo", label: "Tài khoản nội bộ", icon: "key-round", system: true },
+      { href: "/quan-tri/nhat-ky", label: "Nhật ký hoạt động", icon: "clipboard-check", perm: "AUDIT_VIEW", sysShared: true },
+      { href: "/quan-tri/thung-rac", label: "Thùng rác", icon: "trash-2", perm: "TRASH_VIEW", sysShared: true },
+      { href: "/quan-tri/he-thong", label: "Tình trạng & sao lưu", icon: "server", system: true },
     ],
   },
 ];
@@ -130,7 +134,7 @@ export function AdminFrame({ children }: { children: React.ReactNode }) {
     authMe(signal)
       .then((identity) => {
         if (signal.aborted) return;
-        if (identity.role !== "ADMIN" && identity.role !== "STAFF") { setState({ kind: "denied" }); return; }
+        if (!canManage(identity.role)) { setState({ kind: "denied" }); return; }
         // Quyền có thể đổi giữa hai lần kiểm tra (Quản trị viên bật/tắt): so cả danh sách quyền.
         setState((prev) => prev.kind === "ready" && prev.identity.id === identity.id && prev.identity.role === identity.role
           && Boolean(prev.identity.isDemo) === Boolean(identity.isDemo)
@@ -227,20 +231,28 @@ export function AdminFrame({ children }: { children: React.ReactNode }) {
   const rootClass = `admB font-inter${navOpen ? " nav-open" : ""}`;
   const role = state.kind === "ready" ? state.identity.role : null;
   const isDemo = state.kind === "ready" && Boolean(state.identity.isDemo);
+  const systemAdmin = isSystemAdmin(role);
   const visibleNav = NAV.map((group) => ({
     ...group,
-    items: group.items.filter((item) => (!item.adminOnly || role === "ADMIN")
-      && (!isDemo || item.perm !== "AUDIT_VIEW")
-      && (!item.perm || hasPermission(role, permissions, item.perm))
-      && (!item.fallbackFor || !hasPermission(role, permissions, item.fallbackFor))
-      && !missingRoutePermission(item.href, role, permissions)),
+    items: group.items.filter((item) => systemAdmin
+      ? Boolean(item.system || item.sysShared)
+      : !item.system
+        && (!isDemo || item.perm !== "AUDIT_VIEW")
+        && (!item.perm || hasPermission(role, permissions, item.perm))
+        && (!item.fallbackFor || !hasPermission(role, permissions, item.fallbackFor))
+        && !missingRoutePermission(item.href, role, permissions)),
   }));
   const current = activeHref(pathname, visibleNav.flatMap((group) => group.items));
-  const adminOnly = ["/quan-tri/tai-khoan-noi-bo"].some((path) => pathname === path || pathname.startsWith(`${path}/`))
-    || pathname === "/quan-tri/he-thong" || pathname.startsWith("/quan-tri/he-thong/");
+  const systemOnlyPage = isSystemOnlyPath(pathname);
+  const businessPageForSystemAdmin = systemAdmin && !systemAdminMayOpen(pathname);
   const demoRestricted = isDemo && (routePermission(pathname) === "AUDIT_VIEW"
     || /^\/quan-tri\/phieu-nhap\/moi(\/|$)/.test(pathname));
-  const missingPermission = role ? missingRoutePermission(pathname, role, permissions) : null;
+  const missingPermission = role && !systemAdmin ? missingRoutePermission(pathname, role, permissions) : null;
+
+  // Quản trị hệ thống không có trang nghiệp vụ: mở /quan-tri thì chuyển tới trang hệ thống.
+  useEffect(() => {
+    if (state.kind === "ready" && isSystemAdmin(state.identity.role) && pathname === "/quan-tri") router.replace("/quan-tri/he-thong");
+  }, [state, pathname, router]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -285,13 +297,13 @@ export function AdminFrame({ children }: { children: React.ReactNode }) {
     );
   }
   if (state.kind === "guest") {
-    return <div ref={rootRef} suppressHydrationWarning className={rootClass}><div className="admB-gate"><h1>Không gian quản trị</h1><p>Cần đăng nhập bằng tài khoản Quản trị viên hoặc Quản lý.</p><Link className="primary" href="/dang-nhap?next=%2Fquan-tri">Đăng nhập quản trị</Link></div></div>;
+    return <div ref={rootRef} suppressHydrationWarning className={rootClass}><div className="admB-gate"><h1>Không gian quản trị</h1><p>Cần đăng nhập bằng tài khoản nội bộ.</p><Link className="primary" href="/dang-nhap?next=%2Fquan-tri">Đăng nhập quản trị</Link></div></div>;
   }
   if (state.kind === "error") {
     return <div ref={rootRef} suppressHydrationWarning className={rootClass}><div className="admB-gate" role="alert"><h1>Chưa kiểm tra được phiên đăng nhập</h1><p>Dịch vụ tạm thời không sẵn sàng. Thử lại để kiểm tra quyền quản trị.</p><button className="primary" type="button" onClick={() => window.location.reload()}>Thử lại</button></div></div>;
   }
   if (state.kind === "denied") {
-    return <div ref={rootRef} suppressHydrationWarning className={rootClass}><div className="admB-gate"><p className="section-label">FaSearch · Không gian nội bộ</p><h1>Không có quyền truy cập</h1><p>Tài khoản hiện tại không phải Quản trị viên hoặc Quản lý. Dữ liệu quản trị không được tải.</p><Link className="text-link" href="/">Về trang chủ</Link></div></div>;
+    return <div ref={rootRef} suppressHydrationWarning className={rootClass}><div className="admB-gate"><p className="section-label">FaSearch · Không gian nội bộ</p><h1>Không có quyền truy cập</h1><p>Tài khoản hiện tại không phải tài khoản nội bộ. Dữ liệu quản trị không được tải.</p><Link className="text-link" href="/">Về trang chủ</Link></div></div>;
   }
 
   return (
@@ -327,7 +339,7 @@ export function AdminFrame({ children }: { children: React.ReactNode }) {
               <div className="utilities">
                 {state.kind === "ready" ? <NotificationBell key={`${state.identity.id}:${(state.identity.permissions ?? []).join(",")}`} identity={state.identity} /> : null}
                 <button className="icon-btn" type="button" onClick={toggleTheme} aria-label={showDark ? "Chuyển giao diện sáng" : "Chuyển giao diện tối"}><Icon name={showDark ? "sun" : "moon"} /></button>
-                {role ? <span className="user"><span className="avatar">{role === "STAFF" ? "QL" : "QT"}</span>{roleLabel(role)}{isDemo ? <span className="demo-badge" title={DEMO_READ_ONLY_TOOLTIP}>Demo</span> : null}</span> : null}
+                {role ? <span className="user"><span className="avatar">{role === "OWNER" ? "CH" : role === "SYSTEM_ADMIN" ? "HT" : "NV"}</span>{t.text(roleLabel(role))}{isDemo ? <span className="demo-badge" title={DEMO_READ_ONLY_TOOLTIP}>Demo</span> : null}</span> : null}
                 <button className="logout-btn" type="button" onClick={logout} disabled={loggingOut || !role} aria-busy={loggingOut} aria-label={loggingOut ? "Đang đăng xuất" : "Đăng xuất khỏi phiên trình duyệt này"} title="Đăng xuất khỏi phiên trình duyệt này"><Icon name="log-out" /><span>{loggingOut ? "Đang đăng xuất…" : "Đăng xuất"}</span></button>
               </div>
             </header>
@@ -335,12 +347,12 @@ export function AdminFrame({ children }: { children: React.ReactNode }) {
             <main id="main" tabIndex={-1}>
               {state.kind === "loading" ? (
                 <div className="admB-loading" role="status">Đang kiểm tra quyền quản trị…</div>
-              ) : role === "STAFF" && adminOnly ? (
-                <div className="order-empty" role="status"><h1>Chỉ Quản trị viên hệ thống được truy cập mục này</h1><p>Tài khoản Quản lý không có quyền quản lý tài khoản và vai trò.</p><Link className="text-link" href="/quan-tri">Về Tổng quan</Link></div>
+              ) : (systemOnlyPage && !systemAdmin) || businessPageForSystemAdmin || (systemAdmin && pathname === "/quan-tri") ? (
+                <div className="order-empty" role="status"><h1>{systemOnlyPage ? t("Chỉ Quản trị hệ thống được truy cập mục này") : t("Quản trị hệ thống không có quyền xem dữ liệu cửa hàng")}</h1><Link className="text-link" href={systemAdmin ? "/quan-tri/he-thong" : "/quan-tri"}>{systemAdmin ? t("Tình trạng & sao lưu") : t("Về Tổng quan")}</Link></div>
               ) : demoRestricted ? (
                 <div className="order-empty" role="status"><h1>{t("Tài khoản demo chỉ xem")}</h1><Link className="text-link" href="/quan-tri">{t("← Tổng quan")}</Link></div>
               ) : missingPermission ? (
-                <div className="order-empty o1-denied" role="status" data-missing-permission={missingPermission}><h1>Không có quyền</h1><p>Tài khoản Quản lý của bạn chưa được bật quyền dùng mục này. Liên hệ Quản trị viên nếu cần.</p><Link className="text-link" href="/quan-tri">Về Tổng quan</Link></div>
+                <div className="order-empty o1-denied" role="status" data-missing-permission={missingPermission}><h1>{t("Không có quyền")}</h1><p>{t("Tài khoản của bạn chưa được cấp quyền dùng mục này.")}</p><Link className="text-link" href="/quan-tri">Về Tổng quan</Link></div>
               ) : (
                 <AdminIdentityContext.Provider value={state.kind === "ready" ? state.identity : null}><AdminTitleContext.Provider value={titleSetter}>{children}</AdminTitleContext.Provider></AdminIdentityContext.Provider>
               )}

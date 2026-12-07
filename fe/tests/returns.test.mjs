@@ -29,7 +29,7 @@ test('return ledger debits and credits have the correct sign and Vietnamese labe
 test('return route and refund action require their separate permissions',()=>{
  assert.equal(routePermission('/quan-tri/doi-tra'),'RETURN_VIEW');
  assert.equal(hasPermission('STAFF',['RETURN_VIEW','RETURN_PROCESS'],'RETURN_REFUND'),false);
- assert.equal(hasPermission('ADMIN',[],'RETURN_REFUND'),true);
+ assert.equal(hasPermission('OWNER',[],'RETURN_REFUND'),true);
  assert.equal(hasPermission('CUSTOMER',['RETURN_REFUND'],'RETURN_REFUND'),false);
  assert.equal(Object.keys(returnStatuses).length,6);assert.equal(Object.keys(returnReasons).length,5);
 });
@@ -259,7 +259,7 @@ test('admin returns modal displays line tierDiscount alongside voucher and point
    throw new Error(`Unexpected request: ${url}`);
   }, async () => {
    await act(async () => {
-    root.render(createElement(AdminIdentityContext.Provider, { value: { id: 1, role: 'ADMIN', status: 'ACTIVE', isDemo: false } }, createElement(ReturnsPage)));
+    root.render(createElement(AdminIdentityContext.Provider, { value: { id: 1, role: 'OWNER', status: 'ACTIVE', isDemo: false } }, createElement(ReturnsPage)));
    });
    const cell = container.querySelector('.r1-detail tbody td[data-label="Giảm giá"]');
    assert.ok(cell, 'expected discount cell inside return detail modal');

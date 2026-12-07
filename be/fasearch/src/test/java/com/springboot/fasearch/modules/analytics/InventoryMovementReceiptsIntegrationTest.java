@@ -84,7 +84,7 @@ class InventoryMovementReceiptsIntegrationTest {
     @BeforeEach
     void setUp() {
         uniq = Long.toString(System.nanoTime(), 36);
-        adminToken = jwtProvider.generateToken("admin", "ADMIN", 1L);
+        adminToken = jwtProvider.generateToken("owner", "OWNER", 1L);
 
         Category category = categoryRepository.save(Category.builder()
                 .categoryName("DM xnt " + uniq).isDeleted(false).build());

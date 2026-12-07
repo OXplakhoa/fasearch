@@ -178,7 +178,7 @@ class DeleteGuardsTest {
         when(trashRepository.countActiveAdmins()).thenReturn(1L);
         AppException error = blocked(() -> guards.assertAccountDeletable(9L, 1L));
         assertEquals(ErrorCode.DELETE_NOT_ALLOWED, error.getErrorCode());
-        assertTrue(error.getMessage().contains("Quản trị viên"));
+        assertTrue(error.getMessage().contains("Quản trị hệ thống"));
     }
 
     @Test

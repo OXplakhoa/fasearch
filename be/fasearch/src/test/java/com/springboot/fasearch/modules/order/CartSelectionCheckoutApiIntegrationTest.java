@@ -120,8 +120,8 @@ class CartSelectionCheckoutApiIntegrationTest {
         shippingService.clearWardCaches();
         when(googleMapsClient.distance(anyDouble(), anyDouble(), anyDouble(), anyDouble())).thenReturn(null);
         suffix = Long.toString(System.nanoTime(), 36);
-        Account admin = accountRepository.findByUsername("admin").orElseThrow();
-        adminToken = jwtProvider.generateToken(admin.getUsername(), "ADMIN", admin.getId());
+        Account admin = accountRepository.findByUsername("owner").orElseThrow();
+        adminToken = jwtProvider.generateToken(admin.getUsername(), "OWNER", admin.getId());
 
         Role customerRole = roleRepository.findByName(RoleType.CUSTOMER).orElseThrow();
         Account account = accountRepository.saveAndFlush(Account.builder()

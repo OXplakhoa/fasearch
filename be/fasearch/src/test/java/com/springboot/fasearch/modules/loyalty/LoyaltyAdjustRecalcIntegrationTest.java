@@ -93,7 +93,7 @@ class LoyaltyAdjustRecalcIntegrationTest {
     }
 
     private long[] policy(String earn) {
-        as("ADMIN");
+        as("OWNER");
         var req = new LoyaltyPolicyCreateRequest();
         req.setEarnCurrencyPerPoint(new BigDecimal(earn));
         req.setRedeemCurrencyPerPoint(new BigDecimal("1000"));
@@ -104,7 +104,7 @@ class LoyaltyAdjustRecalcIntegrationTest {
 
     /** Records the OPENING baseline for a customer (balance unchanged). */
     private void openingOf(long customer) {
-        as("ADMIN");
+        as("OWNER");
         var open = new LegacyOpeningRequest();
         open.setCustomerId(customer);
         loyalty.openLegacyBalance(open);
@@ -147,7 +147,7 @@ class LoyaltyAdjustRecalcIntegrationTest {
         assertThat(balance(c)).isEqualTo(120);
         assertThat(rows(c, "EARN")).isEqualTo(1);
         assertThat(jdbc.queryForObject("select ly_do || '/' || nguoi_thuc_hien from loyalty_ledger_entry where source_key='earn:" + o + "'", String.class))
-                .isEqualTo("TINH_LAI_DON/test_admin");
+                .isEqualTo("TINH_LAI_DON/test_owner");
         assertThat(jdbc.queryForObject("select earned_points from don_hang where ma_don_hang=?", Integer.class, o)).isEqualTo(20);
 
         EarnRecalcResponse second = loyalty.recalculateEarn(o);
@@ -170,7 +170,7 @@ class LoyaltyAdjustRecalcIntegrationTest {
         long c = customer(0);
         long o = paidOrder(c, "COMPLETED", "300000.00", v1);
         // policy changes after the order was priced: the order keeps its own version
-        as("ADMIN");
+        as("OWNER");
         var up = new LoyaltyPolicyUpdateRequest();
         up.setVersion(v1[1]); up.setEarnCurrencyPerPoint(new BigDecimal("50000"));
         up.setRedeemCurrencyPerPoint(new BigDecimal("1000")); up.setStatus("ENABLED");
@@ -212,7 +212,7 @@ class LoyaltyAdjustRecalcIntegrationTest {
 
     @Test
     void adjustChangesBalanceRefusesBadInputAndReplaysSameRequest() {
-        as("ADMIN");
+        as("OWNER");
         long c = customer(120);
         PointsAdjustmentRequest minus = adjust(-30, "BOI_THUONG", "ghi chu noi bo");
         PointsAdjustmentResponse done = loyalty.adjustPoints(c, minus);
@@ -220,7 +220,7 @@ class LoyaltyAdjustRecalcIntegrationTest {
         assertThat(done.getBalanceAfter()).isEqualTo(90);
         assertThat(balance(c)).isEqualTo(90);
         assertThat(jdbc.queryForObject("select points || '/' || ly_do || '/' || ghi_chu || '/' || nguoi_thuc_hien from loyalty_ledger_entry "
-                + "where customer_id=? and entry_type='ADJUST'", String.class, c)).isEqualTo("-30/BOI_THUONG/ghi chu noi bo/test_admin");
+                + "where customer_id=? and entry_type='ADJUST'", String.class, c)).isEqualTo("-30/BOI_THUONG/ghi chu noi bo/test_owner");
 
         PointsAdjustmentResponse replay = loyalty.adjustPoints(c, minus);
         assertThat(replay.isReplayed()).isTrue();
@@ -252,7 +252,7 @@ class LoyaltyAdjustRecalcIntegrationTest {
 
     @Test
     void ledgerStaysAppendOnlyAndCheckConstraintsHold() {
-        as("ADMIN");
+        as("OWNER");
         long c = customer(10);
         PointsAdjustmentResponse r = loyalty.adjustPoints(c, adjust(5, "TANG_THEM", null));
         assertThatThrownBy(() -> jdbc.update("update loyalty_ledger_entry set points=1 where entry_id=?", r.getEntryId()))
@@ -267,7 +267,7 @@ class LoyaltyAdjustRecalcIntegrationTest {
 
     @Test
     void legacyBalanceWithoutOpeningStaysConsistentAfterAdjust() {
-        as("ADMIN");
+        as("OWNER");
         long c = customer(100);
         loyalty.adjustPoints(c, adjust(10, "TANG_THEM", null));
         assertThat(balance(c)).isEqualTo(110);
@@ -352,7 +352,7 @@ class LoyaltyAdjustRecalcIntegrationTest {
 
     @Test
     void historyHidesBalanceAfterWhenLedgerCannotReproduceBalance() {
-        as("ADMIN");
+        as("OWNER");
         long c = customer(100);
         loyalty.adjustPoints(c, adjust(10, "TANG_THEM", null));   // ledger sum 10, balance 110, no OPENING
         var rows = loyalty.customerHistory(c, 0, 20).getContent();

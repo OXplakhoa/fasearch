@@ -37,6 +37,7 @@ import com.springboot.fasearch.modules.system.dto.response.SystemHealthRes.HostM
 import com.springboot.fasearch.modules.system.dto.response.SystemHealthRes.IntegrationStatus;
 import com.springboot.fasearch.modules.system.dto.response.SystemHealthRes.JvmMetrics;
 import com.springboot.fasearch.modules.system.dto.response.SystemHealthRes.ServiceHealth;
+import com.springboot.fasearch.modules.system.dto.response.SystemHealthRes.TechnicalCounts;
 
 @Service
 public class SystemHealthService {
@@ -132,12 +133,14 @@ public class SystemHealthService {
         JvmMetrics jvm = collectJvmMetrics();
         ServiceHealth pgHealth = checkPostgres();
         List<ServiceHealth> aiAndQdrant = checkAiAndQdrant();
-        AppInfo app = collectAppInfo("UP".equals(pgHealth.status()));
+        boolean dbUp = "UP".equals(pgHealth.status());
+        AppInfo app = collectAppInfo(dbUp);
 
         List<ServiceHealth> services = List.of(pgHealth, aiAndQdrant.get(0), aiAndQdrant.get(1));
         List<IntegrationStatus> integrations = collectIntegrations();
+        TechnicalCounts technicalCounts = collectTechnicalCounts(dbUp);
 
-        return new SystemHealthRes(Instant.now(), host, jvm, app, services, integrations);
+        return new SystemHealthRes(Instant.now(), host, jvm, app, services, integrations, technicalCounts);
     }
 
     private HostMetrics collectHostMetrics() {
@@ -310,6 +313,28 @@ public class SystemHealthService {
                 new IntegrationStatus("email", "Brevo", emailConfigured, emailMode),
                 new IntegrationStatus("stripe", "Stripe", stripeConfigured, stripeDisplayMode),
                 new IntegrationStatus("vnpay", "VNPay", vnpayConfigured, vnpayDisplayMode));
+    }
+
+    private TechnicalCounts collectTechnicalCounts(boolean dbUp) {
+        if (!dbUp) {
+            return new TechnicalCounts(0L, 0L, 0L);
+        }
+        long failedPayments = queryCount(
+                "SELECT COUNT(*) FROM payment_attempt WHERE status IN ('FAILED', 'REVIEW_REQUIRED')");
+        long aiSyncPending = queryCount(
+                "SELECT COUNT(*) FROM product_ai_sync WHERE trang_thai = 'PENDING'");
+        long aiSyncFailed = queryCount(
+                "SELECT COUNT(*) FROM product_ai_sync WHERE trang_thai = 'FAILED'");
+        return new TechnicalCounts(failedPayments, aiSyncPending, aiSyncFailed);
+    }
+
+    private long queryCount(String sql) {
+        try {
+            Long value = jdbcTemplate.queryForObject(sql, Long.class);
+            return value == null ? 0L : Math.max(0L, value);
+        } catch (Exception ignored) {
+            return 0L;
+        }
     }
 
     private static long elapsedMs(long startNano) {

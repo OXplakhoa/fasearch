@@ -230,7 +230,7 @@ class AiSyncOutboxPostgresIntegrationTest {
                 .andExpect(jsonPath("$.errorCode").value("DEMO_READ_ONLY"));
 
         mvc.perform(post("/api/v1/admin/products/ai-sync/reindex")
-                .with(user("admin").authorities(TestAuthorities.admin())))
+                .with(user("admin").authorities(TestAuthorities.owner())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.enqueuedCount").isNumber());
 

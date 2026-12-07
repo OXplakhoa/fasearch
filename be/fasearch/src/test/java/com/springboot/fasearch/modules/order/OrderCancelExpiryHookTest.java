@@ -68,7 +68,7 @@ class OrderCancelExpiryHookTest {
     private void asAdmin() {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken("admin", "x",
-                        com.springboot.fasearch.security.TestAuthorities.forRole("ADMIN")));
+                        com.springboot.fasearch.security.TestAuthorities.forRole("OWNER")));
     }
 
     @Test

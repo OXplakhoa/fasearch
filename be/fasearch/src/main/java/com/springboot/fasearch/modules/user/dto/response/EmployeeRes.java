@@ -1,9 +1,11 @@
 package com.springboot.fasearch.modules.user.dto.response;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.springboot.fasearch.common.enums.Gender;
+import com.springboot.fasearch.modules.auth.dto.response.RoleSummaryRes;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -31,4 +33,5 @@ public class EmployeeRes {
     private Long accountId;
     private String username;
     private String role;
+    private List<RoleSummaryRes> assignedRoles;
 }

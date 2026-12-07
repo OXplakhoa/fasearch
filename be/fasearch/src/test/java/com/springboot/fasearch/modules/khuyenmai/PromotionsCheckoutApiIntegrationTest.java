@@ -113,8 +113,8 @@ class PromotionsCheckoutApiIntegrationTest {
         suffix = Long.toString(System.nanoTime(), 36);
         campaignName = "Promo API " + suffix;
         voucherCode = ("API" + suffix).toUpperCase(java.util.Locale.ROOT);
-        Account admin = accountRepository.findByUsername("admin").orElseThrow();
-        adminToken = jwtProvider.generateToken(admin.getUsername(), "ADMIN", admin.getId());
+        Account admin = accountRepository.findByUsername("owner").orElseThrow();
+        adminToken = jwtProvider.generateToken(admin.getUsername(), "OWNER", admin.getId());
 
         Role customerRole = roleRepository.findByName(RoleType.CUSTOMER).orElseThrow();
         Account customerAccount = accountRepository.saveAndFlush(Account.builder()

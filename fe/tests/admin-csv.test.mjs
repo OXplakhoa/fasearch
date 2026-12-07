@@ -281,7 +281,7 @@ describe("CSV BFF route behavior", () => {
         assert.equal((await postImport(makeReq("?dryRun=true"))).status, 403);
         assert.equal(upstreamHits.length, 0);
 
-        role = "ADMIN";
+        role = "OWNER";
         const wrongType = await postImport(makeReq("?dryRun=true", { contentType: "application/json", body: "{}" }));
         assert.equal(wrongType.status, 400);
 

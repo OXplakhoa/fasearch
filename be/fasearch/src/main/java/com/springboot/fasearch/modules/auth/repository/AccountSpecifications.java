@@ -20,7 +20,7 @@ public final class AccountSpecifications {
     }
 
     /**
-     * @param internal only ADMIN and STAFF accounts, in one server-paged query
+     * @param internal only internal accounts (SYSTEM_ADMIN, OWNER, STAFF), in one server-paged query
      * @param unlinked only accounts that no employee profile uses yet
      */
     public static Specification<Account> list(String keyword, RoleType role, AccountStatus status,
@@ -37,7 +37,7 @@ public final class AccountSpecifications {
             if (role != null) {
                 predicates.add(cb.equal(root.get("role").get("name"), role));
             } else if (internal) {
-                predicates.add(root.get("role").get("name").in(RoleType.ADMIN, RoleType.STAFF));
+                predicates.add(root.get("role").get("name").in(RoleType.SYSTEM_ADMIN, RoleType.OWNER, RoleType.STAFF));
             }
             if (status != null) {
                 predicates.add(cb.equal(root.get("status"), status));

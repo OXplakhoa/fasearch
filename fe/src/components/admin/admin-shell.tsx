@@ -41,7 +41,7 @@ export function AdminShell({
     authMe()
       .then((identity) => {
         if (!live) return;
-        if (identity.role === "ADMIN" || identity.role === "STAFF") {
+        if (identity.role === "OWNER" || identity.role === "SYSTEM_ADMIN" || identity.role === "STAFF") {
           setMe({ id: identity.id, username: identity.username, email: identity.email, role: identity.role, authenticated: true });
         }
       })
@@ -79,7 +79,7 @@ export function AdminShell({
           ))}
         </nav>
         <div className="adFoot">
-          <p className="adSys">Phân quyền: ADMIN · STAFF · CUSTOMER</p>
+          <p className="adSys">Phân quyền: OWNER · SYSTEM_ADMIN · STAFF · CUSTOMER</p>
           <div className="adUser">
             <span className="adUserAvatar" aria-hidden="true">
               {me ? me.username.slice(0, 2).toUpperCase() : "?"}

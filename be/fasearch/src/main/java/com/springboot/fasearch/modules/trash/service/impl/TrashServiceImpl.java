@@ -278,10 +278,14 @@ public class TrashServiceImpl implements TrashService {
             throw new AppException(ErrorCode.TRASH_ITEM_NOT_FOUND,
                     "Không tìm thấy hồ sơ nhân sự này trong thùng rác.");
         }
-        // Quản lý không được xóa hay sửa hồ sơ của Quản trị viên, nên cũng không được khôi phục hồ sơ đó.
-        if (!SecurityUtils.hasRole(RoleType.ADMIN.name()) && trashRepository.countAdminLinkedEmployee(employeeId) > 0) {
+        // STAFF không được sửa/xóa/khôi phục hồ sơ của OWNER hoặc SYSTEM_ADMIN; OWNER không chạm hồ sơ SYSTEM_ADMIN.
+        if (SecurityUtils.hasRole(RoleType.STAFF.name()) && trashRepository.countAdminLinkedEmployee(employeeId) > 0) {
             throw new AppException(ErrorCode.ACCESS_DENIED,
-                    "Chỉ Quản trị viên hệ thống được khôi phục hồ sơ của Quản trị viên.");
+                    "Nhân viên không được khôi phục hồ sơ nhân sự của tài khoản cấp cao hơn.");
+        }
+        if (SecurityUtils.hasRole(RoleType.OWNER.name()) && trashRepository.countSystemAdminLinkedEmployee(employeeId) > 0) {
+            throw new AppException(ErrorCode.ACCESS_DENIED,
+                    "Không có quyền khôi phục hồ sơ của Quản trị hệ thống.");
         }
         if (trashRepository.countDeletedAccountOfEmployee(employeeId) > 0) {
             throw blockedByTrashed(

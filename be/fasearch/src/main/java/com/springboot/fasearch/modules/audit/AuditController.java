@@ -11,7 +11,7 @@ import com.springboot.fasearch.shared.*;
 @RestController
 @RequestMapping("/api/v1/admin/audit")
 @RequiredArgsConstructor
-@PreAuthorize("hasAuthority('PERM_AUDIT_VIEW')")
+@PreAuthorize("hasAuthority('PERM_AUDIT_VIEW') or hasRole('SYSTEM_ADMIN')")
 public class AuditController {
     private final AuditService service;
     @GetMapping
@@ -28,7 +28,7 @@ public class AuditController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(200,"Đã tải chi tiết hoạt động.",service.detail(id)));
     }
     @GetMapping(value="/export",produces="text/csv;charset=UTF-8")
-    @PreAuthorize("hasAuthority('PERM_AUDIT_VIEW') and hasAuthority('PERM_DATA_EXPORT')")
+    @PreAuthorize("(hasAuthority('PERM_AUDIT_VIEW') and hasAuthority('PERM_DATA_EXPORT')) or hasRole('SYSTEM_ADMIN')")
     public ResponseEntity<String> export(
         @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate from,
         @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to,

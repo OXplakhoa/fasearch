@@ -40,22 +40,25 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Bảng endpoint -> quyền là NGUỒN SỰ THẬT của phân quyền (đồng bộ với READY.md và be_docs/api/api-auth.md).
+ * Bảng endpoint -> quyền là NGUỒN SỰ THẬT của phân quyền hai tầng (ADR 0003).
  *
  * <p>Mỗi endpoint của mọi @RestController phải có trong bảng (endpoint mới chưa phân loại làm test đỏ).
- * Với từng endpoint, biểu thức @PreAuthorize THẬT (method trước, rồi class) được chạy bằng
- * {@link PreAuthorizeAuthorizationManager} như lúc chạy thật, cho: ADMIN (mọi quyền), Quản lý mặc định (seed V27),
- * Quản lý không quyền nào, Quản lý chỉ có đúng quyền cần, Quản lý có mọi quyền trừ quyền cần, khách hàng.
+ * Với từng endpoint, biểu thức @PreAuthorize THẬT được chạy cho: OWNER (mọi quyền nghiệp vụ),
+ * SYSTEM_ADMIN (chỉ hệ thống, không có PERM_* nào), STAFF mặc định (V27+V28), STAFF rỗng,
+ * STAFF chỉ có đúng quyền cần, STAFF có mọi quyền trừ quyền cần, và CUSTOMER.
  */
 class PermissionMatrixTest {
 
-    enum Kind { PERM_ALL, PERM_ANY, SHARED_ANY, ADMIN_ONLY, CUSTOMER_ONLY, OPEN }
+    enum Kind { PERM_ALL, PERM_ANY, SHARED_ANY, SYSTEM_ADMIN_ONLY, SYSTEM_OR_OWNER, OWNER_ONLY, SYSTEM_OR_PERM, CUSTOMER_ONLY, OPEN }
 
     record Rule(Kind kind, Set<Permission> perms) {
         static Rule all(Permission... p) { return new Rule(Kind.PERM_ALL, EnumSet.copyOf(Arrays.asList(p))); }
         static Rule any(Permission... p) { return new Rule(Kind.PERM_ANY, EnumSet.copyOf(Arrays.asList(p))); }
         static Rule shared(Permission... p) { return new Rule(Kind.SHARED_ANY, EnumSet.copyOf(Arrays.asList(p))); }
-        static Rule admin() { return new Rule(Kind.ADMIN_ONLY, EnumSet.noneOf(Permission.class)); }
+        static Rule systemAdmin() { return new Rule(Kind.SYSTEM_ADMIN_ONLY, EnumSet.noneOf(Permission.class)); }
+        static Rule systemOrOwner() { return new Rule(Kind.SYSTEM_OR_OWNER, EnumSet.noneOf(Permission.class)); }
+        static Rule ownerOnly() { return new Rule(Kind.OWNER_ONLY, EnumSet.noneOf(Permission.class)); }
+        static Rule systemOr(Permission... p) { return new Rule(Kind.SYSTEM_OR_PERM, EnumSet.copyOf(Arrays.asList(p))); }
         static Rule customer() { return new Rule(Kind.CUSTOMER_ONLY, EnumSet.noneOf(Permission.class)); }
         /** Công khai, hoặc chỉ cần đăng nhập (my-info, đổi mật khẩu, lịch sử tìm kiếm...): ngoài phạm vi PERM_*. */
         static Rule open() { return new Rule(Kind.OPEN, EnumSet.noneOf(Permission.class)); }
@@ -84,7 +87,6 @@ class PermissionMatrixTest {
         put("GET /api/v1/orders/pos/customers", Rule.all(Permission.POS_USE));
         put("GET /api/v1/products/pos-lookup", Rule.all(Permission.POS_USE));
         put("GET /api/v1/products/pos-search", Rule.all(Permission.POS_USE));
-        // Service tách thêm: đơn POS cần POS_USE, đơn khác cần ORDER_COLLECT_CASH (PaymentServiceImpl).
         put("POST /api/v1/payments/calculate", Rule.shared(Permission.POS_USE, Permission.ORDER_COLLECT_CASH));
         put("POST /api/v1/payments/process", Rule.any(Permission.POS_USE, Permission.ORDER_COLLECT_CASH));
         put("POST /api/v1/payments/reconcile", Rule.all(Permission.ORDER_COLLECT_CASH));
@@ -112,9 +114,10 @@ class PermissionMatrixTest {
         put("GET /api/v1/back-in-stock-alerts", Rule.customer());
         put("DELETE /api/v1/back-in-stock-alerts/{id}", Rule.customer());
 
-        put("GET /api/v1/admin/audit", Rule.all(Permission.AUDIT_VIEW));
-        put("GET /api/v1/admin/audit/{id}", Rule.all(Permission.AUDIT_VIEW));
-        put("GET /api/v1/admin/audit/export", Rule.all(Permission.AUDIT_VIEW, Permission.DATA_EXPORT));
+        // ---- Nhật ký: SYSTEM_ADMIN (chỉ đối tượng hệ thống) hoặc STAFF/OWNER có PERM_AUDIT_VIEW
+        put("GET /api/v1/admin/audit", Rule.systemOr(Permission.AUDIT_VIEW));
+        put("GET /api/v1/admin/audit/{id}", Rule.systemOr(Permission.AUDIT_VIEW));
+        put("GET /api/v1/admin/audit/export", Rule.systemOr(Permission.AUDIT_VIEW, Permission.DATA_EXPORT));
 
         // ---- Khách hàng
         put("GET /api/v1/users/customers", Rule.all(Permission.CUSTOMER_VIEW));
@@ -137,7 +140,6 @@ class PermissionMatrixTest {
                 "PUT /api/v1/admin/collections/{id}/products", "DELETE /api/v1/admin/collections/{id}")) {
             put(k, Rule.all(Permission.PRODUCT_EDIT));
         }
-        // Batch 7: sale campaign reads need PRODUCT_VIEW or PRODUCT_EDIT; writes stay PRODUCT_EDIT.
         for (String k : List.of("GET /api/v1/admin/sale-campaigns", "GET /api/v1/admin/sale-campaigns ?!page&!size&!q&!state",
                 "GET /api/v1/admin/sale-campaigns/{id}/items")) {
             put(k, Rule.any(Permission.PRODUCT_VIEW, Permission.PRODUCT_EDIT));
@@ -163,11 +165,11 @@ class PermissionMatrixTest {
         put("GET /api/v1/admin/products/drafts", Rule.all(Permission.PRODUCT_VIEW));
         put("GET /api/v1/admin/products/drafts/{draftId}", Rule.all(Permission.PRODUCT_VIEW));
         put("GET /api/v1/admin/products/drafts/{draftId}/images/{fileName}", Rule.all(Permission.PRODUCT_VIEW));
-        put("GET /api/v1/admin/products/{productId}/ai-sync", Rule.all(Permission.PRODUCT_VIEW));
+        put("GET /api/v1/admin/products/{productId}/ai-sync", Rule.systemOr(Permission.PRODUCT_VIEW));
         put("POST /api/v1/admin/products/drafts/{draftId}/publish", Rule.all(Permission.PRODUCT_PUBLISH));
         put("POST /api/v1/admin/products/{productId}/unpublish", Rule.all(Permission.PRODUCT_PUBLISH));
-        put("POST /api/v1/admin/products/{productId}/ai-sync/retry", Rule.all(Permission.PRODUCT_PUBLISH));
-        put("POST /api/v1/admin/products/ai-sync/reindex", Rule.all(Permission.PRODUCT_PUBLISH));
+        put("POST /api/v1/admin/products/{productId}/ai-sync/retry", Rule.systemOr(Permission.PRODUCT_PUBLISH));
+        put("POST /api/v1/admin/products/ai-sync/reindex", Rule.systemOr(Permission.PRODUCT_PUBLISH));
         put("POST /api/v1/admin/products/import-url", Rule.all(Permission.PRODUCT_IMPORT));
         put("POST /api/v1/admin/csv/products/import", Rule.all(Permission.PRODUCT_IMPORT));
         put("GET /api/v1/admin/csv/products/template", Rule.all(Permission.PRODUCT_IMPORT));
@@ -191,7 +193,6 @@ class PermissionMatrixTest {
                 "/export-receipts/{id}/reversal", "/stocktakes/{id}/decision")) {
             put("POST /api/v1/inventory" + p, Rule.all(Permission.INVENTORY_VIEW, Permission.INVENTORY_RECONCILE));
         }
-        // Lane S2: quét Barcode trong phiếu nhập/xuất/kiểm kê trả về tồn kho của SKU.
         put("GET /api/v1/products/variants/scan-lookup", Rule.all(Permission.INVENTORY_VIEW));
 
         // ---- Khuyến mãi
@@ -210,7 +211,7 @@ class PermissionMatrixTest {
         put("POST /api/v1/thanh-vien/chinh-sach", Rule.all(Permission.LOYALTY_POLICY_MANAGE));
         put("PUT /api/v1/thanh-vien/chinh-sach/{policyId}", Rule.all(Permission.LOYALTY_POLICY_MANAGE));
         put("PUT /api/v1/thanh-vien/chinh-sach/hang/{tierId}", Rule.all(Permission.LOYALTY_POLICY_MANAGE));
-        put("POST /api/v1/quan-tri/thanh-vien/mo-dau", Rule.admin());
+        put("POST /api/v1/quan-tri/thanh-vien/mo-dau", Rule.ownerOnly());
         put("GET /api/v1/quan-tri/thanh-vien/khach-hang/{customerId}/lich-su", Rule.all(Permission.CUSTOMER_VIEW));
         put("POST /api/v1/quan-tri/thanh-vien/khach-hang/{customerId}/dieu-chinh", Rule.all(Permission.LOYALTY_ADJUST));
         put("GET /api/v1/quan-tri/thanh-vien/don-hang/{orderId}/tinh-lai-diem", Rule.all(Permission.LOYALTY_ADJUST));
@@ -219,7 +220,7 @@ class PermissionMatrixTest {
         put("GET /api/v1/thanh-vien/chinh-sach-cua-toi", Rule.customer());
         put("GET /api/v1/thanh-vien/lich-su", Rule.customer());
 
-        // ---- Report / Export CSV (Export cần thêm quyền xem dữ liệu được xuất)
+        // ---- Report / Export CSV
         put("GET /api/v1/analytics/revenue", Rule.all(Permission.REPORT_VIEW));
         put("GET /api/v1/analytics/top-products", Rule.all(Permission.REPORT_VIEW));
         put("GET /api/v1/analytics/inventory-movement", Rule.all(Permission.REPORT_VIEW));
@@ -234,28 +235,34 @@ class PermissionMatrixTest {
             put("GET /api/v1/admin/trash/" + k, Rule.all(Permission.TRASH_VIEW));
             put("POST /api/v1/admin/trash/" + k + "/{id}/restore", Rule.all(Permission.TRASH_RESTORE));
         }
-        put("GET /api/v1/admin/trash/accounts", Rule.admin());
-        put("POST /api/v1/admin/trash/accounts/{id}/restore", Rule.admin());
+        put("GET /api/v1/admin/trash/accounts", Rule.systemAdmin());
+        put("POST /api/v1/admin/trash/accounts/{id}/restore", Rule.systemAdmin());
 
-        // ---- Tài khoản, vai trò, phân quyền: chỉ ADMIN, không bật/tắt được
-        put("GET /api/v1/auth/accounts", Rule.admin());
-        put("POST /api/v1/auth/accounts", Rule.admin());
-        put("PATCH/PUT /api/v1/auth/accounts/{id}", Rule.admin());
-        put("DELETE /api/v1/auth/accounts/{id}", Rule.admin());
-        put("GET /api/v1/auth/roles/{role}/permissions", Rule.admin());
-        put("PUT /api/v1/auth/roles/{role}/permissions", Rule.admin());
-        put("GET /api/v1/auth/roles/{role}/permissions/audit", Rule.admin());
+        // ---- Vai trò nhân viên (PERM_ROLE_MANAGE, mặc định chỉ OWNER)
+        put("GET /api/v1/auth/roles/permissions-catalog", Rule.all(Permission.ROLE_MANAGE));
+        put("GET /api/v1/auth/roles", Rule.all(Permission.ROLE_MANAGE));
+        put("GET /api/v1/auth/roles/{id}", Rule.all(Permission.ROLE_MANAGE));
+        put("POST /api/v1/auth/roles", Rule.all(Permission.ROLE_MANAGE));
+        put("PUT /api/v1/auth/roles/{id}", Rule.all(Permission.ROLE_MANAGE));
+        put("DELETE /api/v1/auth/roles/{id}", Rule.all(Permission.ROLE_MANAGE));
+        put("GET /api/v1/auth/roles/staff-accounts", Rule.all(Permission.ROLE_MANAGE));
+        put("GET /api/v1/auth/roles/accounts/{accountId}", Rule.all(Permission.ROLE_MANAGE));
+        put("PUT /api/v1/auth/roles/accounts/{accountId}", Rule.all(Permission.ROLE_MANAGE));
 
-        // ---- Quản trị hệ thống: tình trạng & sao lưu (CHỈ ADMIN)
-        put("GET /api/v1/admin/system/health", Rule.admin());
-        put("GET /api/v1/admin/system/backups", Rule.admin());
-        put("POST /api/v1/admin/system/backups", Rule.admin());
-        put("GET /api/v1/admin/system/backups/restore-status", Rule.admin());
+        // ---- Tài khoản đăng nhập & quản trị hệ thống: CHỈ SYSTEM_ADMIN
+        put("GET /api/v1/auth/accounts", Rule.systemAdmin());
+        put("POST /api/v1/auth/accounts", Rule.systemOrOwner());
+        put("PATCH/PUT /api/v1/auth/accounts/{id}", Rule.systemOrOwner());
+        put("DELETE /api/v1/auth/accounts/{id}", Rule.systemAdmin());
+        put("GET /api/v1/admin/system/health", Rule.systemAdmin());
+        put("GET /api/v1/admin/system/backups", Rule.systemAdmin());
+        put("POST /api/v1/admin/system/backups", Rule.systemAdmin());
+        put("GET /api/v1/admin/system/backups/restore-status", Rule.systemAdmin());
         put("GET /api/v1/admin/system/backups/restore-progress", Rule.open());
-        put("GET /api/v1/admin/system/backups/{id}", Rule.admin());
-        put("GET /api/v1/admin/system/backups/{id}/download", Rule.admin());
-        put("POST /api/v1/admin/system/backups/{id}/restore", Rule.admin());
-        put("DELETE /api/v1/admin/system/backups/{id}", Rule.admin());
+        put("GET /api/v1/admin/system/backups/{id}", Rule.systemAdmin());
+        put("GET /api/v1/admin/system/backups/{id}/download", Rule.systemAdmin());
+        put("POST /api/v1/admin/system/backups/{id}/restore", Rule.systemAdmin());
+        put("DELETE /api/v1/admin/system/backups/{id}", Rule.systemAdmin());
 
         // ---- Khách hàng (cửa hàng)
         for (String k : List.of("GET /api/v1/cart", "POST /api/v1/cart/quote", "POST /api/v1/cart/items",
@@ -318,7 +325,6 @@ class PermissionMatrixTest {
                 }
                 String sub = rm.path().length == 0 ? "" : rm.path()[0];
                 String verbs = Arrays.stream(rm.method()).map(Enum::name).collect(Collectors.joining("/"));
-                // Handlers split by request params (e.g. legacy unpaged list) get their own row.
                 String params = rm.params().length == 0 ? "" : " ?" + String.join("&", rm.params());
                 endpoints.add(new Endpoint(verbs + " " + prefix + sub + params, type, m));
             }
@@ -329,7 +335,6 @@ class PermissionMatrixTest {
         Authentication auth = UsernamePasswordAuthenticationToken.authenticated("tester", null, authorities);
         Object target = OBJENESIS.newInstance(e.controller());
         AuthorizationResult result = MANAGER.authorize(() -> auth, new SimpleMethodInvocation(target, e.method()));
-        // Không có @PreAuthorize nào (method hoặc class): không chặn ở tầng method.
         return result == null || result.isGranted();
     }
 
@@ -351,6 +356,7 @@ class PermissionMatrixTest {
         TABLE.values().forEach(r -> used.addAll(r.perms()));
         Set<Permission> unused = EnumSet.allOf(Permission.class);
         unused.removeAll(used);
+        unused.removeAll(Permission.RESERVED_FOR_UPCOMING_MODULES);
         assertTrue(unused.isEmpty(), "Quyền không bảo vệ endpoint nào: " + unused);
     }
 
@@ -360,38 +366,62 @@ class PermissionMatrixTest {
             Rule rule = TABLE.get(e.key());
             switch (rule.kind()) {
                 case PERM_ALL, PERM_ANY, SHARED_ANY -> {
-                    assertTrue(granted(e, TestAuthorities.admin()), "ADMIN");
-                    assertFalse(granted(e, TestAuthorities.staff(Set.of())), "Quản lý không quyền nào");
+                    assertTrue(granted(e, TestAuthorities.owner()), "OWNER");
+                    assertFalse(granted(e, TestAuthorities.systemAdmin()), "SYSTEM_ADMIN không có quyền nghiệp vụ");
+                    assertFalse(granted(e, TestAuthorities.staff(Set.of())), "Nhân viên không quyền nào");
                     boolean defaultsCover = Permission.staffDefaults().containsAll(rule.perms())
                             || (rule.kind() != Kind.PERM_ALL
                                     && rule.perms().stream().anyMatch(Permission.staffDefaults()::contains));
-                    assertEquals(defaultsCover, granted(e, TestAuthorities.staffDefaults()), "Quản lý mặc định (V27)");
+                    assertEquals(defaultsCover, granted(e, TestAuthorities.staffDefaults()), "Nhân viên mặc định (V27+V28)");
                     if (rule.kind() == Kind.PERM_ALL) {
-                        assertTrue(granted(e, TestAuthorities.staff(rule.perms())), "Quản lý có đúng quyền cần");
+                        assertTrue(granted(e, TestAuthorities.staff(rule.perms())), "Nhân viên có đúng quyền cần");
                         for (Permission p : rule.perms()) {
-                            assertFalse(granted(e, TestAuthorities.staffAllExcept(p)), "Quản lý thiếu " + p);
+                            assertFalse(granted(e, TestAuthorities.staffAllExcept(p)), "Nhân viên thiếu " + p);
                         }
                         assertFalse(granted(e, TestAuthorities.customer()), "khách hàng");
                     } else {
                         for (Permission p : rule.perms()) {
-                            assertTrue(granted(e, TestAuthorities.staff(Set.of(p))), "Quản lý chỉ có " + p);
+                            assertTrue(granted(e, TestAuthorities.staff(Set.of(p))), "Nhân viên chỉ có " + p);
                         }
                         assertFalse(granted(e, TestAuthorities.staffAllExcept(rule.perms().toArray(Permission[]::new))),
-                                "Quản lý thiếu mọi quyền " + rule.perms());
+                                "Nhân viên thiếu mọi quyền " + rule.perms());
                         assertEquals(rule.kind() == Kind.SHARED_ANY, granted(e, TestAuthorities.customer()), "khách hàng chỉ dùng endpoint dùng chung");
                     }
                 }
-                case ADMIN_ONLY -> {
-                    assertTrue(granted(e, TestAuthorities.admin()), "ADMIN");
-                    assertFalse(granted(e, TestAuthorities.staffAllExcept()), "Quản lý có MỌI quyền vẫn bị từ chối");
+                case SYSTEM_ADMIN_ONLY -> {
+                    assertTrue(granted(e, TestAuthorities.systemAdmin()), "SYSTEM_ADMIN");
+                    assertFalse(granted(e, TestAuthorities.owner()), "OWNER không vào mục hệ thống");
+                    assertFalse(granted(e, TestAuthorities.staffAllExcept()), "Nhân viên có MỌI quyền vẫn bị từ chối");
+                    assertFalse(granted(e, TestAuthorities.customer()), "khách hàng");
+                }
+                case SYSTEM_OR_OWNER -> {
+                    assertTrue(granted(e, TestAuthorities.systemAdmin()), "SYSTEM_ADMIN");
+                    assertTrue(granted(e, TestAuthorities.owner()), "OWNER (service giới hạn đối tượng)");
+                    assertFalse(granted(e, TestAuthorities.staffAllExcept()), "Nhân viên có MỌI quyền vẫn bị từ chối");
+                    assertFalse(granted(e, TestAuthorities.customer()), "khách hàng");
+                }
+                case OWNER_ONLY -> {
+                    assertTrue(granted(e, TestAuthorities.owner()), "OWNER");
+                    assertFalse(granted(e, TestAuthorities.systemAdmin()), "SYSTEM_ADMIN");
+                    assertFalse(granted(e, TestAuthorities.staffAllExcept()), "Nhân viên có MỌI quyền vẫn bị từ chối");
+                    assertFalse(granted(e, TestAuthorities.customer()), "khách hàng");
+                }
+                case SYSTEM_OR_PERM -> {
+                    assertTrue(granted(e, TestAuthorities.systemAdmin()), "SYSTEM_ADMIN");
+                    assertTrue(granted(e, TestAuthorities.owner()), "OWNER");
+                    assertFalse(granted(e, TestAuthorities.staff(Set.of())), "Nhân viên không quyền nào");
+                    assertTrue(granted(e, TestAuthorities.staff(rule.perms())), "Nhân viên có đúng quyền cần");
+                    for (Permission p : rule.perms()) {
+                        assertFalse(granted(e, TestAuthorities.staffAllExcept(p)), "Nhân viên thiếu " + p);
+                    }
                     assertFalse(granted(e, TestAuthorities.customer()), "khách hàng");
                 }
                 case CUSTOMER_ONLY -> {
                     assertTrue(granted(e, TestAuthorities.customer()), "khách hàng");
-                    assertFalse(granted(e, TestAuthorities.staffAllExcept()), "Quản lý");
+                    assertFalse(granted(e, TestAuthorities.systemAdmin()), "SYSTEM_ADMIN");
+                    assertFalse(granted(e, TestAuthorities.staffAllExcept()), "Nhân viên");
                 }
                 case OPEN -> {
-                    // Không thuộc phân quyền nội bộ: quyền PERM_* không được làm đổi kết quả.
                     assertEquals(granted(e, TestAuthorities.staff(Set.of())), granted(e, TestAuthorities.staffAllExcept()),
                             "endpoint mở không được phụ thuộc PERM_*");
                 }
@@ -400,7 +430,7 @@ class PermissionMatrixTest {
         }));
     }
 
-    /** Seed V27 phải khớp đúng Permission.staffDefaults(): Quản lý giữ nguyên phạm vi cũ, quyền mới mặc định tắt. */
+    /** Seed V27+V28 khớp đúng Permission.staffDefaults(). */
     @Test
     void v27SeedMatchesStaffDefaults() throws Exception {
         String sql = Files.readString(Path.of("src/main/resources/db/migration/V27__role_permissions.sql"))
@@ -414,5 +444,6 @@ class PermissionMatrixTest {
         assertEquals(expected, seeded);
         assertFalse(seeded.contains(Permission.LOYALTY_ADJUST.name()));
         assertFalse(seeded.contains(Permission.RETURN_REFUND.name()));
+        assertFalse(seeded.contains(Permission.ROLE_MANAGE.name()));
     }
 }

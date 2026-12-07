@@ -79,7 +79,7 @@ class OrderNullTotalTest {
     }
     private void asAdmin() {
         Authentication auth = new UsernamePasswordAuthenticationToken("admin", "x",
-                com.springboot.fasearch.security.TestAuthorities.forRole("ADMIN"));
+                com.springboot.fasearch.security.TestAuthorities.forRole("OWNER"));
         SecurityContextHolder.getContext().setAuthentication(auth);
     }
     private void asCustomer(String username) {

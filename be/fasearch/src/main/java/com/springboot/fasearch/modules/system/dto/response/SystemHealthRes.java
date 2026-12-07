@@ -9,7 +9,24 @@ public record SystemHealthRes(
         JvmMetrics jvm,
         AppInfo app,
         List<ServiceHealth> services,
-        List<IntegrationStatus> integrations) {
+        List<IntegrationStatus> integrations,
+        TechnicalCounts technicalCounts) {
+
+    public SystemHealthRes(
+            Instant checkedAt,
+            HostMetrics host,
+            JvmMetrics jvm,
+            AppInfo app,
+            List<ServiceHealth> services,
+            List<IntegrationStatus> integrations) {
+        this(checkedAt, host, jvm, app, services, integrations, new TechnicalCounts(0L, 0L, 0L));
+    }
+
+    public record TechnicalCounts(
+            long failedPayments,
+            long aiSyncPending,
+            long aiSyncFailed) {
+    }
 
     public record HostMetrics(
             double cpuLoadPercent,
