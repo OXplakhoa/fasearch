@@ -26,4 +26,6 @@ public class StockRes {
     private Integer availableStock;
     private Integer minThreshold;
     private ProductStatus productStatus;
+    /** Active back-in-stock alert count for this SKU (staff demand signal). */
+    private Long activeAlertCount;
 }

@@ -34,6 +34,26 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     @Query("select p from Product p where p.id = :id")
     Optional<Product> findByIdForUpdate(@Param("id") Long id);
 
+    @Query("""
+            select p from Product p left join fetch p.brand
+            where p.id in :ids
+              and p.isDeleted = false
+              and p.publicationStatus = com.springboot.fasearch.modules.publish.entity.PublicationStatus.PUBLISHED
+              and p.status in (com.springboot.fasearch.common.enums.ProductStatus.ACTIVE,
+                               com.springboot.fasearch.common.enums.ProductStatus.OUT_OF_STOCK)
+            """)
+    List<Product> findLiveByIdIn(@Param("ids") Collection<Long> ids);
+
+    /** Product ids that have at least one non-deleted variant with positive available stock. */
+    @Query("""
+            select distinct v.product.id from Inventory i join i.variant v
+            where v.product.id in :ids
+              and v.isDeleted = false
+              and i.isDeleted = false
+              and i.availableStock > 0
+            """)
+    List<Long> findInStockProductIdsByIdIn(@Param("ids") Collection<Long> ids);
+
     /**
      * Một truy vấn gộp cho tìm kiếm AI: chỉ trả sản phẩm đang bán thật
      * (chưa xóa mềm, PUBLISHED, ACTIVE, có ít nhất một biến thể còn tồn kho khả dụng).

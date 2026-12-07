@@ -2,8 +2,11 @@ package com.springboot.fasearch.modules.product.service.impl;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -64,6 +67,9 @@ public class ProductServiceImpl implements ProductService {
     private final com.springboot.fasearch.modules.sale.service.SalePricingService salePricing;
     private final com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService aiSyncOutboxService;
 
+    @Autowired(required = false)
+    private com.springboot.fasearch.modules.notification.BackInStockAlertRepository backInStockAlertRepository;
+
     @Override
     @Transactional(readOnly = true)
     public PageResponse<ProductRes> getProducts(
@@ -117,6 +123,15 @@ public class ProductServiceImpl implements ProductService {
                 }
                 for (var v : res.getVariants()) {
                     v.setAvailableStock(avail.getOrDefault(v.getSkuId(), null));
+                }
+                if (backInStockAlertRepository != null && SecurityUtils.hasPermission(Permission.INVENTORY_VIEW)) {
+                    Map<Long, Long> alertCounts = new HashMap<>();
+                    for (Object[] row : backInStockAlertRepository.countActiveBySkuIdIn(skuIds)) {
+                        alertCounts.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+                    }
+                    for (var v : res.getVariants()) {
+                        v.setActiveAlertCount(alertCounts.getOrDefault(v.getSkuId(), 0L));
+                    }
                 }
             }
         }

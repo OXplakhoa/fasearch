@@ -6,7 +6,7 @@ const BE = process.env.FASEARCH_BACKEND_URL?.replace(/\/+$/, "") || "http://127.
 const MAX_FILE = 5 * 1024 * 1024;
 const MAX_QUERY = 200;
 
-type UpstreamItem = { id?: unknown; score?: unknown; productId?: unknown; productName?: unknown; brandName?: unknown; price?: unknown; imageUrl?: unknown; colors?: unknown; salePrice?: unknown; salePercent?: unknown; saleEndsAt?: unknown };
+type UpstreamItem = { id?: unknown; score?: unknown; productId?: unknown; productName?: unknown; brandName?: unknown; price?: unknown; imageUrl?: unknown; colors?: unknown; inStock?: unknown; salePrice?: unknown; salePercent?: unknown; saleEndsAt?: unknown };
 type Upstream = { success?: boolean; message?: string; result?: { total?: unknown; items?: unknown } };
 
 function jsonError(message: string, status: number, code = "AI_SEARCH_ERROR") {
@@ -33,6 +33,7 @@ function normalize(payload: Upstream) {
     const sale = normalizeSale(item, price);
     return {
       sourceId, score, productId, name, price,
+      ...(item.inStock === false ? { inStock: false } : {}),
       ...(sale?.endsAt ? { salePrice: sale.salePrice, salePercent: sale.percent, saleEndsAt: sale.endsAt } : {}),
       brandName: typeof item.brandName === "string" && item.brandName ? item.brandName : null,
       imageUrl: catalogImage(item.imageUrl),

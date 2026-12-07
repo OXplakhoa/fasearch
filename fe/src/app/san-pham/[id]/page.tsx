@@ -9,11 +9,19 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: t("Sản phẩm {0} | FaSearch", [id]) };
 }
 
-export default async function DetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function DetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ sku?: string }>;
+}) {
   const { id } = await params;
+  const query = await searchParams;
+  const initialSkuId = typeof query.sku === "string" ? query.sku : "";
   const response = await fetchCatalogProductResponse(id);
   const initial = await response.json()
     .then(({ result }) => response.ok && result ? normalizeCatalogProductDetail(result) : null)
     .catch(() => null);
-  return <DetailView key={id} id={id} initialProduct={initial} />;
+  return <DetailView key={id} id={id} initialProduct={initial} initialSkuId={initialSkuId} />;
 }

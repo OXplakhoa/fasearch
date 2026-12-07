@@ -5,6 +5,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import com.fasterxml.jackson.databind.*;
 import com.springboot.fasearch.client.BrevoMailClient;
+import com.springboot.fasearch.client.EmailTemplates;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -71,7 +72,11 @@ public class NotificationWorker {
                 }
                 case "REVIEW_REPLY" -> reviewReplyMail(key,object,payload);
                 case "LOW_STOCK" -> bell(key,"INVENTORY_VIEW","SKU #"+object+" sắp hết hàng · còn "+payload.path("available").asInt(),"/quan-tri/ton-kho/"+object);
-                case "STOCK_AVAILABLE", "PRICE_DROP" -> favoriteMails(key,kind,object,payload,row.get("created_at"));
+                case "STOCK_AVAILABLE" -> {
+                    favoriteMails(key,kind,object,payload,row.get("created_at"));
+                    backInStockMails(object,payload,row.get("created_at"));
+                }
+                case "PRICE_DROP" -> favoriteMails(key,kind,object,payload,row.get("created_at"));
                 default -> throw new IllegalArgumentException("Unknown notification kind");
             }
             db.update("update notification_signal set processed_at=now(),last_error=null where id=?",id);
@@ -144,6 +149,55 @@ public class NotificationWorker {
             enqueue(key+":"+account,account,product,stock?"STOCK":"PRICE",content);
         }
     }
+    private void backInStockMails(long product, JsonNode p, Object eventTime) {
+        long skuId = p.path("skuId").asLong(0);
+        if (skuId <= 0) return;
+        var rows = db.queryForList("""
+            select p.ten_sp, p.gia_ban, v.mau_sac, v.kich_co, coalesce(v.gia_phu_thu, 0) as gia_phu_thu
+            from san_pham p
+            join bien_the_sp v on v.ma_sp = p.ma_sp
+            where v.ma_sku = ? and p.ma_sp = ?
+              and not p.da_xoa and not v.da_xoa
+              and p.publication_status = 'PUBLISHED'
+              and p.trang_thai in ('ACTIVE', 'OUT_OF_STOCK')
+            """, skuId, product);
+        if (rows.isEmpty()) return;
+        var item = rows.getFirst();
+        String productName = item.get("ten_sp").toString();
+        BigDecimal price = new BigDecimal(item.get("gia_ban").toString())
+                .add(new BigDecimal(item.get("gia_phu_thu").toString()));
+        String variantLabel = BackInStockAlertService.formatVariantLabel(
+                Objects.toString(item.get("mau_sac"), null),
+                Objects.toString(item.get("kich_co"), null));
+        String productUrl = baseUrl + "/san-pham/" + product + "?sku=" + skuId;
+
+        var alerts = db.queryForList("""
+            update back_in_stock_alert
+            set status = 'NOTIFIED', notified_at = now(), updated_at = now()
+            where sku_id = ?
+              and status = 'ACTIVE'
+              and expires_at > now()
+              and coalesce(confirmed_at, created_at) <= ?
+            returning id, account_id, email, unsubscribe_token
+            """, skuId, eventTime);
+        for (var alert : alerts) {
+            long alertId = number(alert, "id");
+            Long accountId = alert.get("account_id") == null ? null : number(alert, "account_id");
+            String recipientEmail = alert.get("email").toString();
+            String unsubUrl = baseUrl + "/thong-bao-hang-ve/huy?token=" + alert.get("unsubscribe_token").toString();
+            var content = EmailTemplates.backInStockAvailable(productName, variantLabel, price, productUrl, unsubUrl);
+            db.update("""
+                insert into notification_mail(
+                    event_key, account_id, product_id, subscription,
+                    subject, html_body, text_body, recipient_email, back_in_stock_alert_id)
+                values (?,?,?,'BACK_IN_STOCK',?,?,?,?,?)
+                on conflict (event_key) do nothing
+                """,
+                "bis:" + alertId, accountId, product,
+                content.subject(), content.htmlContent(), content.textContent(),
+                recipientEmail, alertId);
+        }
+    }
     private void enqueue(String key,long account,Long product,String subscription,OrderMailTemplate.Content content) {
         db.update("insert into notification_mail(event_key,account_id,product_id,subscription,subject,html_body,text_body) values (?,?,?,?,?,?,?) on conflict do nothing",
                 key,account,product,subscription,content.subject(),content.html(),content.text());
@@ -162,23 +216,46 @@ public class NotificationWorker {
     private void sendOne(long claimedId) {
         var rows=db.queryForList("select *,first_attempt_at<now()-interval '10 minutes' as expired from notification_mail where id=? and status='PENDING' and next_attempt_at<=now() for update skip locked",claimedId);
         if(rows.isEmpty()) return;
-        var row=rows.getFirst();long id=number(row,"id"),account=number(row,"account_id");String subscription=row.get("subscription").toString();
+        var row=rows.getFirst();long id=number(row,"id");
+        Long account=row.get("account_id")==null?null:number(row,"account_id");
+        String subscription=row.get("subscription").toString();
         if(Boolean.TRUE.equals(row.get("expired"))) {
             db.update("update notification_mail set status='FAILED',last_error='DELIVERY_WINDOW_EXPIRED' where id=?",id);
             return;
         }
-        boolean allowed=activeAccount(account);
-        if(subscription.equals("ORDER")) allowed=allowed && orderOptIn(account);
-        else allowed=allowed && Boolean.TRUE.equals(db.queryForObject("""
-            select exists(select 1 from favorite_alert a join yeu_thich f on f.ma_tk=a.account_id and f.ma_sp=a.product_id and not f.da_xoa
-            where a.account_id=? and a.product_id=? and case when ?='STOCK' then a.stock_alert else a.price_alert end)
-            """,Boolean.class,account,number(row,"product_id"),subscription));
+        boolean allowed;
+        if (subscription.equals("BACK_IN_STOCK")) {
+            String recipientEmail = Objects.toString(row.get("recipient_email"), "").trim();
+            Long alertId = row.get("back_in_stock_alert_id") == null ? null : number(row, "back_in_stock_alert_id");
+            allowed = !recipientEmail.isEmpty()
+                    && (account == null || activeAccount(account))
+                    && alertId != null
+                    && Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from back_in_stock_alert where id=? and status='NOTIFIED')", Boolean.class, alertId));
+        } else {
+            allowed = account != null && activeAccount(account);
+            if(subscription.equals("ORDER")) allowed=allowed && orderOptIn(account);
+            else allowed=allowed && Boolean.TRUE.equals(db.queryForObject("""
+                select exists(select 1 from favorite_alert a join yeu_thich f on f.ma_tk=a.account_id and f.ma_sp=a.product_id and not f.da_xoa
+                where a.account_id=? and a.product_id=? and case when ?='STOCK' then a.stock_alert else a.price_alert end)
+                """,Boolean.class,account,number(row,"product_id"),subscription));
+        }
         if(!allowed) {db.update("update notification_mail set status='SKIPPED' where id=?",id);return;}
         try {
             if(dryRun) log.info("[notification:dry-run] mail={} event={} (no external send)",id,row.get("event_key"));
             else {
-                var recipient=db.queryForMap("select email,ten_dang_nhap from tai_khoan where ma_tk=?",account);
-                mail.send(recipient.get("email").toString(),recipient.get("ten_dang_nhap").toString(),row.get("subject").toString(),row.get("html_body").toString(),row.get("text_body").toString(),java.util.UUID.nameUUIDFromBytes(("fasearch-notification:"+baseUrl+":"+row.get("event_key")).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString());
+                String toEmail;
+                String toName;
+                if (subscription.equals("BACK_IN_STOCK")) {
+                    toEmail = Objects.toString(row.get("recipient_email"), "");
+                    toName = account != null
+                            ? db.queryForObject("select ten_dang_nhap from tai_khoan where ma_tk=?", String.class, account)
+                            : toEmail;
+                } else {
+                    var recipient=db.queryForMap("select email,ten_dang_nhap from tai_khoan where ma_tk=?",account);
+                    toEmail = recipient.get("email").toString();
+                    toName = recipient.get("ten_dang_nhap").toString();
+                }
+                mail.send(toEmail,toName,row.get("subject").toString(),row.get("html_body").toString(),row.get("text_body").toString(),java.util.UUID.nameUUIDFromBytes(("fasearch-notification:"+baseUrl+":"+row.get("event_key")).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString());
             }
             db.update("update notification_mail set status=?,sent_at=now(),attempts=attempts+1,last_error=null where id=?",dryRun?"DRY_RUN":"SENT",id);
         } catch(RuntimeException e) {

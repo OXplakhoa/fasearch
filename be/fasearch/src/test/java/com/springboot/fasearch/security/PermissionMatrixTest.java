@@ -109,6 +109,8 @@ class PermissionMatrixTest {
         put("PUT /api/v1/notifications/favorites/{productId}", Rule.customer());
         put("GET /api/v1/admin/notifications", Rule.any(Permission.ORDER_VIEW, Permission.RETURN_VIEW, Permission.INVENTORY_VIEW));
         put("POST /api/v1/admin/notifications/{id}/read", Rule.any(Permission.ORDER_VIEW, Permission.RETURN_VIEW, Permission.INVENTORY_VIEW));
+        put("GET /api/v1/back-in-stock-alerts", Rule.customer());
+        put("DELETE /api/v1/back-in-stock-alerts/{id}", Rule.customer());
 
         put("GET /api/v1/admin/audit", Rule.all(Permission.AUDIT_VIEW));
         put("GET /api/v1/admin/audit/{id}", Rule.all(Permission.AUDIT_VIEW));
@@ -285,7 +287,10 @@ class PermissionMatrixTest {
                 "POST /api/v1/auth/change-password", "POST /api/v1/auth/password/forgot",
                 "POST /api/v1/auth/password/otp/verify",
                 "POST /api/v1/auth/password/reset", "POST /api/v1/auth/email/verification-request",
-                "POST /api/v1/auth/email/verify")) {
+                "POST /api/v1/auth/email/verify",
+                "POST /api/v1/back-in-stock-alerts",
+                "POST /api/v1/back-in-stock-alerts/confirm",
+                "POST /api/v1/back-in-stock-alerts/unsubscribe")) {
             put(k, Rule.open());
         }
     }
