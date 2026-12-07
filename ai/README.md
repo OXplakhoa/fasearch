@@ -247,7 +247,8 @@ streamlit run admin_app/app.py
 - **Phân quyền:** `ADMIN / LOOPBACK ONLY` (Chỉ chấp nhận gọi từ `127.0.0.1`, `localhost`, `::1`).
 - **Các phương thức:**
   - `POST /internal/v1/index/upsert`: Nhận multipart form (`product_id`, `name`, `description`, `brand_slug`, `model`, `file`) để trích xuất vector CLIP và đồng bộ thêm mới / cập nhật point sản phẩm trong Qdrant.
-  - `DELETE /internal/v1/index/products/{product_id}`: Xóa point sản phẩm khỏi Qdrant khi backend unpublish sản phẩm.
+  - `DELETE /internal/v1/index/products/{product_id}`: Xóa point sản phẩm khỏi Qdrant khi backend unpublish/xóa sản phẩm.
+  - `GET /internal/v1/index/products/ids`: Liệt kê danh sách `product_id` số nguyên đang hoạt động trong Qdrant (phục vụ đối soát ban đêm).
   - `GET /internal/v1/health`: Kiểm tra sức khỏe kết nối API nội bộ.
 
 ---

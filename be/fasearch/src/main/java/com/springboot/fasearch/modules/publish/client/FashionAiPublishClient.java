@@ -1,5 +1,9 @@
 package com.springboot.fasearch.modules.publish.client;
 
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.core.io.ByteArrayResource;
@@ -64,6 +68,35 @@ public class FashionAiPublishClient {
                     .uri("/internal/v1/index/products/{id}", productId)
                     .retrieve()
                     .toBodilessEntity();
+        } catch (RestClientResponseException e) {
+            throw new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE,
+                    "Dịch vụ chỉ mục AI trả về lỗi (" + e.getStatusCode() + ")");
+        } catch (Exception e) {
+            throw new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE,
+                    "Không kết nối được tới dịch vụ chỉ mục AI.");
+        }
+    }
+
+    public record IndexedProductIdsData(List<Long> productIds, Integer total) {}
+
+    public record IndexedProductIdsEnvelope(Boolean success, Integer statusCode, String message,
+            IndexedProductIdsData data) {}
+
+    /** Lists product IDs currently present in the AI vector index. */
+    public Set<Long> listIndexedProductIds() {
+        try {
+            IndexedProductIdsEnvelope resp = restClient.get()
+                    .uri("/internal/v1/index/products/ids")
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<IndexedProductIdsEnvelope>() {});
+            if (resp == null || !Boolean.TRUE.equals(resp.success()) || resp.data() == null
+                    || resp.data().productIds() == null) {
+                throw new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE,
+                        "Phản hồi danh sách chỉ mục AI không hợp lệ.");
+            }
+            return new LinkedHashSet<>(resp.data().productIds());
+        } catch (AppException e) {
+            throw e;
         } catch (RestClientResponseException e) {
             throw new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE,
                     "Dịch vụ chỉ mục AI trả về lỗi (" + e.getStatusCode() + ")");

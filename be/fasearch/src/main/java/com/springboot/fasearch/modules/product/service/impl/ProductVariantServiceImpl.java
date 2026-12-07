@@ -2,6 +2,7 @@ package com.springboot.fasearch.modules.product.service.impl;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -28,6 +29,8 @@ import com.springboot.fasearch.modules.product.repository.ProductRepository;
 import com.springboot.fasearch.modules.product.repository.ProductVariantRepository;
 import com.springboot.fasearch.modules.product.service.interfaces.BarcodeService;
 import com.springboot.fasearch.modules.product.service.interfaces.ProductVariantService;
+import com.springboot.fasearch.modules.publish.entity.PublicationStatus;
+import com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService;
 import com.springboot.fasearch.modules.trash.service.impl.DeleteGuards;
 
 import lombok.RequiredArgsConstructor;
@@ -43,6 +46,7 @@ public class ProductVariantServiceImpl implements ProductVariantService {
     private final DeleteGuards deleteGuards;
     private final SoftDeleteRecorder softDeleteRecorder;
     private final InventoryRepository inventoryRepository;
+    private final AiSyncOutboxService aiSyncOutboxService;
 
     @Override
     @Transactional(readOnly = true)
@@ -96,6 +100,11 @@ public class ProductVariantServiceImpl implements ProductVariantService {
                 .build();
 
         ProductVariant saved = productVariantRepository.save(variant);
+        if (isPublishedLive(product)) {
+            long version = aiSyncOutboxService.bumpVersion(product);
+            productRepository.save(product);
+            aiSyncOutboxService.enqueueUpsert(productId, version);
+        }
         return productMapper.toVariantResponse(saved);
     }
 
@@ -105,7 +114,10 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         ProductVariant variant = productVariantRepository.findById(variantId)
                 .orElseThrow(() -> new AppException(ErrorCode.VARIANT_NOT_FOUND));
 
-        Long productId = variant.getProduct().getId();
+        Product product = variant.getProduct();
+        Long productId = product.getId();
+        String oldColor = variant.getColor();
+        String oldSize = variant.getSize();
         String newColor = (req.getColor() != null && !req.getColor().isBlank()) ? req.getColor().trim() : variant.getColor();
         String newSize = (req.getSize() != null && !req.getSize().isBlank()) ? req.getSize().trim() : variant.getSize();
 
@@ -129,6 +141,13 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         }
 
         ProductVariant saved = productVariantRepository.save(variant);
+        boolean attributesChanged = !Objects.equals(oldColor, saved.getColor())
+                || !Objects.equals(oldSize, saved.getSize());
+        if (attributesChanged && isPublishedLive(product)) {
+            long version = aiSyncOutboxService.bumpVersion(product);
+            productRepository.save(product);
+            aiSyncOutboxService.enqueueUpsert(productId, version);
+        }
         return productMapper.toVariantResponse(saved);
     }
 
@@ -141,6 +160,24 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         deleteGuards.assertVariantDeletable(variantId);
         softDeleteRecorder.mark(variant, reason);
         productVariantRepository.save(variant);
+
+        Product product = variant.getProduct();
+        if (isPublishedLive(product)) {
+            long remaining = productVariantRepository.countByProductIdAndIsDeletedFalse(product.getId());
+            long version = aiSyncOutboxService.bumpVersion(product);
+            productRepository.save(product);
+            if (remaining == 0L) {
+                aiSyncOutboxService.enqueueDelete(product.getId(), version);
+            } else {
+                aiSyncOutboxService.enqueueUpsert(product.getId(), version);
+            }
+        }
+    }
+
+    private static boolean isPublishedLive(Product product) {
+        return product != null
+                && !Boolean.TRUE.equals(product.getIsDeleted())
+                && product.getPublicationStatus() == PublicationStatus.PUBLISHED;
     }
 
     @Override

@@ -165,6 +165,7 @@ class PermissionMatrixTest {
         put("POST /api/v1/admin/products/drafts/{draftId}/publish", Rule.all(Permission.PRODUCT_PUBLISH));
         put("POST /api/v1/admin/products/{productId}/unpublish", Rule.all(Permission.PRODUCT_PUBLISH));
         put("POST /api/v1/admin/products/{productId}/ai-sync/retry", Rule.all(Permission.PRODUCT_PUBLISH));
+        put("POST /api/v1/admin/products/ai-sync/reindex", Rule.all(Permission.PRODUCT_PUBLISH));
         put("POST /api/v1/admin/products/import-url", Rule.all(Permission.PRODUCT_IMPORT));
         put("POST /api/v1/admin/csv/products/import", Rule.all(Permission.PRODUCT_IMPORT));
         put("GET /api/v1/admin/csv/products/template", Rule.all(Permission.PRODUCT_IMPORT));

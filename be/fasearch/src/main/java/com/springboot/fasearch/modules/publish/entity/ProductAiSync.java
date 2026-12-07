@@ -37,6 +37,11 @@ public class ProductAiSync {
     @Builder.Default
     private AiSyncStatus status = AiSyncStatus.PENDING;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "operation", length = 20, nullable = false)
+    @Builder.Default
+    private AiSyncOperation operation = AiSyncOperation.UPSERT;
+
     @Column(name = "so_lan_thu", nullable = false)
     @Builder.Default
     private Integer attempts = 0;

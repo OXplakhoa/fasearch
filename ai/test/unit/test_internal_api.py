@@ -87,9 +87,44 @@ def test_internal_endpoints_are_loopback_only(fake_processor, mem_repo):
 
     remote = TestClient(app, client=("10.1.2.3", 5000))
     assert remote.get("/internal/v1/health").status_code == 403
+    assert remote.get("/internal/v1/index/products/ids").status_code == 403
     assert remote.delete("/internal/v1/index/products/1").status_code == 403
     assert remote.post("/internal/v1/index/upsert", data={"product_id": "1", "name": "x"}).status_code == 403
     assert mem_repo.count_points() == 0
+
+
+def test_list_indexed_product_ids_filters_dataset_and_deleted_points(client, mem_repo):
+    import uuid as _uuid
+    from conftest import FakeModel
+    import torch
+
+    vec = FakeModel._vec(torch.tensor([5])).numpy()[0].tolist()
+    _upsert(client, product_id=12, name="A")
+    _upsert(client, product_id=5, name="B")
+    # Legacy UUID point with metadata.product_id should be included & deduplicated
+    mem_repo.create(str(_uuid.uuid4()), vec, {"metadata": {"product_id": 12}, "status": "SEEDED"})
+    mem_repo.create(str(_uuid.uuid4()), vec, {"product_id": "99", "status": "SEEDED"})
+    # Soft-deleted point and dataset-only point (no product_id) must be excluded
+    mem_repo.create(44, vec, {"product_id": "44", "status": "DELETED"})
+    mem_repo.create(str(_uuid.uuid4()), vec, {"image_path": "", "file_name": "ref.jpg", "status": "SEEDED"})
+
+    res = client.get("/internal/v1/index/products/ids")
+    assert res.status_code == 200
+    assert res.json()["data"] == {"productIds": [5, 12, 99], "total": 3}
+
+
+def test_list_indexed_product_ids_handles_missing_collection(client, monkeypatch):
+    from qdrant_client import QdrantClient
+    from src.repositories import ImageRepository
+    import src.repositories.image_repository as image_repository_module
+    from src.core.config import settings
+
+    empty_repo = ImageRepository(collection_name=settings.qdrant.collection_name, client=QdrantClient(":memory:"))
+    monkeypatch.setitem(image_repository_module._image_repositories, settings.qdrant.collection_name, empty_repo)
+
+    res = client.get("/internal/v1/index/products/ids")
+    assert res.status_code == 200
+    assert res.json()["data"] == {"productIds": [], "total": 0}
 
 
 def test_delete_and_upsert_also_clean_points_with_other_ids(client, mem_repo):
