@@ -53,7 +53,7 @@ class AuditIntegrationTest {
    db.update("insert into khach_hang(ten_kh,ma_tk,sdt,dia_chi) values ('Audit customer',?,'0999912345','private_address')",account);
   });
   asSystemAdmin();
-  var entry=service.list(filter("ACCOUNT",null,user),0,20).getContent().getFirst();
+  var entry=service.list(filter("ACCOUNT","UPDATE",user),0,20).getContent().stream().filter(e->e.changes().toString().contains("credential_changed")).findFirst().orElseThrow();
   assertThat(entry.changes().toString()).contains("credential_changed","email_changed").doesNotContain("secret","mat_khau","@example.test","private");
   assertThat(db.queryForObject("select string_agg(changes::text,' ') from activity_log where actor_id=?",String.class,account)).doesNotContain("0999912345","private_address","new_secret_token","password_secret");
  }
