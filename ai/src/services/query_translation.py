@@ -10,7 +10,9 @@ Luồng (theo TASK ai-vi-translate-20261105, đại diện duyệt offline mặc
      như "red cap" vì alias ``cap``/``cặp`` nghĩa là bag).
   3. Phần còn lại dịch bằng MarianMT ``Helsinki-NLP/opus-mt-vi-en`` (CPU,
      lazy-load một lần, có timeout guard); cache LRU theo query chuẩn hóa.
-     Truy vấn tiếng Nhật dùng MarianMT ``Helsinki-NLP/opus-mt-ja-en``.
+     Truy vấn tiếng Nhật: glossary ``fashion_glossary_ja_en.json`` chạy TRƯỚC (alias dài nhất
+     khớp trước, bỏ trợ từ の/と/な/系/用...). Chỉ phần tiếng Nhật còn sót lại (nếu có) mới
+     đưa cho MarianMT ``Helsinki-NLP/opus-mt-ja-en``; glossary phủ hết thì bỏ qua MT.
   4. Dùng text tiếng Anh cho CLIP text search và phần text multimodal.
      Response bổ sung field non-breaking ``translated_query``/``query_language``.
   5. Lỗi/timeout -> fallback về query gốc, KHÔNG bao giờ 500.
@@ -29,6 +31,7 @@ import logging
 import os
 import re
 import threading
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 from dataclasses import dataclass
 from functools import lru_cache
@@ -41,6 +44,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 GLOSSARY_PATH = Path(__file__).resolve().parent / "fashion_glossary_vi_en.json"
+JA_GLOSSARY_PATH = Path(__file__).resolve().parent / "fashion_glossary_ja_en.json"
 
 DEFAULT_MT_MODEL = "Helsinki-NLP/opus-mt-vi-en"
 DEFAULT_JA_MT_MODEL = "Helsinki-NLP/opus-mt-ja-en"
@@ -210,6 +214,87 @@ def apply_glossary(text: str) -> Tuple[str, bool]:
     return out, changed
 
 
+# ---- Glossary tiếng Nhật (chạy trước MT; katakana thời trang hay bị MT dịch sai) ----
+
+# Trợ từ/liên từ/dấu câu nối ở rìa đoạn còn sót giữa hai cụm glossary.
+_JA_GAP_EDGE_RE = re.compile(
+    r"^(?:[\s のとなやも系用風にでをがは・、。,「」『』（）()\[\]【】〜~!！?？]|向け)+"
+    r"|(?:[\s のとなやも系用風にでをがは・、。,「」『』（）()\[\]【】〜~!！?？]|向け)+$"
+)
+
+_JA_GLOSSARY_PAIRS: Optional[List[Tuple[str, str]]] = None
+_JA_GLOSSARY_PATTERN: Optional["re.Pattern[str]"] = None
+
+
+def _ja_norm(text: str) -> str:
+    """NFKC (full-width ASCII, half-width kana) rồi gộp khoảng trắng."""
+    return _normalize(unicodedata.normalize("NFKC", text or ""))
+
+
+def _load_ja_glossary() -> List[Tuple[str, str]]:
+    """Đọc glossary ja -> [(alias_nfkc_lower, english)] alias dài trước. en rỗng = bỏ từ đệm."""
+    try:
+        with open(JA_GLOSSARY_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        pairs: List[Tuple[str, str]] = []
+        for entry in data.get("entries", []):
+            en = str(entry.get("en", "")).strip()
+            for alias in entry.get("ja", []):
+                alias = _ja_norm(str(alias)).lower()
+                if alias:
+                    pairs.append((alias, en))
+        pairs.sort(key=lambda p: len(p[0]), reverse=True)
+        return pairs
+    except Exception as e:
+        logger.warning(f"Không đọc được glossary ja {JA_GLOSSARY_PATH}: {e}; dùng fallback tối thiểu")
+        return [("黒", "black"), ("白", "white"), ("シャツ", "shirt"), ("ワンピース", "dress")]
+
+
+def _ja_glossary() -> Tuple[Dict[str, str], "re.Pattern[str]"]:
+    global _JA_GLOSSARY_PAIRS, _JA_GLOSSARY_PATTERN
+    if _JA_GLOSSARY_PATTERN is None:
+        with _GLOSSARY_LOCK:
+            if _JA_GLOSSARY_PATTERN is None:
+                pairs = _load_ja_glossary()
+                _JA_GLOSSARY_PAIRS = pairs
+                _JA_GLOSSARY_PATTERN = re.compile(
+                    "(" + "|".join(re.escape(a) for a, _ in pairs) + ")", re.IGNORECASE
+                )
+    assert _JA_GLOSSARY_PAIRS is not None and _JA_GLOSSARY_PATTERN is not None
+    return dict(_JA_GLOSSARY_PAIRS), _JA_GLOSSARY_PATTERN
+
+
+def apply_ja_glossary(text: str) -> Tuple[List[Tuple[str, bool]], bool]:
+    """Tách query Nhật thành [(đoạn, đã_dịch_bằng_glossary)], alias dài nhất khớp trước.
+
+    Đoạn chưa dịch đã được cắt trợ từ ở rìa; đoạn rỗng bị bỏ. Trả về (parts, có_khớp).
+    """
+    clean = _ja_norm(text)
+    mapping, pattern = _ja_glossary()
+    parts: List[Tuple[str, bool]] = []
+    changed = False
+    pos = 0
+
+    def _gap(raw: str) -> None:
+        gap = _JA_GAP_EDGE_RE.sub("", raw).strip()
+        if gap:
+            parts.append((gap, False))
+
+    for m in pattern.finditer(clean):
+        _gap(clean[pos:m.start()])
+        changed = True
+        en = mapping[m.group(0).lower()]
+        if en:
+            parts.append((en, True))
+        pos = m.end()
+    _gap(clean[pos:])
+    return parts, changed
+
+
+def _join_parts(parts: List[Tuple[str, bool]]) -> str:
+    return _normalize(" ".join(p for p, _ in parts))
+
+
 def translation_mode() -> str:
     mode = os.getenv("QUERY_TRANSLATION", "offline").strip().lower()
     return mode if mode in ("offline", "google", "off") else "offline"
@@ -336,6 +421,40 @@ def _cache_size() -> int:
         return DEFAULT_CACHE_SIZE
 
 
+def _translate_japanese(normalized: str, mode: str) -> QueryTranslation:
+    """Glossary trước; chỉ phần Nhật còn sót mới qua MT. Không bao giờ raise."""
+    parts, changed = apply_ja_glossary(normalized)
+    pending = [i for i, (p, done) in enumerate(parts) if not done and _JA_SCRIPT_RE.search(p)]
+    if changed and not pending:
+        glossed = _join_parts(parts)
+        if glossed:
+            return QueryTranslation(normalized, glossed, "ja", "glossary")
+    if not pending:
+        return QueryTranslation(normalized, normalized, "ja", "fallback")
+    timeout = translation_timeout()
+    if mode == "google":
+        result = _google_translate(normalized, timeout, "ja")
+        if result and not _JA_SCRIPT_RE.search(result):
+            return QueryTranslation(normalized, result, "ja", "google")
+    else:
+        resolved = list(parts)
+        ok = True
+        for i in pending:
+            # Không khớp glossary: MT nhận nguyên query (khớp phân phối huấn luyện).
+            source = _ja_norm(normalized) if not changed else parts[i][0]
+            out = _marian_translate(source, timeout, "ja")
+            if out and not _JA_SCRIPT_RE.search(out):
+                resolved[i] = (out, True)
+            else:
+                ok = False
+        if ok:
+            return QueryTranslation(normalized, _join_parts(resolved), "ja", "offline")
+    # Lỗi/timeout: giữ phần glossary đã dịch (kèm đoạn Nhật chưa dịch), không có thì query gốc.
+    if changed:
+        return QueryTranslation(normalized, _join_parts(parts), "ja", "fallback")
+    return QueryTranslation(normalized, normalized, "ja", "fallback")
+
+
 @lru_cache(maxsize=DEFAULT_CACHE_SIZE)
 def _translate_cached(normalized: str, mode: str) -> QueryTranslation:
     lang = detect_query_language(normalized)
@@ -345,16 +464,7 @@ def _translate_cached(normalized: str, mode: str) -> QueryTranslation:
             query_language=lang, engine="off" if mode == "off" else "passthrough",
         )
     if lang == "ja":
-        timeout = translation_timeout()
-        if mode == "google":
-            result = _google_translate(normalized, timeout, "ja")
-            if result and not _JA_SCRIPT_RE.search(result):
-                return QueryTranslation(normalized, result, lang, "google")
-            return QueryTranslation(normalized, normalized, lang, "fallback")
-        result = _marian_translate(normalized, timeout, lang)
-        if result and not _JA_SCRIPT_RE.search(result):
-            return QueryTranslation(normalized, result, lang, "offline")
-        return QueryTranslation(normalized, normalized, lang, "fallback")
+        return _translate_japanese(normalized, mode)
     # 1. Glossary trước: nếu kết quả đã hoàn toàn tiếng Anh thì dùng luôn.
     #    (MarianMT huấn luyện trên câu Việt đầy đủ; cho nó ăn text EN+VI trộn
     #    làm hỏng cả token Anh sẵn có, vd "sneakers" -> "soneers".)
