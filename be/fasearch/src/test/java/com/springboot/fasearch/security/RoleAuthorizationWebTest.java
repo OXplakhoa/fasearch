@@ -194,6 +194,9 @@ class RoleAuthorizationWebTest {
         assertAllowed("POST", "/api/v1/admin/products/1/ai-sync/retry", "SYSTEM_ADMIN");
         assertAllowed("GET", "/api/v1/admin/products/1/ai-sync", "OWNER");
         assertAllowed("POST", "/api/v1/admin/products/1/ai-sync/retry", "OWNER");
+        assertAllowed("POST", "/api/v1/admin/products/ai-sync/reindex", "SYSTEM_ADMIN");
+        assertAllowed("POST", "/api/v1/admin/products/ai-sync/reindex", "OWNER");
+        assertDenied("POST", "/api/v1/admin/products/ai-sync/reindex", "CUSTOMER");
         assertDenied("GET", "/api/v1/admin/products/1/ai-sync", "CUSTOMER");
     }
 

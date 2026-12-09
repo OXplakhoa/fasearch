@@ -1,5 +1,6 @@
 import { catalogUpstream, jsonError, readJson, resolveCatalogImage } from "@/lib/catalog-upstream";
-import { CATALOG_PAGE_SIZE } from "@/lib/customer-catalog";
+import { ATTR_TOKEN, CATALOG_PAGE_SIZE } from "@/lib/customer-catalog";
+import { parseLanguageCookie } from "@/i18n/config";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,9 @@ export async function GET(request: Request) {
     sort,
     status: "ACTIVE",
   });
+  for (const token of url.searchParams.getAll("attr").slice(0, 20)) if (ATTR_TOKEN.test(token)) params.append("attr", token);
+  const language = parseLanguageCookie(request.headers.get("cookie") ?? "");
+  if (language !== "vi") params.set("lang", language);
   if (keyword) params.set("keyword", keyword);
   if (brand) params.set("brand", brand);
   if (categoryId !== null) params.set("categoryId", String(categoryId));

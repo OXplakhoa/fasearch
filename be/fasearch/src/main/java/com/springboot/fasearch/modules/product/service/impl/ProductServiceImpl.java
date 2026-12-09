@@ -2,8 +2,11 @@ package com.springboot.fasearch.modules.product.service.impl;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -62,6 +65,10 @@ public class ProductServiceImpl implements ProductService {
     private final DeleteGuards deleteGuards;
     private final SoftDeleteRecorder softDeleteRecorder;
     private final com.springboot.fasearch.modules.sale.service.SalePricingService salePricing;
+    private final com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService aiSyncOutboxService;
+
+    @Autowired(required = false)
+    private com.springboot.fasearch.modules.notification.BackInStockAlertRepository backInStockAlertRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -73,11 +80,15 @@ public class ProductServiceImpl implements ProductService {
             BigDecimal maxPrice,
             ProductStatus status,
             String brand,
-            Long brandId) {
+            Long brandId,
+            Specification<Product> extra) {
         // Decided once from the security context, never from a request parameter.
         boolean privileged = SecurityUtils.hasPermission(Permission.PRODUCT_VIEW);
         Specification<Product> spec = ProductSpecifications.list(
                 keyword, categoryId, minPrice, maxPrice, status, brand, brandId, privileged);
+        if (extra != null) {
+            spec = spec.and(extra);
+        }
 
         Page<Product> page = productRepository.findAll(spec, pageable);
         Page<ProductRes> resPage = page.map(productMapper::toProductResponse);
@@ -116,6 +127,15 @@ public class ProductServiceImpl implements ProductService {
                 }
                 for (var v : res.getVariants()) {
                     v.setAvailableStock(avail.getOrDefault(v.getSkuId(), null));
+                }
+                if (backInStockAlertRepository != null && SecurityUtils.hasPermission(Permission.INVENTORY_VIEW)) {
+                    Map<Long, Long> alertCounts = new HashMap<>();
+                    for (Object[] row : backInStockAlertRepository.countActiveBySkuIdIn(skuIds)) {
+                        alertCounts.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+                    }
+                    for (var v : res.getVariants()) {
+                        v.setActiveAlertCount(alertCounts.getOrDefault(v.getSkuId(), 0L));
+                    }
                 }
             }
         }
@@ -269,7 +289,13 @@ public class ProductServiceImpl implements ProductService {
             }
         }
 
+        boolean needsAiDelete = product.getPublicationStatus() != PublicationStatus.DRAFT
+                || aiSyncOutboxService.hasSyncRecord(id);
+        long syncVersion = needsAiDelete ? aiSyncOutboxService.bumpVersion(product) : 0L;
         productRepository.save(product);
+        if (needsAiDelete) {
+            aiSyncOutboxService.enqueueDelete(id, syncVersion);
+        }
         log.info("Soft deleted product ID [{}] with variants, moved to trash", id);
     }
 

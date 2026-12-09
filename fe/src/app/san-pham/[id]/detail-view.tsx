@@ -10,6 +10,8 @@ import { addLocalLineCapped, buyNowCheckoutHref, clearBuyNowIntent, writeBuyNowI
 import { PriceTag } from "@/components/storefront/price-tag";
 import { SaleBadge } from "@/components/promo/sale-price";
 import { SizeGuide, sizeGuideFor } from "./size-guide";
+import { SizeChartSheet } from "./size-chart-sheet";
+import { specGroups } from "@/lib/catalog-enrichment";
 import { DeliveryEstimate } from "./delivery-estimate";
 import { PdpSaleNote } from "./pdp-sale-note";
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
@@ -24,6 +26,16 @@ import {
   type CatalogProductDetail,
 } from "@/lib/customer-catalog";
 import { axisLabel, resolveSelection } from "@/lib/variant-select";
+import {
+  isValidAlertEmail,
+  pickInitialVariantSelection,
+  type BackInStockAlertItem,
+} from "@/lib/back-in-stock";
+import {
+  cancelMyBackInStockAlert,
+  fetchMyBackInStockAlerts,
+  subscribeBackInStock,
+} from "@/lib/back-in-stock-client";
 import { useCustomerCart } from "@/components/customer-commerce/customer-cart-provider";
 import { addCustomerCartItem } from "@/lib/customer-commerce-client";
 import { CommerceError } from "@/lib/customer-commerce";
@@ -704,7 +716,15 @@ function ImageDialog({
 
 // Guest lines reuse the stable storefront cart hook (single shared subscription).
 
-export function DetailView({ id, initialProduct }: { id: string; initialProduct: CatalogProductDetail | null }) {
+export function DetailView({
+  id,
+  initialProduct,
+  initialSkuId,
+}: {
+  id: string;
+  initialProduct: CatalogProductDetail | null;
+  initialSkuId?: string;
+}) {
   const t = useT();
   const [retry, setRetry] = useState(0);
   const viewKey = `${id}|${retry}`;
@@ -714,9 +734,16 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
   const loading = settled.key !== viewKey;
   const notFound = settled.key === viewKey ? settled.notFound ?? false : false;
   const error = settled.key === viewKey ? settled.error ?? "" : "";
-  const [color, setColor] = useState("");
-  const [size, setSize] = useState("");
+  const initialSelection = initialProduct ? pickInitialVariantSelection(initialProduct.variants, initialSkuId) : { color: "", size: "" };
+  const [color, setColor] = useState(initialSelection.color);
+  const [size, setSize] = useState(initialSelection.size);
   const [quantity, setQuantity] = useState(1);
+  const [alertsBySku, setAlertsBySku] = useState<Record<number, BackInStockAlertItem>>({});
+  const [bisEmail, setBisEmail] = useState("");
+  const [bisBusy, setBisBusy] = useState(false);
+  const [bisError, setBisError] = useState("");
+  const bisBoxRef = useRef<HTMLDivElement>(null);
+  const bisEmailRef = useRef<HTMLInputElement>(null);
   // Ảnh lỗi theo từng URL: thumbnail hỏng chỉ ẩn chính nó; ảnh chính hỏng thì
   // chuyển sang ảnh còn tốt, chỉ hiện trạng thái lỗi khi không còn ảnh nào tốt.
   const [failedSrcs, setFailedSrcs] = useState<Record<string, true>>({});
@@ -748,6 +775,7 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
   const sizeBlock = useRef<HTMLDivElement>(null);
   const buyButton = useRef<HTMLButtonElement>(null);
   const buyNowButton = useRef<HTMLButtonElement>(null);
+  const buyAnchor = useRef<HTMLDivElement>(null);
   // Khóa đồng bộ: bấm đúp nhanh hơn lần render setAddBusy vẫn chỉ thêm một lần.
   const submitLock = useRef(false);
   const buyBar = useRef<HTMLDivElement>(null);
@@ -759,20 +787,21 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
 
   const productId = product?.id;
   useEffect(() => {
-    const button = buyButton.current;
+    const anchor = buyAnchor.current;
     const bar = buyBar.current;
-    if (productId === undefined || !button || !bar) return;
+    if (productId === undefined || !anchor || !bar) return;
 
     const mobile = window.matchMedia("(max-width: 760px)");
     const footer = document.querySelector(".ftRoot");
     let frame: number | undefined;
 
     function update() {
+      const button = buyButton.current;
       const viewport = window.visualViewport;
       const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight);
       const focused = document.activeElement;
       const focusInBar = focused instanceof HTMLElement && bar?.contains(focused);
-      const passedPurchase = mobile.matches && Boolean(button && button.getBoundingClientRect().bottom <= 0);
+      const passedPurchase = mobile.matches && Boolean(anchor && anchor.getBoundingClientRect().bottom <= 0);
       const footerVisible = Boolean(footer && footer.getBoundingClientRect().top < bottom);
       const focusBounds = focused instanceof HTMLElement && focused !== document.body && !focusInBar && bar?.closest(".catPage")?.contains(focused)
         ? focused.getBoundingClientRect() : null;
@@ -797,7 +826,7 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
     }
 
     const observer = new IntersectionObserver(schedule);
-    observer.observe(button);
+    observer.observe(anchor);
     if (footer) observer.observe(footer);
     const observerSize = new ResizeObserver(schedule);
     observerSize.observe(bar);
@@ -829,15 +858,15 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
       .then((result) => {
         if (reqId.current !== my) return;
         setSettled({ key: viewKey, data: result });
-        // R5: không đoán trước lựa chọn — SKU duy nhất tự giải quyết nội bộ,
-        // nhiều lựa chọn thì khách phải chọn thật (giống mẫu Nike đã đối chiếu).
-        setColor("");
-        setSize("");
+        const pre = pickInitialVariantSelection(result.variants, initialSkuId);
+        setColor(pre.color);
+        setSize(pre.size);
         setMissingSize(false);
         setQuantity(1);
         setStockAlert("");
         setAddNotice("");
         setAddError("");
+        setBisError("");
         setFailedSrcs({});
         setImgIdx(0);
         setViewer(null);
@@ -852,7 +881,25 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
         });
       });
     return () => controller.abort();
-  }, [id, initialProduct, retry, viewKey]);
+  }, [id, initialProduct, initialSkuId, retry, viewKey]);
+
+  useEffect(() => {
+    if (authState !== "authenticated" || !productId) return;
+    const controller = new AbortController();
+    fetchMyBackInStockAlerts(productId, controller.signal)
+      .then((list) => {
+        if (controller.signal.aborted) return;
+        const map: Record<number, BackInStockAlertItem> = {};
+        for (const item of list) {
+          if (item.status === "ACTIVE" || item.status === "PENDING_CONFIRM") {
+            map[item.skuId] = item;
+          }
+        }
+        setAlertsBySku(map);
+      })
+      .catch(() => { /* ignore non-customer or transient errors */ });
+    return () => controller.abort();
+  }, [authState, productId]);
 
   // "Đã xem gần đây": ghi nhận ngay khi sản phẩm tải xong (localStorage, tối đa 12).
   const viewedId = product?.id;
@@ -879,6 +926,8 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
   const colors = selection.colors;
   const sizesForColor = selection.sizes;
   const guide = sizeGuideFor(product?.categoryName, product?.categoryNameEn, sizesForColor);
+  // A real brand x category chart replaces the generic guide; size advice only exists with a chart.
+  const sizeSheet = product?.hasSizeChart ? <SizeChartSheet productId={product.id} /> : guide ? <SizeGuide kind={guide} /> : null;
   // Nhãn trục trung thực: mau_sac đôi khi mang chữ nguồn không phải màu
   // (đặt cọc/đặt hàng) — khi đó nhãn trung tính, không bao giờ hiện "Màu".
   const optionPrompt = (label: string) => {
@@ -932,8 +981,11 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
   const inStockNote = selected && !lowNote && selected.availableStock !== null && selected.availableStock !== undefined && selected.availableStock >= 4 && effSizeForNote
     ? t("Còn {0} sản phẩm", [selected.availableStock])
     : null;
-  // SKU hết hàng (tồn khả dụng bằng 0): khóa nút mua.
+  // SKU hết hàng (tồn khả dụng bằng 0): khóa nút mua, hiện đăng ký báo khi có hàng.
   const soldOut = selected?.availableStock === 0;
+  const activeAlert = skuId !== null ? alertsBySku[skuId] : undefined;
+  const alertSubscribed = activeAlert?.status === "ACTIVE";
+  const alertPending = activeAlert?.status === "PENDING_CONFIRM";
   const showBuyBar = Boolean(product && barOn && !viewer);
   const buyNowLabel = buyBusy ? t("Đang xử lý") : t("pdp.buyNow");
   const buyLabel = addBusy && !buyBusy ? t("Đang thêm…") : soldOut ? t("Hết hàng") : cartFull ? t("Đã có đủ trong giỏ") : t("Thêm vào giỏ");
@@ -946,6 +998,50 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
     setStockAlert("");
     setAddNotice("");
     setAddError("");
+    setBisError("");
+  }
+
+  async function handleBackInStockSubscribe(event?: React.FormEvent) {
+    event?.preventDefault();
+    if (!selected || bisBusy) return;
+    if (authState === "demo") {
+      setBisError(t("Tài khoản demo chỉ xem."));
+      return;
+    }
+    const isAuthed = authState === "authenticated";
+    if (!isAuthed && !isValidAlertEmail(bisEmail)) {
+      setBisError(t("Nhập địa chỉ email hợp lệ."));
+      bisEmailRef.current?.focus();
+      return;
+    }
+    setBisBusy(true);
+    setBisError("");
+    try {
+      const saved = await subscribeBackInStock(selected.skuId, isAuthed ? undefined : bisEmail.trim());
+      setAlertsBySku((prev) => ({ ...prev, [selected.skuId]: saved }));
+    } catch (err) {
+      setBisError(err instanceof Error ? t.error(err) : t("Không đăng ký được thông báo có hàng."));
+    } finally {
+      setBisBusy(false);
+    }
+  }
+
+  async function handleBackInStockCancel() {
+    if (!selected || !activeAlert || bisBusy) return;
+    setBisBusy(true);
+    setBisError("");
+    try {
+      await cancelMyBackInStockAlert(activeAlert.id);
+      setAlertsBySku((prev) => {
+        const next = { ...prev };
+        delete next[selected.skuId];
+        return next;
+      });
+    } catch (err) {
+      setBisError(err instanceof Error ? t.error(err) : t("Không hủy được thông báo."));
+    } finally {
+      setBisBusy(false);
+    }
   }
 
   function openZoom(trigger: HTMLButtonElement) {
@@ -1229,7 +1325,7 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
                 >
                   <div className="pdSizeHead">
                     <h2 id="pdp-size-label">{sizeAxisLabel} <span>{size || t("Chọn")}</span></h2>
-                    {guide ? <SizeGuide kind={guide} /> : null}
+                    {sizeSheet}
                   </div>
                   <div className="cat-option-options">
                     {sizesForColor.map((option) => {
@@ -1242,10 +1338,9 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
                           type="button"
                           key={option}
                           aria-pressed={size === option}
-                          disabled={out}
                           title={out ? t("Hết hàng") : undefined}
                           aria-label={out ? t("{0}, Hết hàng", [option]) : low ? t("{0}, sắp hết", [option]) : option}
-                          onClick={() => { setSize(option); setMissingSize(false); setNudge(null); setStockAlert(""); setAddNotice(""); setAddError(""); }}
+                          onClick={() => { setSize(option); setMissingSize(false); setNudge(null); setStockAlert(""); setAddNotice(""); setAddError(""); setBisError(""); }}
                         >
                           {low ? <span className="cat-lowdot" aria-hidden="true" /> : null}
                           <span>{option}</span>
@@ -1258,10 +1353,10 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
                   </p>
                   {lowNote ? <p className="cat-low-note" role="status">{t.text(lowNote)}</p> : null}
                 </div>
-              ) : guide || lowNote ? (
+              ) : sizeSheet || lowNote ? (
                 <div className="pdSizeHead">
                   {lowNote ? <p className="cat-low-note" role="status">{t.text(lowNote)}</p> : null}
-                  {guide ? <SizeGuide kind={guide} /> : null}
+                  {sizeSheet}
                 </div>
               ) : null}
 
@@ -1271,22 +1366,94 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
 
               {/* R5: không còn dòng "Cỡ có sẵn" thừa — các pill cỡ đã liệt kê đủ. */}
 
-              <div className="cat-buy-row">
-                <QuantityStepper
-                  key={`${product.id}:${skuId ?? ""}`}
-                  value={cappedQty}
-                  max={qtyMax}
-                  cartFull={cartFull}
-                  onCommit={(next) => { setStockAlert(""); setQuantity(next); }}
-                />
-                <div className="cat-buy-actions">
-                  <button ref={buyButton} className="cat-button cat-outline" type="button" disabled={addBusy || authState === "checking" || soldOut || cartFull || (!selected && !needColor && !needSize)} aria-busy={(addBusy && !buyBusy) || undefined} aria-describedby={stockAlert ? "cat-stock-alert" : undefined} onClick={(event) => void addToCart(false, event.currentTarget)}>
-                    {buyLabel}
-                  </button>
-                  <button ref={buyNowButton} className="cat-button cat-primary cat-buy-now" type="button" disabled={addBusy || authState === "checking" || soldOut || (!selected && !needColor && !needSize)} aria-busy={buyBusy || undefined} aria-describedby={stockAlert ? "cat-stock-alert" : undefined} onClick={(event) => void addToCart(true, event.currentTarget)}>
-                    {buyNowLabel}
-                  </button>
+              <div ref={buyAnchor}>
+              {soldOut && selected ? (
+                <div className="cat-bis-box" ref={bisBoxRef}>
+                  <p className="cat-bis-head">{t("Phân loại này tạm hết hàng")}</p>
+                  {alertSubscribed ? (
+                    <div className="cat-bis-actions">
+                      <span className="cat-bis-status" role="status">{t("Đã đăng ký báo khi có hàng")}</span>
+                      {authState === "authenticated" && activeAlert?.id ? (
+                        <button
+                          ref={buyButton}
+                          type="button"
+                          className="cat-button cat-outline"
+                          disabled={bisBusy}
+                          onClick={() => void handleBackInStockCancel()}
+                        >
+                          {bisBusy ? t("Đang xử lý") : t("Hủy thông báo")}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : alertPending ? (
+                    <p className="cat-bis-status" role="status">
+                      {t("Kiểm tra email để xác nhận nhận thông báo cho phân loại này.")}
+                    </p>
+                  ) : authState === "authenticated" ? (
+                    <div className="cat-bis-actions">
+                      <button
+                        ref={buyButton}
+                        type="button"
+                        className="cat-button cat-primary"
+                        disabled={bisBusy}
+                        aria-busy={bisBusy || undefined}
+                        onClick={() => void handleBackInStockSubscribe()}
+                      >
+                        {bisBusy ? t("Đang xử lý") : t("Báo khi có hàng")}
+                      </button>
+                    </div>
+                  ) : authState === "demo" ? (
+                    <div className="cat-bis-actions">
+                      <button ref={buyButton} type="button" className="cat-button cat-outline" disabled>
+                        {t("Báo khi có hàng")}
+                      </button>
+                      <span className="cat-bis-status">{t("Tài khoản demo chỉ xem.")}</span>
+                    </div>
+                  ) : (
+                    <form className="cat-bis-form" onSubmit={(e) => void handleBackInStockSubscribe(e)} noValidate>
+                      <input
+                        ref={bisEmailRef}
+                        type="email"
+                        className="cat-bis-input"
+                        value={bisEmail}
+                        onChange={(e) => { setBisEmail(e.target.value); setBisError(""); }}
+                        placeholder="email@example.com"
+                        aria-label={t("Email nhận thông báo có hàng")}
+                        autoComplete="email"
+                        required
+                      />
+                      <button
+                        ref={buyButton}
+                        type="submit"
+                        className="cat-button cat-primary"
+                        disabled={bisBusy || authState === "checking"}
+                        aria-busy={bisBusy || undefined}
+                      >
+                        {bisBusy ? t("Đang xử lý") : t("Báo khi có hàng")}
+                      </button>
+                    </form>
+                  )}
+                  {bisError ? <p className="cat-bis-error" role="alert">{t.text(bisError)}</p> : null}
                 </div>
+              ) : (
+                <div className="cat-buy-row">
+                  <QuantityStepper
+                    key={`${product.id}:${skuId ?? ""}`}
+                    value={cappedQty}
+                    max={qtyMax}
+                    cartFull={cartFull}
+                    onCommit={(next) => { setStockAlert(""); setQuantity(next); }}
+                  />
+                  <div className="cat-buy-actions">
+                    <button ref={buyButton} className="cat-button cat-outline" type="button" disabled={addBusy || authState === "checking" || soldOut || cartFull || (!selected && !needColor && !needSize)} aria-busy={(addBusy && !buyBusy) || undefined} aria-describedby={stockAlert ? "cat-stock-alert" : undefined} onClick={(event) => void addToCart(false, event.currentTarget)}>
+                      {buyLabel}
+                    </button>
+                    <button ref={buyNowButton} className="cat-button cat-primary cat-buy-now" type="button" disabled={addBusy || authState === "checking" || soldOut || (!selected && !needColor && !needSize)} aria-busy={buyBusy || undefined} aria-describedby={stockAlert ? "cat-stock-alert" : undefined} onClick={(event) => void addToCart(true, event.currentTarget)}>
+                      {buyNowLabel}
+                    </button>
+                  </div>
+                </div>
+              )}
               </div>
               {inStockNote ? <p className="cat-ok-note" role="status">{t.text(inStockNote)}</p> : null}
               {stockAlert ? (
@@ -1320,7 +1487,8 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
                     {product.material ? (<div><dt>{t("Chất liệu")}</dt><dd>{product.material}</dd></div>) : null}
                     {product.style ? (<div><dt>{t("Kiểu dáng")}</dt><dd>{product.style}</dd></div>) : null}
                     {product.brandName ? (<div><dt>{t("pdp.brand")}</dt><dd>{product.brandName}</dd></div>) : null}
-                    {!categoryLabel && !product.material && !product.style && !product.brandName && !product.description ? (
+                    {specGroups(product.attributes).map(([code, label, values]) => (<div key={code}><dt>{label}</dt><dd>{values}</dd></div>))}
+                    {!categoryLabel && !product.material && !product.style && !product.brandName && !product.description && !product.attributes?.length ? (
                       <div><dt>{t("Thông tin")}</dt><dd>{t("Chưa có thông tin bổ sung.")}</dd></div>
                     ) : null}
                   </dl>
@@ -1356,12 +1524,32 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
               <strong>{formatVnd(price)}</strong>
               {sale ? <s>{formatVnd(regularPrice)}</s> : null}
             </div>
-            <button className="cat-button cat-outline" type="button" disabled={addBusy || authState === "checking" || soldOut || cartFull || (!selected && !needColor && !needSize)} onClick={(event) => void addToCart(false, event.currentTarget)}>
-              {buyLabel}
-            </button>
-            <button className="cat-button cat-primary" type="button" disabled={addBusy || authState === "checking" || soldOut || (!selected && !needColor && !needSize)} aria-busy={buyBusy || undefined} onClick={(event) => void addToCart(true, event.currentTarget)}>
-              {buyNowLabel}
-            </button>
+            {soldOut && selected ? (
+              <button
+                className="cat-button cat-primary"
+                type="button"
+                disabled={bisBusy || alertSubscribed || alertPending || authState === "demo"}
+                onClick={() => {
+                  if (authState === "authenticated") {
+                    void handleBackInStockSubscribe();
+                  } else {
+                    bisBoxRef.current?.scrollIntoView({ block: "center", behavior: motionOK ? "smooth" : "auto" });
+                    bisEmailRef.current?.focus({ preventScroll: true });
+                  }
+                }}
+              >
+                {alertSubscribed ? t("Đã đăng ký báo khi có hàng") : alertPending ? t("Chờ xác nhận email") : t("Báo khi có hàng")}
+              </button>
+            ) : (
+              <>
+                <button className="cat-button cat-outline" type="button" disabled={addBusy || authState === "checking" || soldOut || cartFull || (!selected && !needColor && !needSize)} onClick={(event) => void addToCart(false, event.currentTarget)}>
+                  {buyLabel}
+                </button>
+                <button className="cat-button cat-primary" type="button" disabled={addBusy || authState === "checking" || soldOut || (!selected && !needColor && !needSize)} aria-busy={buyBusy || undefined} onClick={(event) => void addToCart(true, event.currentTarget)}>
+                  {buyNowLabel}
+                </button>
+              </>
+            )}
           </div>
         ) : null}
         <ActionToastHost lift={showBuyBar} />

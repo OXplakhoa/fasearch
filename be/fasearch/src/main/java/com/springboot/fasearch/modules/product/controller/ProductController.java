@@ -4,6 +4,12 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.web.bind.annotation.CookieValue;
+import com.springboot.fasearch.modules.catalog.service.AttributeSpecifications;
+import com.springboot.fasearch.modules.catalog.service.CatalogStorefrontEnricher;
+import com.springboot.fasearch.security.Permission;
+import com.springboot.fasearch.security.SecurityUtils;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
@@ -44,6 +50,7 @@ public class ProductController {
 
     private final ProductService productService;
     private final ProductVariantService productVariantService;
+    private final ObjectProvider<CatalogStorefrontEnricher> enricher;
 
     @GetMapping
     @ResponseStatus(HttpStatus.OK)
@@ -55,9 +62,19 @@ public class ProductController {
             @RequestParam(required = false) BigDecimal maxPrice,
             @RequestParam(required = false) ProductStatus status,
             @RequestParam(required = false) String brand,
-            @RequestParam(required = false) Long brandId) {
+            @RequestParam(required = false) Long brandId,
+            @RequestParam(name = "attr", required = false) java.util.List<String> attr,
+            @RequestParam(required = false) String lang,
+            @CookieValue(name = "fa-lang", required = false) String langCookie) {
 
-        PageResponse<ProductRes> result = productService.getProducts(pageable, keyword, categoryId, minPrice, maxPrice, status, brand, brandId);
+        var attrSpec = AttributeSpecifications.matching(attr);
+        PageResponse<ProductRes> result = attrSpec == null
+                ? productService.getProducts(pageable, keyword, categoryId, minPrice, maxPrice, status, brand, brandId)
+                : productService.getProducts(pageable, keyword, categoryId, minPrice, maxPrice, status, brand, brandId, attrSpec);
+        // Staff screens always read the VI source; only storefront callers get translated names.
+        if (result != null && !SecurityUtils.hasPermission(Permission.PRODUCT_VIEW)) {
+            enricher.ifAvailable(e -> e.localizeList(result.getContent(), lang != null ? lang : langCookie));
+        }
         return ApiResponse.success(200, "Lấy danh sách sản phẩm thành công", result);
     }
 
@@ -90,8 +107,15 @@ public class ProductController {
 
     @GetMapping("/{id}")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<ProductDetailRes> getProductById(@PathVariable Long id) {
+    public ApiResponse<ProductDetailRes> getProductById(
+            @PathVariable Long id,
+            @RequestParam(required = false) String lang,
+            @CookieValue(name = "fa-lang", required = false) String langCookie) {
         ProductDetailRes result = productService.getProductById(id);
+        if (result != null) {
+            boolean staff = SecurityUtils.hasPermission(Permission.PRODUCT_VIEW);
+            enricher.ifAvailable(e -> e.enrichDetail(result, lang != null ? lang : langCookie, !staff));
+        }
         return ApiResponse.success(200, "Lấy chi tiết sản phẩm thành công", result);
     }
 
@@ -112,6 +136,7 @@ public class ProductController {
             @PathVariable Long id,
             @Valid @RequestBody ProductUpdateReq req) {
         ProductDetailRes result = productService.updateProduct(id, req);
+        enricher.ifAvailable(e -> e.afterProductUpdated(id));
         return ApiResponse.success(200, "Cập nhật sản phẩm thành công", result);
     }
 

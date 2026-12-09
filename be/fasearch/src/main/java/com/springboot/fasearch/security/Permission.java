@@ -134,8 +134,7 @@ public enum Permission {
 
     /** Quyền chờ các module đang phát triển (chưa gắn endpoint trên BE). */
     public static final Set<Permission> RESERVED_FOR_UPCOMING_MODULES = Collections.unmodifiableSet(
-            new LinkedHashSet<>(List.of(
-                    CATALOG_ENRICH_REVIEW, TRANSLATION_EDIT)));
+            new LinkedHashSet<>(List.<Permission>of()));
 
     private final Group group;
     private final String label;

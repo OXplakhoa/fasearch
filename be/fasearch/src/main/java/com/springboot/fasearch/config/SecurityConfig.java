@@ -91,8 +91,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/products/variants/scan-lookup")
                                 .hasAuthority(Permission.INVENTORY_VIEW.authority())
                         .requestMatchers(HttpMethod.GET, "/api/v1/products/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/products/*/size-advice").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/categories/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/reviews/products/*", "/api/v1/reviews/products/*/summary").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/back-in-stock-alerts", "/api/v1/back-in-stock-alerts/confirm", "/api/v1/back-in-stock-alerts/unsubscribe").permitAll()
 
                         // 2. Nhóm quản trị hệ thống: CHỈ SYSTEM_ADMIN (tài khoản, sao lưu, sức khỏe hệ thống, thùng rác tài khoản)
                         .requestMatchers(HttpMethod.GET, PROGRESS_PATH).permitAll()
@@ -113,6 +115,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/admin/products/*/ai-sync")
                                 .hasAnyAuthority(systemAdminRole, Permission.PRODUCT_VIEW.authority())
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/products/*/ai-sync/retry")
+                                .hasAnyAuthority(systemAdminRole, Permission.PRODUCT_PUBLISH.authority())
+                        .requestMatchers(HttpMethod.POST, "/api/v1/admin/products/ai-sync/reindex")
                                 .hasAnyAuthority(systemAdminRole, Permission.PRODUCT_PUBLISH.authority())
 
                         // 2c. Quản lý Vai trò nhân viên: PERM_ROLE_MANAGE (mặc định chỉ OWNER)

@@ -2,6 +2,8 @@ package com.springboot.fasearch.modules.product.dto.response;
 
 import java.math.BigDecimal;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -13,6 +15,7 @@ import lombok.Setter;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public class VariantRes {
 
     private Long skuId;
@@ -35,4 +38,9 @@ public class VariantRes {
      * Null khi chưa có dòng tồn kho; FE coi như chưa rõ và không hiện số.
      */
     private Integer availableStock;
+
+    /**
+     * Active back-in-stock alert count for this SKU. Populated only for staff with PERM_INVENTORY_VIEW.
+     */
+    private Long activeAlertCount;
 }

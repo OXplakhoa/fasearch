@@ -37,6 +37,8 @@ import com.springboot.fasearch.modules.publish.repository.ProductAiSyncRepositor
 import com.springboot.fasearch.modules.publish.repository.ProductDraftRepository;
 import com.springboot.fasearch.modules.publish.repository.ProductDraftVariantRepository;
 import com.springboot.fasearch.modules.publish.client.FashionAiPublishClient;
+import com.springboot.fasearch.modules.publish.service.impl.AiSyncIndexMaintenanceService;
+import com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService;
 import com.springboot.fasearch.modules.publish.service.impl.PublishServiceImpl;
 import com.springboot.fasearch.modules.brand.repository.BrandRepository;
 import com.springboot.fasearch.modules.inventory.repository.InventoryRepository;
@@ -56,7 +58,8 @@ class PublishServiceTest {
     @Mock private ProductDraftVariantRepository draftVariantRepository;
     @Mock private ProductAiSyncRepository aiSyncRepository;
     @Mock private FashionAiPublishClient aiPublishClient;
-    @Mock private org.springframework.context.ApplicationEventPublisher eventPublisher;
+    @Mock private AiSyncOutboxService aiSyncOutboxService;
+    @Mock private AiSyncIndexMaintenanceService aiSyncIndexMaintenanceService;
 
     private PublishServiceImpl service;
     private Category category;
@@ -65,7 +68,8 @@ class PublishServiceTest {
     void setUp() {
         service = new PublishServiceImpl(productRepository, productVariantRepository, categoryRepository,
                 brandRepository, inventoryRepository, inventoryService, softDeleteRecorder, draftRepository,
-                draftVariantRepository, aiSyncRepository, aiPublishClient, eventPublisher);
+                draftVariantRepository, aiSyncRepository, aiPublishClient, aiSyncOutboxService,
+                aiSyncIndexMaintenanceService);
         category = Category.builder().id(7L).categoryName("Ao Thun").build();
     }
 
@@ -220,9 +224,6 @@ class PublishServiceTest {
                         .additionalPrice(BigDecimal.ZERO).stock(4).build();
         when(draftVariantRepository.findByDraft_Id(7L)).thenReturn(List.of(dv));
         when(productRepository.findByIdForUpdate(21L)).thenReturn(Optional.of(product));
-        when(productRepository.findById(21L)).thenReturn(Optional.of(product));
-        when(aiSyncRepository.findById(21L)).thenReturn(Optional.empty());
-        when(aiSyncRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(inventoryRepository.findByVariantId(any())).thenReturn(Optional.empty());
         when(productVariantRepository.findById(any())).thenAnswer(i -> {
             com.springboot.fasearch.modules.product.entity.ProductVariant v =

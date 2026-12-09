@@ -3,6 +3,7 @@
 Hợp đồng giữ nguyên với FashionAiPublishClient của Backend (mount ở root, KHÔNG có prefix /api):
 - POST   /internal/v1/index/upsert              (multipart: product_id, name?, description?, brand_slug?, model?, file?)
 - DELETE /internal/v1/index/products/{product_id}
+- GET    /internal/v1/index/products/ids
 - GET    /internal/v1/health
 Chỉ cho phép gọi từ loopback.
 """
@@ -99,6 +100,20 @@ async def api_index_delete(request: Request, product_id: str):
     point_id = _numeric_product_id(product_id)
     PointService(auto_create_collection=False).delete_product_point(point_id)
     return {"success": True, "status_code": 200, "message": "Deleted", "data": {"pointId": str(point_id)}, "errors": None}
+
+
+@internal_router.get("/internal/v1/index/products/ids")
+async def api_index_product_ids(request: Request):
+    """Liệt kê toàn bộ product_id đang có trong index (chỉ loopback)."""
+    _require_loopback(request)
+    ids = PointService(auto_create_collection=False).list_indexed_product_ids()
+    return {
+        "success": True,
+        "status_code": 200,
+        "message": "Indexed product IDs",
+        "data": {"productIds": ids, "total": len(ids)},
+        "errors": None,
+    }
 
 
 @internal_router.get("/internal/v1/health")

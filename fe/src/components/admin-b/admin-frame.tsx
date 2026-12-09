@@ -43,6 +43,7 @@ const NAV: { label: string | null; items: NavItem[] }[] = [
     items: [
       { href: "/quan-tri/san-pham", label: "Sản phẩm", icon: "shirt", perm: "PRODUCT_VIEW" },
       { href: "/quan-tri/danh-muc", label: "Danh mục", icon: "tags" },
+      { href: "/quan-tri/bang-size", label: "Bảng size", icon: "tags", perm: "PRODUCT_VIEW" },
       { href: "/quan-tri/danh-gia", label: "Đánh giá", icon: "star", perm: "REVIEW_MODERATE" },
       { href: "/quan-tri/san-pham/nhap-csv", label: "Nhập CSV sản phẩm", icon: "arrow-down-to-line", fallbackFor: "PRODUCT_VIEW" },
       { href: "/quan-tri/in-tem", label: "In tem Barcode", icon: "tags" },

@@ -11,6 +11,7 @@ import { fetchCustomerOrders } from "@/lib/customer-commerce-client";
 import { orderStatusText, type CustomerOrder } from "@/lib/customer-commerce";
 import { EmailVerificationBanner } from "./email-verification-banner";
 import { ProfileEditor } from "./profile-editor";
+import { BackInStockAlertsCard } from "@/components/customer-notifications/back-in-stock-alerts";
 import { NotificationPreferences } from "@/components/customer-notifications/preferences";
 import { PriceTag } from "@/components/storefront/price-tag";
 import ac from "@/components/account/account-cards.module.css";
@@ -72,10 +73,11 @@ export function AccountHub({
       )}
 
       {isCustomer ? <NotificationPreferences /> : null}
+      {isCustomer ? <BackInStockAlertsCard /> : null}
 
       <section className={ac.card} aria-labelledby="account-orders-title">
         <div className={ac.head}>
-          <p className={ac.eyebrow}>{isCustomer ? t("03 · Đơn hàng") : t("02 · Đơn hàng")}</p>
+          <p className={ac.eyebrow}>{isCustomer ? t("04 · Đơn hàng") : t("02 · Đơn hàng")}</p>
           <h2 id="account-orders-title" className={ac.title}>{t("Đơn gần đây")}</h2>
           <p className={ac.lead}>{t("Ba đơn mới nhất của bạn.")}{" "}<Link className={ac.link} href="/don-hang">{t("Xem tất cả")}</Link></p>
         </div>

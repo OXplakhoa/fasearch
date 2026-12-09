@@ -340,3 +340,12 @@ html[data-motion="off"] .catPage .pdBarFill, html[data-motion="off"] .catPage .p
 .catPage .pdReplyLabel { margin: 0 0 4px; font-size: 12px; font-weight: 650; color: var(--st-brand-text); letter-spacing: .01em; }
 .catPage .pdReplyLabel time { font-weight: 400; color: var(--st-ink-soft); }
 .catPage .pdReplyText { margin: 0; font-size: 14px; line-height: 1.55; color: var(--st-ink); white-space: pre-line; overflow-wrap: anywhere; }
+.catPage .pdSizeChart { width: min(560px, calc(100% - 32px)); overflow-y: auto; }
+.catPage .pdSizeChartScroll { overflow-x: auto; margin-top: 12px; }
+.catPage .pdSizeChartNote { margin: 12px 0 0; color: var(--st-ink-soft); font-size: 13px; }
+.catPage .pdSizeAdvice { display: grid; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--st-line); }
+.catPage .pdSizeAdvice h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.catPage .pdSizeAdviceGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.catPage .pdSizeField { display: grid; gap: 4px; font-size: 13px; color: var(--st-ink-soft); }
+.catPage .pdSizeField input { width: 100%; min-width: 0; font-size: 16px; }
+.catPage .pdSizeAdviceResult { min-height: 1.4em; margin: 0; font-weight: 600; }

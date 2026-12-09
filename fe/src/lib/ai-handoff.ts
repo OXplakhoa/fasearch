@@ -116,6 +116,7 @@ export function hitToCard(hit: AiHit): CardProduct {
     image: hit.imageUrl ?? undefined,
     colors: dots,
     moreColors: hit.colors.length > dots.length ? hit.colors.length - dots.length : undefined,
+    ...(hit.inStock === false ? { badges: [{ text: "Hết hàng", kind: "plain" }] } : {}),
     href: `/san-pham/${hit.productId}`,
   };
 }

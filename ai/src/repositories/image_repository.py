@@ -241,6 +241,43 @@ class ImageRepository(BaseRepository):
         )
         return records, next_offset
 
+    def list_indexed_product_ids(self) -> List[int]:
+        """Liệt kê toàn bộ product_id số nguyên đang hoạt động (chưa xóa mềm) trong collection."""
+        if not self.client.collection_exists(self.collection_name):
+            return []
+        ids: set[int] = set()
+        offset: Optional[Union[str, int]] = None
+        while True:
+            records, next_offset = self.client.scroll(
+                collection_name=self.collection_name,
+                limit=500,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            for rec in records:
+                payload = rec.payload or {}
+                if payload.get("status") == PointStatus.DELETED.value:
+                    continue
+                raw_pid = payload.get("product_id")
+                if raw_pid is None:
+                    meta = payload.get("metadata")
+                    if isinstance(meta, dict):
+                        raw_pid = meta.get("product_id")
+                if raw_pid is None and isinstance(rec.id, int):
+                    raw_pid = rec.id
+                if raw_pid is None:
+                    continue
+                text = str(raw_pid).strip()
+                if text.isascii() and text.isdigit():
+                    val = int(text)
+                    if 0 < val < 10**18:
+                        ids.add(val)
+            if next_offset is None or not records:
+                break
+            offset = next_offset
+        return sorted(ids)
+
     def get_collection_info(self) -> Dict[str, Any]:
         """Lấy thông tin tổng quan của collection: trạng thái, số lượng point, v.v."""
         try:

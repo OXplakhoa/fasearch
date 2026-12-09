@@ -120,6 +120,7 @@ export default function StockDetailPage() {
         <div className="kpi-card kpi-violet"><span className="kpi-label">Tạm giữ</span><span className="kpi-value"><Num tone="violet" value={s.reservedStock} /></span></div>
         <div className="kpi-card"><span className="kpi-label">Khả dụng</span><span className="kpi-value"><Num tone={availableTone(s.availableStock, s.minThreshold)} dimZero={false} bold value={s.availableStock} /></span></div>
         <div className="kpi-card"><span className="kpi-label">Ngưỡng tối thiểu</span><span className="kpi-value"><Num tone="gray" dimZero={false} value={s.minThreshold} /></span></div>
+        <div className="kpi-card"><span className="kpi-label">Chờ báo hàng</span><span className="kpi-value"><Num tone="blue" dimZero={false} value={s.activeAlertCount ?? 0} /></span></div>
       </div>
     </> : null}
   </AdminShellB>;

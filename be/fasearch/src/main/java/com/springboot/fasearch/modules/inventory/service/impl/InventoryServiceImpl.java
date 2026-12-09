@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -62,6 +64,8 @@ import com.springboot.fasearch.modules.inventory.repository.StockStatus;
 import com.springboot.fasearch.modules.inventory.repository.StocktakeRepository;
 import com.springboot.fasearch.modules.inventory.service.impl.StockMutationService.MissingRow;
 import com.springboot.fasearch.modules.inventory.service.interfaces.InventoryService;
+import com.springboot.fasearch.modules.notification.BackInStockAlertRepository;
+import com.springboot.fasearch.modules.notification.NotificationEvents;
 import com.springboot.fasearch.modules.product.entity.ProductVariant;
 import com.springboot.fasearch.modules.product.repository.ProductVariantRepository;
 import com.springboot.fasearch.security.DemoPiiMasker;
@@ -102,6 +106,11 @@ public class InventoryServiceImpl implements InventoryService {
     private final InventoryMapper inventoryMapper;
     private final HistoryNameLookup historyNameLookup;
 
+    @Autowired(required = false)
+    private ApplicationEventPublisher notificationEvents;
+    @Autowired(required = false)
+    private BackInStockAlertRepository backInStockAlertRepository;
+
     /** Receiving returned goods: damaged units never enter sellable stock. Caller serialises by order. */
     @Transactional
     public void receiveReturn(Long returnId, Long skuId, int quantity, int restock) {
@@ -109,7 +118,11 @@ public class InventoryServiceImpl implements InventoryService {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Số lượng nhập lại không hợp lệ.");
         Inventory stock = inventoryRepository.findForReturn(skuId)
                 .orElseThrow(() -> new AppException(ErrorCode.INVENTORY_NOT_FOUND));
+        int previousAvailable = stock.getAvailableStock();
         StockMutationService.adjustPhysical(stock, restock);
+        if (previousAvailable <= 0 && stock.getAvailableStock() > 0 && notificationEvents != null) {
+            notificationEvents.publishEvent(new NotificationEvents.StockAvailable(skuId));
+        }
         int damaged = quantity - restock;
         if (damaged > 0) {
             ExportReceipt receipt = ExportReceipt.builder().receiptCode("TRA-" + returnId + "-" + skuId)
@@ -130,6 +143,7 @@ public class InventoryServiceImpl implements InventoryService {
         long exceptionsTotal = inventoryRepository.countOutOfStock() + inventoryRepository.countLowStock();
         List<com.springboot.fasearch.modules.inventory.entity.Inventory> rows =
                 inventoryRepository.findExceptions(PageRequest.of(0, limit));
+        List<StockRes> exceptionRows = populateAlertCounts(inventoryMapper.toStockResponseList(rows));
         return com.springboot.fasearch.modules.inventory.dto.response.StockSummaryRes.builder()
                 .totalSkus(inventoryRepository.countLive())
                 .outOfStock(inventoryRepository.countOutOfStock())
@@ -141,7 +155,7 @@ public class InventoryServiceImpl implements InventoryService {
                 .exceptionsTotal(exceptionsTotal)
                 .limit(limit)
                 .generatedAt(LocalDateTime.now())
-                .exceptions(inventoryMapper.toStockResponseList(rows))
+                .exceptions(exceptionRows)
                 .build();
     }
 
@@ -153,7 +167,7 @@ public class InventoryServiceImpl implements InventoryService {
         Pageable safePageable = PageableSortSanitizer.sanitize(
                 pageable, ALLOWED_STOCK_SORTS, DEFAULT_INVENTORY_SORT);
         Page<Inventory> inventoryPage = inventoryRepository.findAll(spec, safePageable);
-        List<StockRes> content = inventoryMapper.toStockResponseList(inventoryPage.getContent());
+        List<StockRes> content = populateAlertCounts(inventoryMapper.toStockResponseList(inventoryPage.getContent()));
 
         return PageResponse.<StockRes>builder()
                 .content(content)
@@ -173,7 +187,32 @@ public class InventoryServiceImpl implements InventoryService {
 
         Inventory inventory = inventoryRepository.findByVariantId(skuId)
                 .orElseGet(() -> Inventory.builder().variant(variant).balanceVersion(0L).build());
-        return inventoryMapper.toStockResponse(inventory);
+        List<StockRes> wrapped = populateAlertCounts(List.of(inventoryMapper.toStockResponse(inventory)));
+        return wrapped.getFirst();
+    }
+
+    private List<StockRes> populateAlertCounts(List<StockRes> rows) {
+        if (rows == null || rows.isEmpty() || backInStockAlertRepository == null) {
+            return rows;
+        }
+        List<Long> skuIds = rows.stream()
+                .map(StockRes::getSkuId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (skuIds.isEmpty()) {
+            return rows;
+        }
+        Map<Long, Long> counts = new HashMap<>();
+        for (Object[] row : backInStockAlertRepository.countActiveBySkuIdIn(skuIds)) {
+            counts.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+        }
+        for (StockRes row : rows) {
+            if (row.getSkuId() != null) {
+                row.setActiveAlertCount(counts.getOrDefault(row.getSkuId(), 0L));
+            }
+        }
+        return rows;
     }
 
     @Override
@@ -590,7 +629,11 @@ public class InventoryServiceImpl implements InventoryService {
             if (line.getActualCount() < balance.getReservedStock()) {
                 throw new AppException(ErrorCode.DATA_CONFLICT, "Số đếm thấp hơn số đang giữ.");
             }
+            int previousAvailable = balance.getAvailableStock();
             StockMutationService.adjustPhysical(balance, line.getDifference());
+            if (previousAvailable <= 0 && balance.getAvailableStock() > 0 && notificationEvents != null) {
+                notificationEvents.publishEvent(new NotificationEvents.StockAvailable(skuId));
+            }
         }
     }
 

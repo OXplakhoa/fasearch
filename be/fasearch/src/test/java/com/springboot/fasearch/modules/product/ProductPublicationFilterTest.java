@@ -73,7 +73,8 @@ class ProductPublicationFilterTest {
                 mock(BrandRepository.class), mock(ProductMapper.class),
                 mock(com.springboot.fasearch.modules.trash.service.impl.DeleteGuards.class),
                 new com.springboot.fasearch.common.softdelete.SoftDeleteRecorder(mock(com.springboot.fasearch.modules.auth.repository.AccountRepository.class)),
-                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class));
+                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class),
+                mock(com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService.class));
     }
 
     private void asAnonymous() {
@@ -243,7 +244,8 @@ class ProductPublicationFilterTest {
                 mock(BrandRepository.class), mapper,
                 mock(com.springboot.fasearch.modules.trash.service.impl.DeleteGuards.class),
                 new com.springboot.fasearch.common.softdelete.SoftDeleteRecorder(mock(com.springboot.fasearch.modules.auth.repository.AccountRepository.class)),
-                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class));
+                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class),
+                mock(com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService.class));
     }
 
     @Test
@@ -322,7 +324,8 @@ class ProductPublicationFilterTest {
                 mock(BrandRepository.class), mock(ProductMapper.class),
                 mock(com.springboot.fasearch.modules.trash.service.impl.DeleteGuards.class),
                 new com.springboot.fasearch.common.softdelete.SoftDeleteRecorder(mock(com.springboot.fasearch.modules.auth.repository.AccountRepository.class)),
-                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class));
+                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class),
+                mock(com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService.class));
         AppException error = assertThrows(AppException.class, () -> service.updateProduct(5L, new ProductUpdateReq()));
         assertEquals(ErrorCode.DATA_CONFLICT, error.getErrorCode());
         assertTrue(error.getMessage().startsWith("Sản phẩm đang xuất bản"));

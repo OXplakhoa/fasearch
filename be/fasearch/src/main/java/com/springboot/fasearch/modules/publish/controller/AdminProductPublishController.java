@@ -19,6 +19,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.springboot.fasearch.modules.publish.dto.request.AdminDraftCreateReq;
 import com.springboot.fasearch.modules.publish.dto.request.AdminDraftUpdateReq;
 import com.springboot.fasearch.modules.publish.dto.response.AdminDraftRes;
+import com.springboot.fasearch.modules.publish.dto.response.AiReindexRes;
 import com.springboot.fasearch.modules.publish.dto.response.AiSyncRes;
 import com.springboot.fasearch.modules.publish.dto.response.PublishRes;
 import com.springboot.fasearch.modules.publish.service.interfaces.PublishService;
@@ -133,6 +134,13 @@ public class AdminProductPublishController {
     @PreAuthorize("hasAuthority('PERM_PRODUCT_PUBLISH') or hasRole('SYSTEM_ADMIN')")
     public ApiResponse<AiSyncRes> retryAiSync(@PathVariable Long productId) {
         return ApiResponse.success(200, "Thử đồng bộ AI thành công", publishService.retryAiSync(productId));
+    }
+
+    @PostMapping("/ai-sync/reindex")
+    @PreAuthorize("hasAuthority('PERM_PRODUCT_PUBLISH') or hasRole('SYSTEM_ADMIN')")
+    public ApiResponse<AiReindexRes> reindexAllPublished() {
+        return ApiResponse.success(200, "Đã đưa toàn bộ sản phẩm đã xuất bản vào hàng đợi đồng bộ AI",
+                publishService.reindexAllPublished());
     }
 
     @PostMapping("/import-url")

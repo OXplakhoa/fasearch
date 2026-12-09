@@ -51,6 +51,7 @@ const ROUTE_PERMISSIONS: Array<{ pattern: RegExp; perm: PermissionCode }> = [
   { pattern: /^\/quan-tri\/san-pham\/nhap(\/|$)/, perm: "PRODUCT_VIEW" },
   { pattern: /^\/quan-tri\/san-pham(\/|$)/, perm: "PRODUCT_VIEW" },
   { pattern: /^\/quan-tri\/danh-muc(\/|$)/, perm: "PRODUCT_VIEW" },
+  { pattern: /^\/quan-tri\/bang-size(\/|$)/, perm: "PRODUCT_VIEW" },
   { pattern: /^\/quan-tri\/in-tem(\/|$)/, perm: "PRODUCT_VIEW" },
   { pattern: /^\/quan-tri\/(phieu-nhap|phieu-xuat)\/moi(\/|$)/, perm: "INVENTORY_RECEIPT_CREATE" },
   { pattern: /^\/quan-tri\/kiem-ke\/moi(\/|$)/, perm: "STOCKTAKE_CREATE" },

@@ -1,5 +1,5 @@
 -- =============================================================================
--- V62: SOURCING REQUESTS, THREAD MESSAGES, LOOKALIKES, QUOTES & APP SETTINGS
+-- V67: SOURCING REQUESTS, THREAD MESSAGES, LOOKALIKES, QUOTES & APP SETTINGS
 -- =============================================================================
 
 CREATE TABLE IF NOT EXISTS app_setting (

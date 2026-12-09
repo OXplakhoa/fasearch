@@ -505,6 +505,7 @@ Việc xuất bản trả `409` khi SKU được tham chiếu đã ngừng hoạ
   "result": {
     "productId": 5,
     "version": 1,
+    "operation": "UPSERT",
     "status": "READY",
     "attempts": 1,
     "updatedAt": "2026-11-05T09:11:00",
@@ -514,6 +515,7 @@ Việc xuất bản trả `409` khi SKU được tham chiếu đã ngừng hoạ
 }
 ```
 
+- `operation`: `UPSERT`, `DELETE` (hoặc `null` khi `status = NEVER_QUEUED`).
 - `status`: `NEVER_QUEUED` (chưa từng xuất bản, `attempts = 0`), `PENDING`, `RUNNING`, `READY`, `FAILED`.
 
 ### Response Lỗi thường gặp
@@ -541,6 +543,7 @@ Việc xuất bản trả `409` khi SKU được tham chiếu đã ngừng hoạ
   "result": {
     "productId": 5,
     "version": 1,
+    "operation": "UPSERT",
     "status": "PENDING",
     "attempts": 1,
     "updatedAt": "2026-11-05T09:13:00",
@@ -552,6 +555,32 @@ Việc xuất bản trả `409` khi SKU được tham chiếu đã ngừng hoạ
 
 ### Response Lỗi thường gặp
 - **HTTP 404:** `RESOURCE_NOT_FOUND` — Không tìm thấy tài nguyên.
+
+---
+
+## 11b. Đưa toàn bộ sản phẩm đã xuất bản vào hàng đợi đồng bộ AI (Full Reindex)
+
+- **Endpoint:** `POST /api/v1/admin/products/ai-sync/reindex`
+- **Quyền hạn:** `hasAuthority('PERM_PRODUCT_PUBLISH')`
+- **Mô tả:** Duyệt theo lô toàn bộ sản phẩm đang ở trạng thái `PUBLISHED` (chưa xóa mềm và còn ít nhất một biến thể hoạt động) và đưa job `UPSERT` vào hàng đợi `product_ai_sync` để worker đồng bộ lại với Qdrant.
+
+### Response Thành công (HTTP 200 OK)
+```json
+{
+  "success": true,
+  "code": 200,
+  "message": "Đã đưa toàn bộ sản phẩm đã xuất bản vào hàng đợi đồng bộ AI",
+  "result": {
+    "enqueuedCount": 42,
+    "batches": 1
+  },
+  "timestamp": "2026-11-05T09:14:00"
+}
+```
+
+### Response Lỗi thường gặp
+- **HTTP 401:** `UNAUTHORIZED` — Chưa đăng nhập hoặc token hết hạn.
+- **HTTP 403:** `ACCESS_DENIED` / `DEMO_READ_ONLY` — Không đủ quyền `PERM_PRODUCT_PUBLISH` hoặc tài khoản demo chỉ xem.
 
 ---
 

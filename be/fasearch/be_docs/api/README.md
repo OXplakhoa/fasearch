@@ -32,7 +32,8 @@ Tài liệu này tổng hợp toàn bộ thông số kỹ thuật, cấu trúc R
 | 17 | **Bộ sưu tập theo mùa** | [api-collection.md](./api-collection.md) | Danh sách và chi tiết bộ sưu tập công khai, sản phẩm theo bộ sưu tập, quản trị OWNER/STAFF |
 | 18 | **Chiến dịch giảm giá (Black Friday)** | [api-sale-campaign.md](./api-sale-campaign.md) | Giá khuyến mãi theo thời gian và số suất giới hạn, trang chiến dịch công khai, quản trị OWNER/STAFF, VAT đã bao gồm |
 | 19 | **Quản trị hệ thống** | [api-system.md](./api-system.md) | Tình trạng máy chủ, sao lưu bất đồng bộ và khôi phục trong chế độ bảo trì (chỉ SYSTEM_ADMIN) |
-| 20 | **Tìm hàng & Báo giá** | [api-sourcing.md](./api-sourcing.md) | Yêu cầu tìm hàng (Sourcing Request), vùng chọn Crop, Lookalike, luồng trao đổi, Báo giá (Quote) và đặt cọc Stripe |
+| 20 | **Catalog làm giàu** | [api-catalog.md](./api-catalog.md) | Thuộc tính "AI gợi ý" theo từ điển cố định, nhập JSONL, bảng size và gợi ý size, bản dịch EN/JA có khóa và cờ cần xem lại |
+| 21 | **Tìm hàng & Báo giá** | [api-sourcing.md](./api-sourcing.md) | Yêu cầu tìm hàng (Sourcing Request), vùng chọn Crop, Lookalike, luồng trao đổi, Báo giá (Quote) và đặt cọc Stripe |
 
 ---
 

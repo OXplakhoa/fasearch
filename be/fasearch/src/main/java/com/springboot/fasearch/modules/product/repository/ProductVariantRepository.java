@@ -38,6 +38,8 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
 
     List<ProductVariant> findByProductId(Long productId);
 
+    long countByProductIdAndIsDeletedFalse(Long productId);
+
     @Query("""
             select v from ProductVariant v join fetch v.product p where v.id in :ids
             and p.publicationStatus = com.springboot.fasearch.modules.publish.entity.PublicationStatus.PUBLISHED

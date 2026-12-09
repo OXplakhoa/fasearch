@@ -206,6 +206,10 @@ class PointService:
         self.repo.delete_by_product_id(str(point_id))
         return True
 
+    def list_indexed_product_ids(self) -> List[int]:
+        """Liệt kê các product_id đang có trong index để phục vụ đối soát ban đêm."""
+        return self.repo.list_indexed_product_ids()
+
     def delete_point(self, point_id: PointId, hard_delete: bool = False) -> bool:
         """
         Xóa 1 point trong collection:

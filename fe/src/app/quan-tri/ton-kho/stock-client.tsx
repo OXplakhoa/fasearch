@@ -140,7 +140,7 @@ export function StockListClient({ initialKeyword, initialPage, initialStatus, in
     {live.error ? <div className="order-empty" role="alert"><strong>Không tải được tồn kho</strong><p>{live.error}</p><button className="secondary" type="button" onClick={live.reload}>Thử lại</button></div> : null}
     {live.loading && !live.data ? <TableSkeleton rows={10} columns={7} /> : null}
     {!live.loading && !live.error && rows.length === 0 && live.data ? <div className="order-empty"><strong>Không có SKU khớp</strong><p>{live.term ? `Không tìm thấy SKU cho “${live.term}”. Thử từ khóa khác.` : status ? t("Không có SKU trong trạng thái này.") : "Chưa có SKU nào."}</p></div> : null}
-    {rows.length > 0 ? <div className="table-scroll sticky-head review-table-scroll table-cards" tabIndex={0} aria-label="Danh sách tồn kho theo SKU" aria-busy={live.loading}><table className="review-orders-table l3-table"><caption className="sr-only">Danh sách tồn kho theo SKU</caption><thead><tr><th>SKU</th><th>Sản phẩm</th><th className="num">Vật lý</th><th className="num">Tạm giữ</th><th className="num">Khả dụng</th><th className="num">Ngưỡng</th><th>Trạng thái</th></tr></thead><tbody>{rows.map((s) => {
+    {rows.length > 0 ? <div className="table-scroll sticky-head review-table-scroll table-cards" tabIndex={0} aria-label="Danh sách tồn kho theo SKU" aria-busy={live.loading}><table className="review-orders-table l3-table"><caption className="sr-only">Danh sách tồn kho theo SKU</caption><thead><tr><th>SKU</th><th>Sản phẩm</th><th className="num">Vật lý</th><th className="num">Tạm giữ</th><th className="num">Khả dụng</th><th className="num">Ngưỡng</th><th className="num">Chờ báo hàng</th><th>Trạng thái</th></tr></thead><tbody>{rows.map((s) => {
       const tone = availableTone(s.availableStock, s.minThreshold);
       const variant = [s.color, s.size].filter(Boolean).join(" · ");
       return <RowLink key={s.skuId} href={`/quan-tri/ton-kho/${s.skuId}`}>
@@ -150,6 +150,7 @@ export function StockListClient({ initialKeyword, initialPage, initialStatus, in
         <td data-label="Tạm giữ" className="num">{s.reservedStock === null ? none : <Num tone="violet" value={s.reservedStock} />}</td>
         <td data-label="Khả dụng" className="num">{s.availableStock === null ? none : <Num tone={tone} dimZero={false} bold value={s.availableStock} />}</td>
         <td data-label="Ngưỡng" className="num">{s.minThreshold === null ? none : <Num tone="gray" dimZero={false} value={s.minThreshold} />}</td>
+        <td data-label="Chờ báo hàng" className="num">{s.activeAlertCount === null || s.activeAlertCount === undefined ? none : <Num tone="blue" value={s.activeAlertCount} />}</td>
         <td data-label="Trạng thái"><StockBadge available={s.availableStock} threshold={s.minThreshold} /></td>
       </RowLink>;
     })}</tbody></table></div> : null}

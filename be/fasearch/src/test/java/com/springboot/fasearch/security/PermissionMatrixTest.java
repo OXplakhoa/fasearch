@@ -111,6 +111,8 @@ class PermissionMatrixTest {
         put("PUT /api/v1/notifications/favorites/{productId}", Rule.customer());
         put("GET /api/v1/admin/notifications", Rule.any(Permission.ORDER_VIEW, Permission.RETURN_VIEW, Permission.INVENTORY_VIEW));
         put("POST /api/v1/admin/notifications/{id}/read", Rule.any(Permission.ORDER_VIEW, Permission.RETURN_VIEW, Permission.INVENTORY_VIEW));
+        put("GET /api/v1/back-in-stock-alerts", Rule.customer());
+        put("DELETE /api/v1/back-in-stock-alerts/{id}", Rule.customer());
 
         // ---- Nhật ký: SYSTEM_ADMIN (chỉ đối tượng hệ thống) hoặc STAFF/OWNER có PERM_AUDIT_VIEW
         put("GET /api/v1/admin/audit", Rule.systemOr(Permission.AUDIT_VIEW));
@@ -167,6 +169,29 @@ class PermissionMatrixTest {
         put("POST /api/v1/admin/products/drafts/{draftId}/publish", Rule.all(Permission.PRODUCT_PUBLISH));
         put("POST /api/v1/admin/products/{productId}/unpublish", Rule.all(Permission.PRODUCT_PUBLISH));
         put("POST /api/v1/admin/products/{productId}/ai-sync/retry", Rule.systemOr(Permission.PRODUCT_PUBLISH));
+        put("POST /api/v1/admin/products/ai-sync/reindex", Rule.systemOr(Permission.PRODUCT_PUBLISH));
+        // T5 catalog enrichment: review rows use CATALOG_ENRICH_REVIEW, translation rows TRANSLATION_EDIT, size charts PRODUCT_EDIT
+        put("GET /api/v1/admin/catalog/taxonomy", Rule.all(Permission.PRODUCT_VIEW));
+        put("GET /api/v1/admin/catalog/ai-jobs", Rule.all(Permission.PRODUCT_VIEW));
+        put("GET /api/v1/admin/catalog/products/{productId}/attributes", Rule.all(Permission.PRODUCT_VIEW));
+        put("GET /api/v1/admin/catalog/products/{productId}/translations", Rule.all(Permission.PRODUCT_VIEW));
+        put("GET /api/v1/admin/size-charts", Rule.all(Permission.PRODUCT_VIEW));
+        put("GET /api/v1/admin/size-charts/{id}", Rule.all(Permission.PRODUCT_VIEW));
+        put("DELETE /api/v1/admin/size-charts/{id}", Rule.all(Permission.PRODUCT_EDIT));
+        put("POST /api/v1/admin/catalog/enrichment/import", Rule.all(Permission.CATALOG_ENRICH_REVIEW));
+        put("POST /api/v1/admin/catalog/enrichment/import/raw", Rule.all(Permission.CATALOG_ENRICH_REVIEW));
+        put("POST /api/v1/admin/catalog/products/{productId}/attributes/accept-all", Rule.all(Permission.CATALOG_ENRICH_REVIEW));
+        put("POST /api/v1/admin/catalog/products/{productId}/attributes/{attributeCode}/accept", Rule.all(Permission.CATALOG_ENRICH_REVIEW));
+        put("POST /api/v1/admin/catalog/products/{productId}/enrichment/enqueue", Rule.all(Permission.CATALOG_ENRICH_REVIEW));
+        put("POST /api/v1/admin/catalog/products/{productId}/translations/enqueue", Rule.all(Permission.TRANSLATION_EDIT));
+        put("POST /api/v1/admin/catalog/translations/enqueue-all", Rule.all(Permission.TRANSLATION_EDIT));
+        put("POST /api/v1/admin/size-charts", Rule.all(Permission.PRODUCT_EDIT));
+        put("PUT /api/v1/admin/catalog/products/{productId}/attributes", Rule.all(Permission.CATALOG_ENRICH_REVIEW));
+        put("PUT /api/v1/admin/catalog/products/{productId}/translations/{lang}", Rule.all(Permission.TRANSLATION_EDIT));
+        put("PUT /api/v1/admin/size-charts/{id}", Rule.all(Permission.PRODUCT_EDIT));
+        put("GET /api/v1/products/attribute-facets", Rule.open());
+        put("GET /api/v1/products/{id}/size-chart", Rule.open());
+        put("POST /api/v1/products/{id}/size-advice", Rule.open());
         put("POST /api/v1/admin/products/import-url", Rule.all(Permission.PRODUCT_IMPORT));
         put("POST /api/v1/admin/csv/products/import", Rule.all(Permission.PRODUCT_IMPORT));
         put("GET /api/v1/admin/csv/products/template", Rule.all(Permission.PRODUCT_IMPORT));
@@ -312,7 +337,10 @@ class PermissionMatrixTest {
                 "POST /api/v1/auth/change-password", "POST /api/v1/auth/password/forgot",
                 "POST /api/v1/auth/password/otp/verify",
                 "POST /api/v1/auth/password/reset", "POST /api/v1/auth/email/verification-request",
-                "POST /api/v1/auth/email/verify")) {
+                "POST /api/v1/auth/email/verify",
+                "POST /api/v1/back-in-stock-alerts",
+                "POST /api/v1/back-in-stock-alerts/confirm",
+                "POST /api/v1/back-in-stock-alerts/unsubscribe")) {
             put(k, Rule.open());
         }
     }

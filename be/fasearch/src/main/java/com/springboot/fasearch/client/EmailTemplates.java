@@ -1,7 +1,11 @@
 package com.springboot.fasearch.client;
 
+import java.math.BigDecimal;
+import java.text.NumberFormat;
+import java.util.Locale;
+
 /**
- * Mau email tieng Viet (HTML + text) cho 3 loai thong bao giao dich.
+ * Mau email tieng Viet (HTML + text) cho cac loai thong bao giao dich.
  *
  * <p>Dinh danh lay dung tu FaSearch Customer identity (khong che mau moi):
  * <ul>
@@ -128,6 +132,76 @@ public final class EmailTemplates {
                                         "Nếu không phải bạn thực hiện, hãy dùng chức năng "
                                                 + "&ldquo;Quên mật khẩu&rdquo; trên trang đăng nhập ngay để đặt lại mật khẩu."),
                         null),
+                text);
+    }
+
+    public static MailMessage confirmBackInStockAlert(String productName, String variantLabel, String confirmLink, String unsubscribeLink) {
+        String safeProduct = escape(productName == null ? "" : productName.trim());
+        String safeVariant = variantLabel == null || variantLabel.isBlank() ? "" : " (" + escape(variantLabel.trim()) + ")";
+        String rawVariant = variantLabel == null || variantLabel.isBlank() ? "" : " (" + variantLabel.trim() + ")";
+        String hello = "Chào bạn,";
+        String subject = "FaSearch - Xác nhận nhận thông báo có hàng";
+        String text = hello + "\n\n"
+                + "Bạn đã yêu cầu nhận thông báo khi sản phẩm " + (productName == null ? "" : productName.trim()) + rawVariant
+                + " có hàng trở lại.\n\n"
+                + "Nhấn vào liên kết bên dưới để kích hoạt thông báo:\n\n"
+                + confirmLink + "\n\n"
+                + "Nếu bạn không yêu cầu hoặc muốn hủy, hãy dùng liên kết này:\n"
+                + unsubscribeLink + "\n\n"
+                + footerText();
+        String bodyHtml = "<p style=\"" + p() + "\">Bạn đã yêu cầu nhận thông báo khi sản phẩm <strong>"
+                + safeProduct + safeVariant + "</strong> có hàng trở lại.</p>"
+                + ctaButton(confirmLink, "Xác nhận nhận thông báo")
+                + linkFallbackBox(confirmLink)
+                + "<p style=\"margin:16px 0 0 0;font-family:" + FONT + ";font-size:13px;line-height:1.6;color:" + INK_SOFT + ";\">"
+                + "Không muốn nhận thông báo này? <a href=\"" + escapeAttr(unsubscribeLink)
+                + "\" target=\"_blank\" style=\"color:" + BRAND + ";text-decoration:underline;\">Hủy đăng ký</a>.</p>";
+        return new MailMessage(subject,
+                layout(subject,
+                        "Xác nhận đăng ký nhận thông báo khi " + (productName == null ? "sản phẩm" : productName.trim()) + " có hàng.",
+                        "Xác nhận thông báo có hàng",
+                        hello,
+                        bodyHtml,
+                        confirmLink),
+                text);
+    }
+
+    public static MailMessage backInStockAvailable(String productName, String variantLabel, BigDecimal price,
+            String productUrl, String unsubscribeLink) {
+        String rawProduct = productName == null ? "" : productName.trim();
+        String safeProduct = escape(rawProduct);
+        String rawVariant = variantLabel == null || variantLabel.isBlank() ? "" : variantLabel.trim();
+        String safeVariant = rawVariant.isEmpty() ? "" : " (" + escape(rawVariant) + ")";
+        String priceText = price == null ? ""
+                : NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN")).format(price) + " ₫";
+        String hello = "Chào bạn,";
+        String subject = "FaSearch - " + rawProduct + " đã có hàng trở lại";
+        String text = hello + "\n\n"
+                + "Sản phẩm bạn theo dõi đã có hàng trở lại:\n"
+                + rawProduct + (rawVariant.isEmpty() ? "" : " (" + rawVariant + ")")
+                + (priceText.isEmpty() ? "" : " — " + priceText) + "\n\n"
+                + "Xem sản phẩm (đã chọn sẵn phân loại): " + productUrl + "\n\n"
+                + "Hủy nhận thông báo tương tự: " + unsubscribeLink + "\n\n"
+                + footerText();
+        String bodyHtml = "<p style=\"" + p() + "\">Sản phẩm bạn theo dõi đã có hàng trở lại:</p>"
+                + "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"margin:0 0 18px 0;\">"
+                + "<tr><td class=\"fs-box\" style=\"background:" + SUBTLE + ";border:1px solid " + LINE + ";border-radius:" + RADIUS
+                + ";padding:14px 16px;font-family:" + FONT + ";font-size:15px;line-height:1.6;color:" + INK + ";\">"
+                + "<strong>" + safeProduct + "</strong>" + safeVariant
+                + (priceText.isEmpty() ? "" : "<br><span style=\"color:" + INK_SOFT + ";\">Giá hiện tại: <strong>" + escape(priceText) + "</strong></span>")
+                + "</td></tr></table>"
+                + ctaButton(productUrl, "Xem sản phẩm")
+                + linkFallbackBox(productUrl)
+                + "<p style=\"margin:16px 0 0 0;font-family:" + FONT + ";font-size:13px;line-height:1.6;color:" + INK_SOFT + ";\">"
+                + "Hủy thông báo này: <a href=\"" + escapeAttr(unsubscribeLink)
+                + "\" target=\"_blank\" style=\"color:" + BRAND + ";text-decoration:underline;\">Hủy đăng ký</a>.</p>";
+        return new MailMessage(subject,
+                layout(subject,
+                        rawProduct + " đã có hàng trở lại tại FaSearch.",
+                        "Sản phẩm đã có hàng trở lại",
+                        hello,
+                        bodyHtml,
+                        productUrl),
                 text);
     }
 

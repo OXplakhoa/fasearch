@@ -72,12 +72,15 @@ class SoftDeleteServiceTest {
     private ProductServiceImpl productService() {
         return new ProductServiceImpl(productRepository, productVariantRepository, inventoryRepository,
                 categoryRepository, brandRepository, productMapper, deleteGuards,
-                new SoftDeleteRecorder(accountRepository), org.mockito.Mockito.mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class));
+                new SoftDeleteRecorder(accountRepository),
+                org.mockito.Mockito.mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class),
+                org.mockito.Mockito.mock(com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService.class));
     }
 
     private ProductVariantServiceImpl variantService() {
         return new ProductVariantServiceImpl(productRepository, productVariantRepository, productMapper,
-                barcodeService, deleteGuards, new SoftDeleteRecorder(accountRepository), inventoryRepository);
+                barcodeService, deleteGuards, new SoftDeleteRecorder(accountRepository), inventoryRepository,
+                org.mockito.Mockito.mock(com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService.class));
     }
 
     private CategoryServiceImpl categoryService() {

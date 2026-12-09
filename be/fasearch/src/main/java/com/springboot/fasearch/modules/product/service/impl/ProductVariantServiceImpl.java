@@ -1,10 +1,13 @@
 package com.springboot.fasearch.modules.product.service.impl;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 
 import org.springframework.stereotype.Service;
@@ -16,6 +19,7 @@ import com.springboot.fasearch.exception.ErrorCode;
 import com.springboot.fasearch.modules.inventory.dto.response.StockRes;
 import com.springboot.fasearch.modules.inventory.entity.Inventory;
 import com.springboot.fasearch.modules.inventory.repository.InventoryRepository;
+import com.springboot.fasearch.modules.notification.BackInStockAlertRepository;
 import com.springboot.fasearch.modules.product.dto.request.VariantCreateReq;
 import com.springboot.fasearch.modules.product.dto.request.VariantUpdateReq;
 import com.springboot.fasearch.modules.product.dto.response.BarcodeRes;
@@ -28,7 +32,11 @@ import com.springboot.fasearch.modules.product.repository.ProductRepository;
 import com.springboot.fasearch.modules.product.repository.ProductVariantRepository;
 import com.springboot.fasearch.modules.product.service.interfaces.BarcodeService;
 import com.springboot.fasearch.modules.product.service.interfaces.ProductVariantService;
+import com.springboot.fasearch.modules.publish.entity.PublicationStatus;
+import com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService;
 import com.springboot.fasearch.modules.trash.service.impl.DeleteGuards;
+import com.springboot.fasearch.security.Permission;
+import com.springboot.fasearch.security.SecurityUtils;
 
 import lombok.RequiredArgsConstructor;
 
@@ -43,6 +51,10 @@ public class ProductVariantServiceImpl implements ProductVariantService {
     private final DeleteGuards deleteGuards;
     private final SoftDeleteRecorder softDeleteRecorder;
     private final InventoryRepository inventoryRepository;
+    private final AiSyncOutboxService aiSyncOutboxService;
+
+    @Autowired(required = false)
+    private BackInStockAlertRepository backInStockAlertRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -51,7 +63,7 @@ public class ProductVariantServiceImpl implements ProductVariantService {
             throw new AppException(ErrorCode.PRODUCT_NOT_FOUND);
         }
         List<ProductVariant> variants = productVariantRepository.findByProductId(productId);
-        return productMapper.toVariantResponseList(variants);
+        return populateAlertCounts(productMapper.toVariantResponseList(variants));
     }
 
     @Override
@@ -59,7 +71,28 @@ public class ProductVariantServiceImpl implements ProductVariantService {
     public VariantRes getVariantById(Long variantId) {
         ProductVariant variant = productVariantRepository.findById(variantId)
                 .orElseThrow(() -> new AppException(ErrorCode.VARIANT_NOT_FOUND));
-        return productMapper.toVariantResponse(variant);
+        return populateAlertCounts(List.of(productMapper.toVariantResponse(variant))).getFirst();
+    }
+
+    private List<VariantRes> populateAlertCounts(List<VariantRes> list) {
+        if (list == null || list.isEmpty() || backInStockAlertRepository == null
+                || !SecurityUtils.hasPermission(Permission.INVENTORY_VIEW)) {
+            return list;
+        }
+        List<Long> skuIds = list.stream().map(VariantRes::getSkuId).filter(java.util.Objects::nonNull).distinct().toList();
+        if (skuIds.isEmpty()) {
+            return list;
+        }
+        Map<Long, Long> counts = new HashMap<>();
+        for (Object[] row : backInStockAlertRepository.countActiveBySkuIdIn(skuIds)) {
+            counts.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+        }
+        for (VariantRes v : list) {
+            if (v.getSkuId() != null) {
+                v.setActiveAlertCount(counts.getOrDefault(v.getSkuId(), 0L));
+            }
+        }
+        return list;
     }
 
     @Override
@@ -96,6 +129,11 @@ public class ProductVariantServiceImpl implements ProductVariantService {
                 .build();
 
         ProductVariant saved = productVariantRepository.save(variant);
+        if (isPublishedLive(product)) {
+            long version = aiSyncOutboxService.bumpVersion(product);
+            productRepository.save(product);
+            aiSyncOutboxService.enqueueUpsert(productId, version);
+        }
         return productMapper.toVariantResponse(saved);
     }
 
@@ -105,7 +143,10 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         ProductVariant variant = productVariantRepository.findById(variantId)
                 .orElseThrow(() -> new AppException(ErrorCode.VARIANT_NOT_FOUND));
 
-        Long productId = variant.getProduct().getId();
+        Product product = variant.getProduct();
+        Long productId = product.getId();
+        String oldColor = variant.getColor();
+        String oldSize = variant.getSize();
         String newColor = (req.getColor() != null && !req.getColor().isBlank()) ? req.getColor().trim() : variant.getColor();
         String newSize = (req.getSize() != null && !req.getSize().isBlank()) ? req.getSize().trim() : variant.getSize();
 
@@ -129,6 +170,13 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         }
 
         ProductVariant saved = productVariantRepository.save(variant);
+        boolean attributesChanged = !Objects.equals(oldColor, saved.getColor())
+                || !Objects.equals(oldSize, saved.getSize());
+        if (attributesChanged && isPublishedLive(product)) {
+            long version = aiSyncOutboxService.bumpVersion(product);
+            productRepository.save(product);
+            aiSyncOutboxService.enqueueUpsert(productId, version);
+        }
         return productMapper.toVariantResponse(saved);
     }
 
@@ -141,6 +189,24 @@ public class ProductVariantServiceImpl implements ProductVariantService {
         deleteGuards.assertVariantDeletable(variantId);
         softDeleteRecorder.mark(variant, reason);
         productVariantRepository.save(variant);
+
+        Product product = variant.getProduct();
+        if (isPublishedLive(product)) {
+            long remaining = productVariantRepository.countByProductIdAndIsDeletedFalse(product.getId());
+            long version = aiSyncOutboxService.bumpVersion(product);
+            productRepository.save(product);
+            if (remaining == 0L) {
+                aiSyncOutboxService.enqueueDelete(product.getId(), version);
+            } else {
+                aiSyncOutboxService.enqueueUpsert(product.getId(), version);
+            }
+        }
+    }
+
+    private static boolean isPublishedLive(Product product) {
+        return product != null
+                && !Boolean.TRUE.equals(product.getIsDeleted())
+                && product.getPublicationStatus() == PublicationStatus.PUBLISHED;
     }
 
     @Override
