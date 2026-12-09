@@ -497,7 +497,7 @@ Sau khi vượt các kiểm tra trên, xử lý sự kiện vẫn có thể ném
 
 ## 11. Quy tắc thanh toán lại (Re-pay)
 
-FE gửi một `idempotencyKey` cố định cho mỗi đơn / cổng; server xét lượt mới nhất của khóa đó (áp dụng cho mục 4, 6 và 8).
+FE gửi một `idempotencyKey` cố định cho mỗi đơn / cổng; server xét lượt mới nhất của khóa đó (áp dụng cho mục 4, 6 và 8). Server lưu khóa theo phạm vi `<customerId>:<mục đích>:<khóa>` nên khách khác không thể chiếm hoặc dò khóa của khách này; lượt tạo trước khi có phạm vi vẫn được nhận ra trên chính đơn của khách. Phiên Stripe đặt cọc tìm hàng có `expires_at` = min(hạn báo giá, 24 giờ) và bị hủy khi báo giá bị thay thế, từ chối, hết hạn hoặc đóng.
 
 | Lượt mới nhất | Kết quả khi gửi lại cùng khóa |
 | :--- | :--- |

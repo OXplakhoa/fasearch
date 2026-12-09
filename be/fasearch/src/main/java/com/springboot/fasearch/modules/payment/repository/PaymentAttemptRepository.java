@@ -24,6 +24,7 @@ public interface PaymentAttemptRepository extends JpaRepository<PaymentAttempt, 
     long countByProviderAndSourcingQuote_IdAndIdempotencyKeyStartingWith(
             PaymentProvider provider, Long quoteId, String keyPrefix);
     List<PaymentAttempt> findBySourcingQuote_Id(Long quoteId);
+    List<PaymentAttempt> findBySourcingQuote_IdIn(java.util.Collection<Long> quoteIds);
     List<PaymentAttempt> findBySourcingQuote_Request_Id(Long requestId);
     Optional<PaymentAttempt> findByProviderAndProviderReference(PaymentProvider provider, String providerReference);
     List<PaymentAttempt> findByOrder_Id(Long orderId);

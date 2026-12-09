@@ -22,7 +22,8 @@ public class SourcingQuoteDraftReq {
     private List<@NotBlank @Size(max = 500) String> supplierPhotos;
 
     @NotNull(message = "Vui lòng nhập giá báo (VND).")
-    @DecimalMin(value = "1000", message = "Giá báo phải tối thiểu 1.000đ.")
+    @DecimalMin(value = "20000", message = "Giá báo phải tối thiểu 20.000đ.")
+    @jakarta.validation.constraints.DecimalMax(value = "999999999999", message = "Giá báo vượt mức tối đa cho phép.")
     private BigDecimal priceVnd;
 
     @NotNull(message = "Vui lòng nhập thời gian dự kiến (ngày).")

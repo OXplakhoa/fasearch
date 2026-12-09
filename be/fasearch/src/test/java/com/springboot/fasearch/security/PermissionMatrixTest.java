@@ -270,6 +270,8 @@ class PermissionMatrixTest {
                 "POST /api/v1/sourcing/requests/{id}/quotes/{quoteId}/decline")) {
             put(k, Rule.customer());
         }
+        put("GET /api/v1/admin/sourcing/requests/{id}/deposit-attempts", Rule.all(Permission.QUOTE_APPROVE));
+        put("POST /api/v1/admin/sourcing/deposit-attempts/{attemptId}/refund", Rule.all(Permission.QUOTE_APPROVE));
         put("GET /api/v1/admin/sourcing/requests", Rule.any(Permission.SOURCING_HANDLE, Permission.QUOTE_APPROVE));
         put("GET /api/v1/admin/sourcing/requests/{id}", Rule.any(Permission.SOURCING_HANDLE, Permission.QUOTE_APPROVE));
         put("POST /api/v1/admin/sourcing/requests/{id}/messages", Rule.all(Permission.SOURCING_HANDLE));

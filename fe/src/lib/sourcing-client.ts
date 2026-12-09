@@ -2,6 +2,7 @@ import {
   cropPixelBox,
   type CropRect,
   type SourcingMessage,
+  type SourcingDepositAttempt,
   type SourcingQuote,
   type SourcingRequestDetail,
   type SourcingRequestSummary,
@@ -251,14 +252,31 @@ export async function draftAdminSourcingQuote(
   return readApi<SourcingQuote>(response);
 }
 
-export async function approveAdminSourcingQuote(quoteId: number): Promise<SourcingQuote> {
+export async function approveAdminSourcingQuote(quoteId: number, draftRevision: number): Promise<SourcingQuote> {
   const response = await fetch(`/api/admin/sourcing/quotes/${quoteId}/approve`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ draftRevision }),
+    cache: "no-store",
+  });
+  return readApi<SourcingQuote>(response);
+}
+
+export async function fetchAdminSourcingDepositAttempts(requestId: string): Promise<SourcingDepositAttempt[]> {
+  const response = await fetch(`/api/admin/sourcing/requests/${encodeURIComponent(requestId)}/deposit-attempts`, {
+    cache: "no-store",
+  });
+  return readApi<SourcingDepositAttempt[]>(response);
+}
+
+export async function refundAdminSourcingDeposit(attemptId: number): Promise<SourcingDepositAttempt> {
+  const response = await fetch(`/api/admin/sourcing/deposit-attempts/${attemptId}/refund`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({}),
     cache: "no-store",
   });
-  return readApi<SourcingQuote>(response);
+  return readApi<SourcingDepositAttempt>(response);
 }
 
 export async function fetchAdminSourcingSettings(): Promise<{ depositPercent: number }> {

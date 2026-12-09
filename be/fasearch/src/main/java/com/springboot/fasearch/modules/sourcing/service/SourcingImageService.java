@@ -28,8 +28,9 @@ import lombok.extern.slf4j.Slf4j;
 public class SourcingImageService {
 
     public static final String IMAGE_URL_PREFIX = "/api/v1/sourcing/images/";
-    private static final Set<String> ALLOWED_TYPES = Set.of("image/png", "image/jpeg", "image/jpg", "image/webp");
+    private static final Set<String> ALLOWED_TYPES = Set.of("image/png", "image/jpeg", "image/jpg");
     private static final long MAX_SIZE = 5 * 1024 * 1024;
+    private static final long MAX_PIXELS = 25_000_000L;
 
     private final String uploadDir;
 
@@ -43,7 +44,7 @@ public class SourcingImageService {
         }
         String contentType = file.getContentType();
         if (contentType == null || !ALLOWED_TYPES.contains(contentType.toLowerCase())) {
-            throw new AppException(ErrorCode.INVALID_IMAGE_FILE, "Chỉ chấp nhận ảnh PNG, JPG, JPEG, WEBP.");
+            throw new AppException(ErrorCode.INVALID_IMAGE_FILE, "Chỉ chấp nhận ảnh PNG, JPG, JPEG.");
         }
         if (file.getSize() > MAX_SIZE) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Dung lượng file ảnh vượt quá 5MB.");
@@ -57,7 +58,7 @@ public class SourcingImageService {
             throw new AppException(ErrorCode.INVALID_IMAGE_FILE, "Phần mở rộng file không hợp lệ.");
         }
         String ext = originalName.substring(dotIndex).toLowerCase();
-        if (!ext.matches("\\.(png|jpg|jpeg|webp)")) {
+        if (!ext.matches("\\.(png|jpg|jpeg)")) {
             throw new AppException(ErrorCode.INVALID_IMAGE_FILE, "Phần mở rộng file không hợp lệ.");
         }
         String normalizedMime = contentType.toLowerCase();
@@ -65,8 +66,7 @@ public class SourcingImageService {
             normalizedMime = "image/jpeg";
         }
         boolean mimeExtMatch = ("image/png".equals(normalizedMime) && ".png".equals(ext))
-                || ("image/jpeg".equals(normalizedMime) && (".jpg".equals(ext) || ".jpeg".equals(ext)))
-                || ("image/webp".equals(normalizedMime) && ".webp".equals(ext));
+                || ("image/jpeg".equals(normalizedMime) && (".jpg".equals(ext) || ".jpeg".equals(ext)));
         if (!mimeExtMatch) {
             throw new AppException(ErrorCode.INVALID_IMAGE_FILE, "Loại MIME và phần mở rộng file không khớp.");
         }
@@ -74,7 +74,7 @@ public class SourcingImageService {
         byte[] bytes;
         try {
             bytes = file.getBytes();
-            BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
+            BufferedImage image = readWithPixelLimit(bytes);
             if (image == null || image.getWidth() < 1 || image.getHeight() < 1) {
                 throw new AppException(ErrorCode.INVALID_IMAGE_FILE, "File ảnh không hợp lệ hoặc bị hỏng.");
             }
@@ -137,7 +137,7 @@ public class SourcingImageService {
             return new CroppedResult(null, sourceBytes, name, contentType);
         }
         try {
-            BufferedImage source = ImageIO.read(new ByteArrayInputStream(sourceBytes));
+            BufferedImage source = readWithPixelLimit(sourceBytes);
             if (source == null) {
                 throw new AppException(ErrorCode.INVALID_IMAGE_FILE, "Không thể đọc ảnh gốc để cắt.");
             }
@@ -162,6 +162,26 @@ public class SourcingImageService {
             log.warn("Failed to crop sourcing image {}: {}", imageUrl, e.getMessage());
             String name = imageUrl.substring(IMAGE_URL_PREFIX.length());
             return new CroppedResult(null, sourceBytes, name, "image/jpeg");
+        }
+    }
+
+    /** Read the header first and refuse anything above 25 megapixels before it is decoded into the heap. */
+    static BufferedImage readWithPixelLimit(byte[] bytes) throws IOException {
+        try (var stream = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+            var readers = ImageIO.getImageReaders(stream);
+            if (!readers.hasNext()) {
+                return null;
+            }
+            var reader = readers.next();
+            try {
+                reader.setInput(stream, true, true);
+                if ((long) reader.getWidth(0) * reader.getHeight(0) > MAX_PIXELS) {
+                    throw new AppException(ErrorCode.INVALID_IMAGE_FILE, "Ảnh quá lớn (tối đa 25 megapixel).");
+                }
+                return reader.read(0);
+            } finally {
+                reader.dispose();
+            }
         }
     }
 

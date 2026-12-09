@@ -44,6 +44,8 @@ class SourcingAuthorizationWebTest {
     @MockitoBean private RolePermissionResolver rolePermissionResolver;
     @MockitoBean private SourcingService sourcingService;
     @MockitoBean private SourcingImageService sourcingImageService;
+    @MockitoBean private com.springboot.fasearch.modules.sourcing.service.SourcingDepositRefundService sourcingDepositRefundService;
+    @MockitoBean private com.springboot.fasearch.modules.auth.service.impl.InMemoryRateLimiter inMemoryRateLimiter;
 
     private int perform(String method, String url, String body, org.springframework.security.core.GrantedAuthority... auths) throws Exception {
         var req = request(HttpMethod.valueOf(method), url)
@@ -68,7 +70,7 @@ class SourcingAuthorizationWebTest {
         assertNotEquals(403, perform("GET", "/api/v1/sourcing/requests", "", cust));
         assertEquals(403, perform("GET", "/api/v1/admin/sourcing/requests", "", cust));
         assertEquals(403, perform("POST", "/api/v1/admin/sourcing/requests/1/quotes", "{}", cust));
-        assertEquals(403, perform("POST", "/api/v1/admin/sourcing/quotes/1/approve", "{}", cust));
+        assertEquals(403, perform("POST", "/api/v1/admin/sourcing/quotes/1/approve", "{\"draftRevision\":1}", cust));
         assertEquals(403, perform("PUT", "/api/v1/admin/sourcing/settings", "{\"depositPercent\":40}", cust));
     }
 
@@ -78,7 +80,7 @@ class SourcingAuthorizationWebTest {
         assertEquals(403, perform("GET", "/api/v1/sourcing/requests", "", sys));
         assertEquals(403, perform("GET", "/api/v1/admin/sourcing/requests", "", sys));
         assertEquals(403, perform("POST", "/api/v1/admin/sourcing/requests/1/quotes", "{}", sys));
-        assertEquals(403, perform("POST", "/api/v1/admin/sourcing/quotes/1/approve", "{}", sys));
+        assertEquals(403, perform("POST", "/api/v1/admin/sourcing/quotes/1/approve", "{\"draftRevision\":1}", sys));
         assertEquals(403, perform("PUT", "/api/v1/admin/sourcing/settings", "{\"depositPercent\":40}", sys));
     }
 
@@ -96,19 +98,24 @@ class SourcingAuthorizationWebTest {
         // SOURCING_HANDLE can draft, message, close, mark-ordered; cannot approve or change deposit setting
         assertNotEquals(403, perform("POST", "/api/v1/admin/sourcing/requests/1/quotes", validQuote, handleOnly));
         assertNotEquals(403, perform("POST", "/api/v1/admin/sourcing/requests/1/messages", "{\"body\":\"Hi\"}", handleOnly));
-        assertEquals(403, perform("POST", "/api/v1/admin/sourcing/quotes/1/approve", "{}", handleOnly));
+        assertEquals(403, perform("POST", "/api/v1/admin/sourcing/quotes/1/approve", "{\"draftRevision\":1}", handleOnly));
         assertEquals(403, perform("PUT", "/api/v1/admin/sourcing/settings", "{\"depositPercent\":40}", handleOnly));
+
+        assertEquals(403, perform("POST", "/api/v1/admin/sourcing/deposit-attempts/1/refund", "{}", handleOnly));
+        assertEquals(403, perform("GET", "/api/v1/admin/sourcing/requests/1/deposit-attempts", "", handleOnly));
 
         // QUOTE_APPROVE can view inbox and approve; cannot draft, message, or change deposit setting
         assertNotEquals(403, perform("GET", "/api/v1/admin/sourcing/requests", "", approveOnly));
-        assertNotEquals(403, perform("POST", "/api/v1/admin/sourcing/quotes/1/approve", "{}", approveOnly));
+        assertNotEquals(403, perform("POST", "/api/v1/admin/sourcing/quotes/1/approve", "{\"draftRevision\":1}", approveOnly));
+        assertNotEquals(403, perform("POST", "/api/v1/admin/sourcing/deposit-attempts/1/refund", "{}", approveOnly));
         assertEquals(403, perform("POST", "/api/v1/admin/sourcing/requests/1/quotes", validQuote, approveOnly));
         assertEquals(403, perform("POST", "/api/v1/admin/sourcing/requests/1/messages", "{\"body\":\"Hi\"}", approveOnly));
         assertEquals(403, perform("PUT", "/api/v1/admin/sourcing/settings", "{\"depositPercent\":40}", approveOnly));
 
         // OWNER can do everything including changing deposit setting
         assertNotEquals(403, perform("POST", "/api/v1/admin/sourcing/requests/1/quotes", validQuote, owner));
-        assertNotEquals(403, perform("POST", "/api/v1/admin/sourcing/quotes/1/approve", "{}", owner));
+        assertNotEquals(403, perform("POST", "/api/v1/admin/sourcing/quotes/1/approve", "{\"draftRevision\":1}", owner));
         assertNotEquals(403, perform("PUT", "/api/v1/admin/sourcing/settings", "{\"depositPercent\":40}", owner));
+        assertNotEquals(403, perform("POST", "/api/v1/admin/sourcing/deposit-attempts/1/refund", "{}", owner));
     }
 }

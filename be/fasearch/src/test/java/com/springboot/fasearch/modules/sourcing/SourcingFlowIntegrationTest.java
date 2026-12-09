@@ -274,7 +274,7 @@ class SourcingFlowIntegrationTest {
 
         // 6. Approver approves Quote #1 -> status QUOTED, Quote SENT, deposit 30% = 300,000
         asStaff(staffUser, Permission.QUOTE_APPROVE);
-        var q1Sent = sourcingService.approveQuote(q1Draft.id());
+        var q1Sent = sourcingService.approveQuote(q1Draft.id(), q1Draft.draftRevision());
         assertThat(q1Sent.status()).isEqualTo(SourcingQuoteStatus.SENT);
         assertThat(q1Sent.depositPercent()).isEqualTo(30);
         assertThat(q1Sent.depositAmountVnd()).isEqualByComparingTo("300000.00");
@@ -291,7 +291,7 @@ class SourcingFlowIntegrationTest {
         var q2Draft = sourcingService.draftQuote(created.id(), q2Req);
 
         asStaff(staffUser, Permission.QUOTE_APPROVE);
-        var q2Sent = sourcingService.approveQuote(q2Draft.id());
+        var q2Sent = sourcingService.approveQuote(q2Draft.id(), q2Draft.draftRevision());
         assertThat(q2Sent.depositAmountVnd()).isEqualByComparingTo("330000.00");
 
         asCustomer(cust1);
@@ -323,7 +323,7 @@ class SourcingFlowIntegrationTest {
         var q3Draft = sourcingService.draftQuote(created.id(), q3Req);
 
         asStaff(staffUser, Permission.QUOTE_APPROVE);
-        var q3Sent = sourcingService.approveQuote(q3Draft.id());
+        var q3Sent = sourcingService.approveQuote(q3Draft.id(), q3Draft.draftRevision());
         assertThat(q3Sent.depositAmountVnd()).isEqualByComparingTo("300000.00");
 
         asCustomer(cust1);

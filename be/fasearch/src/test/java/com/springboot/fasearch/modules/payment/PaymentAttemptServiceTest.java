@@ -105,7 +105,7 @@ class PaymentAttemptServiceTest {
                 .amount(new BigDecimal("100000.00")).currency("VND").status(PaymentAttemptStatus.CREATED)
                 .idempotencyKey("key-1").build();
         when(orderRepository.findOwnedByIdForUpdate(10L, customer.getId())).thenReturn(Optional.of(order));
-        when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, "key-1"))
+        when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, sk("key-1")))
                 .thenReturn(Optional.of(existing));
         PaymentAttemptCreateReq req = new PaymentAttemptCreateReq();
         req.setOrderId(10L); req.setProvider(PaymentProvider.STRIPE); req.setIdempotencyKey("key-1");
@@ -214,6 +214,10 @@ class PaymentAttemptServiceTest {
         return req;
     }
 
+    private static String sk(String key) {
+        return com.springboot.fasearch.modules.payment.service.IdempotencyKeys.scope(1L, "ORDER", key);
+    }
+
     private void stubOrderAndCustomer() {
         when(userRepository.findByAccount_Username("customer")).thenReturn(Optional.of(customer));
         when(orderRepository.findOwnedByIdForUpdate(10L, customer.getId())).thenReturn(Optional.of(order));
@@ -226,7 +230,7 @@ class PaymentAttemptServiceTest {
         var res = service.create(createReq("pay-order-10-STRIPE"));
         ArgumentCaptor<PaymentAttempt> captor = ArgumentCaptor.forClass(PaymentAttempt.class);
         verify(attemptRepository).save(captor.capture());
-        assertEquals("pay-order-10-STRIPE", captor.getValue().getIdempotencyKey());
+        assertEquals(sk("pay-order-10-STRIPE"), captor.getValue().getIdempotencyKey());
         assertEquals(PaymentAttemptStatus.CREATED, res.getStatus());
     }
 
@@ -237,7 +241,7 @@ class PaymentAttemptServiceTest {
             org.mockito.Mockito.reset(attemptRepository, invoiceRepository, orderRepository);
             stubOrderAndCustomer();
             PaymentAttempt dead = attemptWith(5L, "pay-order-10-STRIPE", terminal);
-            when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, "pay-order-10-STRIPE"))
+            when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, sk("pay-order-10-STRIPE")))
                     .thenReturn(Optional.of(dead));
             when(attemptRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
             var res = service.create(createReq("pay-order-10-STRIPE"));
@@ -245,7 +249,7 @@ class PaymentAttemptServiceTest {
             verify(attemptRepository).save(captor.capture());
             PaymentAttempt fresh = captor.getValue();
             verify(orderRepository).findOwnedByIdForUpdate(10L, customer.getId());
-            assertEquals("pay-order-10-STRIPE~r1", fresh.getIdempotencyKey());
+            assertEquals(sk("pay-order-10-STRIPE") + "~r1", fresh.getIdempotencyKey());
             assertEquals(PaymentAttemptStatus.CREATED, fresh.getStatus());
             assertNull(fresh.getProviderCheckoutUrl());
             assertNull(res.getCheckoutUrl());
@@ -258,9 +262,9 @@ class PaymentAttemptServiceTest {
         stubOrderAndCustomer();
         PaymentAttempt dead = attemptWith(5L, "k", PaymentAttemptStatus.FAILED);
         PaymentAttempt open = attemptWith(6L, "k~r1", PaymentAttemptStatus.CREATED);
-        when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, "k")).thenReturn(Optional.of(dead));
+        when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, sk("k"))).thenReturn(Optional.of(dead));
         when(attemptRepository.findFirstByProviderAndOrder_IdAndIdempotencyKeyStartingWithOrderByIdDesc(
-                PaymentProvider.STRIPE, 10L, "k~r")).thenReturn(Optional.of(open));
+                PaymentProvider.STRIPE, 10L, sk("k") + "~r")).thenReturn(Optional.of(open));
         var res = service.create(createReq("k"));
         assertEquals(6L, res.getId());
         assertEquals("https://pay.example/6", res.getCheckoutUrl());
@@ -273,16 +277,16 @@ class PaymentAttemptServiceTest {
         stubOrderAndCustomer();
         PaymentAttempt dead = attemptWith(5L, "k", PaymentAttemptStatus.FAILED);
         PaymentAttempt deadRetry = attemptWith(6L, "k~r1", PaymentAttemptStatus.EXPIRED);
-        when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, "k")).thenReturn(Optional.of(dead));
+        when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, sk("k"))).thenReturn(Optional.of(dead));
         when(attemptRepository.findFirstByProviderAndOrder_IdAndIdempotencyKeyStartingWithOrderByIdDesc(
-                PaymentProvider.STRIPE, 10L, "k~r")).thenReturn(Optional.of(deadRetry));
+                PaymentProvider.STRIPE, 10L, sk("k") + "~r")).thenReturn(Optional.of(deadRetry));
         when(attemptRepository.countByProviderAndOrder_IdAndIdempotencyKeyStartingWith(
-                PaymentProvider.STRIPE, 10L, "k~r")).thenReturn(1L);
+                PaymentProvider.STRIPE, 10L, sk("k") + "~r")).thenReturn(1L);
         when(attemptRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         service.create(createReq("k"));
         ArgumentCaptor<PaymentAttempt> captor = ArgumentCaptor.forClass(PaymentAttempt.class);
         verify(attemptRepository).save(captor.capture());
-        assertEquals("k~r2", captor.getValue().getIdempotencyKey());
+        assertEquals(sk("k") + "~r2", captor.getValue().getIdempotencyKey());
     }
 
     @Test
@@ -292,7 +296,7 @@ class PaymentAttemptServiceTest {
                 PaymentAttemptStatus.REVIEW_REQUIRED)) {
             org.mockito.Mockito.reset(attemptRepository, orderRepository);
             stubOrderAndCustomer();
-            when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, "k"))
+            when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, sk("k")))
                     .thenReturn(Optional.of(attemptWith(5L, "k", status)));
             assertEquals(5L, service.create(createReq("k")).getId());
             verify(attemptRepository, never()).save(any());
@@ -303,7 +307,7 @@ class PaymentAttemptServiceTest {
     @Test
     void repayRejectedWhenOrderAlreadyHasInvoice() {
         stubOrderAndCustomer();
-        when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, "k"))
+        when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, sk("k")))
                 .thenReturn(Optional.of(attemptWith(5L, "k", PaymentAttemptStatus.FAILED)));
         when(invoiceRepository.findByOrderId(10L)).thenReturn(Optional.of(Invoice.builder().id(1L).build()));
         AppException error = assertThrows(AppException.class, () -> service.create(createReq("k")));
@@ -315,14 +319,14 @@ class PaymentAttemptServiceTest {
     void retryKeyFitsColumnForMaxLengthClientKey() {
         stubOrderAndCustomer();
         String longKey = "x".repeat(100);
-        when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, longKey))
+        when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, sk(longKey)))
                 .thenReturn(Optional.of(attemptWith(5L, longKey, PaymentAttemptStatus.FAILED)));
         when(attemptRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         service.create(createReq(longKey));
         ArgumentCaptor<PaymentAttempt> captor = ArgumentCaptor.forClass(PaymentAttempt.class);
         verify(attemptRepository).save(captor.capture());
         assertTrue(captor.getValue().getIdempotencyKey().length() <= 100);
-        assertEquals("x".repeat(90) + "~r1", captor.getValue().getIdempotencyKey());
+        assertEquals(sk(longKey) + "~r1", captor.getValue().getIdempotencyKey());
     }
 
     @Test
@@ -332,7 +336,7 @@ class PaymentAttemptServiceTest {
                 .totalAmount(new BigDecimal("1.00")).build();
         PaymentAttempt foreign = PaymentAttempt.builder().id(5L).order(other).provider(PaymentProvider.STRIPE)
                 .status(PaymentAttemptStatus.FAILED).idempotencyKey("k").build();
-        when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, "k")).thenReturn(Optional.of(foreign));
+        when(attemptRepository.findByProviderAndIdempotencyKey(PaymentProvider.STRIPE, sk("k"))).thenReturn(Optional.of(foreign));
         AppException error = assertThrows(AppException.class, () -> service.create(createReq("k")));
         assertEquals(ErrorCode.DATA_CONFLICT, error.getErrorCode());
         verify(attemptRepository, never()).save(any());

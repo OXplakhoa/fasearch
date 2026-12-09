@@ -40,6 +40,7 @@ import com.springboot.fasearch.modules.payment.repository.PaymentAttemptReposito
 import com.springboot.fasearch.modules.payment.repository.PaymentEventRepository;
 import com.springboot.fasearch.modules.payment.repository.PaymentMethodRepository;
 import com.springboot.fasearch.modules.payment.repository.PaymentRepository;
+import com.springboot.fasearch.modules.payment.service.IdempotencyKeys;
 import com.springboot.fasearch.modules.sourcing.entity.AppSetting;
 import com.springboot.fasearch.modules.sourcing.entity.SourcingQuote;
 import com.springboot.fasearch.modules.sourcing.entity.SourcingQuoteStatus;
@@ -58,6 +59,12 @@ public class SourcingDepositService {
 
     public static final String DEPOSIT_PERCENT_KEY = "sourcing.deposit_percent";
     public static final int DEFAULT_DEPOSIT_PERCENT = 50;
+    /** Smallest Stripe charge we accept (also the smallest Quote price, so a full-price deposit stays chargeable). */
+    public static final BigDecimal MIN_DEPOSIT_VND = new BigDecimal("20000");
+    public static final BigDecimal MAX_PRICE_VND = new BigDecimal("999999999999");
+    /** Stripe Checkout needs expires_at between 30 min and 24 h; one extra minute covers call latency. */
+    public static final long MIN_SESSION_MINUTES = 31;
+    public static final long MAX_SESSION_HOURS = 24;
     private static final String RETRY_MARKER = "~r";
     private static final int MAX_BASE_KEY_LENGTH = 90;
 
@@ -95,15 +102,18 @@ public class SourcingDepositService {
     }
 
     public static BigDecimal computeDepositAmount(BigDecimal priceVnd, int depositPercent) {
-        if (priceVnd == null || priceVnd.signum() <= 0) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Giá báo phải lớn hơn 0.");
+        if (priceVnd == null || priceVnd.compareTo(MIN_DEPOSIT_VND) < 0) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Giá báo phải tối thiểu 20.000đ.");
+        }
+        if (priceVnd.compareTo(MAX_PRICE_VND) > 0) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Giá báo vượt mức tối đa cho phép.");
         }
         int pct = (depositPercent >= 1 && depositPercent <= 100) ? depositPercent : DEFAULT_DEPOSIT_PERCENT;
         BigDecimal deposit = priceVnd.multiply(BigDecimal.valueOf(pct))
                 .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP)
                 .setScale(2, RoundingMode.UNNECESSARY);
-        if (deposit.signum() <= 0) {
-            deposit = BigDecimal.ONE.setScale(2, RoundingMode.UNNECESSARY);
+        if (deposit.compareTo(MIN_DEPOSIT_VND) < 0) {
+            deposit = MIN_DEPOSIT_VND.setScale(2, RoundingMode.UNNECESSARY);
         }
         if (deposit.compareTo(priceVnd) > 0) {
             deposit = priceVnd.setScale(0, RoundingMode.HALF_UP).setScale(2, RoundingMode.UNNECESSARY);
@@ -122,9 +132,10 @@ public class SourcingDepositService {
         if (!quote.getRequest().getId().equals(request.getId())) {
             throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Báo giá không thuộc yêu cầu này.");
         }
+        Instant now = Instant.now();
         if (quote.getStatus() == SourcingQuoteStatus.EXPIRED
                 || request.getStatus() == SourcingRequestStatus.EXPIRED
-                || (quote.getExpiresAt() != null && !quote.getExpiresAt().isAfter(Instant.now()))) {
+                || (quote.getExpiresAt() != null && !quote.getExpiresAt().isAfter(now))) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Báo giá đã hết hạn hiệu lực.");
         }
         if (request.getStatus() != SourcingRequestStatus.QUOTED || quote.getStatus() != SourcingQuoteStatus.SENT) {
@@ -139,22 +150,45 @@ public class SourcingDepositService {
                 || orderRepository.existsBySourcingQuoteId(quote.getId())) {
             throw new AppException(ErrorCode.ORDER_ALREADY_PAID, "Yêu cầu tìm hàng này đã tạo đơn.");
         }
-
-        String key = (rawIdempotencyKey == null || rawIdempotencyKey.isBlank())
-                ? "sourcing-deposit-quote-" + quote.getId()
-                : rawIdempotencyKey.strip();
-        if (key.length() > 100) {
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Khóa idempotency tối đa 100 ký tự.");
+        Instant latestSessionEnd = quote.getExpiresAt();
+        if (latestSessionEnd != null
+                && latestSessionEnd.isBefore(now.plus(MIN_SESSION_MINUTES, java.time.temporal.ChronoUnit.MINUTES))) {
+            throw new AppException(ErrorCode.INVALID_REQUEST,
+                    "Báo giá sắp hết hạn, không thể bắt đầu thanh toán đặt cọc.");
+        }
+        Instant sessionEnd = now.plus(MAX_SESSION_HOURS, java.time.temporal.ChronoUnit.HOURS);
+        if (latestSessionEnd != null && latestSessionEnd.isBefore(sessionEnd)) {
+            sessionEnd = latestSessionEnd;
         }
 
+        String rawKey = (rawIdempotencyKey == null || rawIdempotencyKey.isBlank())
+                ? "sourcing-deposit-quote-" + quote.getId()
+                : rawIdempotencyKey.strip();
+        if (rawKey.length() > 100) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Khóa idempotency tối đa 100 ký tự.");
+        }
+        String key = IdempotencyKeys.scope(customer.getId(), "SOURCING_DEPOSIT", rawKey);
+
         PaymentAttempt latest = resolveLatest(quote, key);
+        if (latest != null && isStaleOpen(latest)) {
+            // The Stripe session ended on its own (expires_at) and no result ever arrived.
+            latest.setStatus(PaymentAttemptStatus.EXPIRED);
+            latest.setUpdatedAt(LocalDateTime.now());
+            attemptRepository.save(latest);
+        }
         if (latest != null && !isRetryable(latest.getStatus())) {
             return toRes(latest, request);
         }
 
-        for (PaymentAttempt previous : attemptRepository.findBySourcingQuote_Request_Id(request.getId())) {
-            if (!isRetryable(previous.getStatus())) {
-                throw new AppException(ErrorCode.DATA_CONFLICT, "Đã có lượt thanh toán tiền cọc đang mở cho yêu cầu này.");
+        // Only an unresolved charge on THIS quote blocks a new attempt (other quotes were superseded and their
+        // sessions expired; their paid-but-unsettled attempts are handled by the refund path).
+        for (PaymentAttempt previous : attemptRepository.findBySourcingQuote_Id(quote.getId())) {
+            if (isStaleOpen(previous)) {
+                previous.setStatus(PaymentAttemptStatus.EXPIRED);
+                previous.setUpdatedAt(LocalDateTime.now());
+                attemptRepository.save(previous);
+            } else if (!isRetryable(previous.getStatus())) {
+                throw new AppException(ErrorCode.DATA_CONFLICT, "Đã có lượt thanh toán tiền cọc đang mở cho báo giá này.");
             }
         }
 
@@ -182,6 +216,7 @@ public class SourcingDepositService {
                 .status(PaymentAttemptStatus.CREATED)
                 .idempotencyKey(attemptKey)
                 .providerReference("SKELETON-" + UUID.randomUUID())
+                .expiresAt(LocalDateTime.ofInstant(sessionEnd, java.time.ZoneId.systemDefault()))
                 .createdAt(LocalDateTime.now())
                 .updatedAt(LocalDateTime.now())
                 .build());
@@ -198,27 +233,36 @@ public class SourcingDepositService {
         if (attempt.getSourcingQuote() == null) {
             return Optional.of("missing sourcing quote reference on deposit attempt");
         }
+        // Lock order everywhere: request first, then quote.
+        SourcingRequest request = requestRepository.findByIdForUpdate(attempt.getSourcingQuote().getRequest().getId())
+                .orElse(null);
+        if (request == null) {
+            return Optional.of("sourcing request no longer exists");
+        }
         SourcingQuote quote = quoteRepository.findByIdForUpdate(attempt.getSourcingQuote().getId())
                 .orElse(null);
         if (quote == null) {
             return Optional.of("sourcing quote no longer exists");
         }
-        SourcingRequest request = requestRepository.findByIdForUpdate(quote.getRequest().getId())
-                .orElse(null);
-        if (request == null) {
-            return Optional.of("sourcing request no longer exists");
-        }
         if (attempt.getStatus() == PaymentAttemptStatus.CANCELLED
                 || attempt.getStatus() == PaymentAttemptStatus.EXPIRED) {
             return Optional.of("late provider success after cancel/expiry; manual review required");
         }
-        if (request.getStatus() != SourcingRequestStatus.QUOTED
-                || quote.getStatus() != SourcingQuoteStatus.SENT) {
+        // Expiry is judged by when the customer could pay (the attempt's own creation time, and its session
+        // never outlives the quote), not by when the webhook happens to arrive.
+        Instant attemptCreated = attempt.getCreatedAt() == null ? Instant.now()
+                : attempt.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant();
+        boolean quoteStillOpen = quote.getStatus() == SourcingQuoteStatus.SENT
+                && request.getStatus() == SourcingRequestStatus.QUOTED;
+        boolean expiredAfterPayment = quote.getStatus() == SourcingQuoteStatus.EXPIRED
+                && request.getStatus() == SourcingRequestStatus.EXPIRED
+                && quote.getExpiresAt() != null && !quote.getExpiresAt().isBefore(attemptCreated);
+        if (!quoteStillOpen && !expiredAfterPayment) {
             return Optional.of("sourcing request or quote stage does not allow deposit settlement");
         }
         Instant now = Instant.now();
-        if (quote.getExpiresAt() != null && quote.getExpiresAt().isBefore(now)) {
-            return Optional.of("sourcing quote expired before deposit settlement");
+        if (quote.getExpiresAt() != null && quote.getExpiresAt().isBefore(attemptCreated)) {
+            return Optional.of("sourcing quote expired before the deposit attempt started");
         }
         if (orderRepository.existsBySourcingRequestId(request.getId())
                 || orderRepository.existsBySourcingQuoteId(quote.getId())) {
@@ -350,8 +394,16 @@ public class SourcingDepositService {
         return orderCode;
     }
 
+    /** Open attempt whose Stripe session ended more than 10 minutes ago (webhook delay margin). */
+    private static boolean isStaleOpen(PaymentAttempt attempt) {
+        return (attempt.getStatus() == PaymentAttemptStatus.CREATED || attempt.getStatus() == PaymentAttemptStatus.PENDING)
+                && attempt.getExpiresAt() != null
+                && attempt.getExpiresAt().plusMinutes(10).isBefore(LocalDateTime.now());
+    }
+
     private static boolean isRetryable(PaymentAttemptStatus status) {
-        return status == PaymentAttemptStatus.FAILED
+        return status == PaymentAttemptStatus.REFUNDED
+                || status == PaymentAttemptStatus.FAILED
                 || status == PaymentAttemptStatus.CANCELLED
                 || status == PaymentAttemptStatus.EXPIRED;
     }

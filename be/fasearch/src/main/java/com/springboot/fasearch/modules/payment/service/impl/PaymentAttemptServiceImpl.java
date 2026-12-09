@@ -116,8 +116,14 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn không thể thanh toán qua cổng đã chọn.");
         }
 
-        String key = request.getIdempotencyKey().strip();
+        String legacyKey = request.getIdempotencyKey().strip();
+        String key = com.springboot.fasearch.modules.payment.service.IdempotencyKeys.scope(
+                customer.getId(), "ORDER", legacyKey);
         PaymentAttempt latest = resolveLatest(order, provider, key);
+        if (latest == null) {
+            // Attempts created before keys were scoped per customer keep working for their own order.
+            latest = resolveLegacy(order, provider, legacyKey);
+        }
         if (latest != null && !isRetryable(latest.getStatus())) {
             return response(latest);
         }
@@ -154,12 +160,23 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
         if (existing == null) {
             return null;
         }
-        if (!existing.getOrder().getId().equals(order.getId())) {
-            throw new AppException(ErrorCode.DATA_CONFLICT, "Khóa thanh toán đã thuộc về đơn hàng khác.");
+        if (existing.getOrder() == null || !existing.getOrder().getId().equals(order.getId())) {
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Khóa thanh toán đã thuộc về giao dịch khác.");
         }
         return attemptRepository
                 .findFirstByProviderAndOrder_IdAndIdempotencyKeyStartingWithOrderByIdDesc(
                         provider, order.getId(), retryPrefix(key))
+                .orElse(existing);
+    }
+
+    private PaymentAttempt resolveLegacy(Order order, PaymentProvider provider, String legacyKey) {
+        PaymentAttempt existing = attemptRepository.findByProviderAndIdempotencyKey(provider, legacyKey).orElse(null);
+        if (existing == null || existing.getOrder() == null || !existing.getOrder().getId().equals(order.getId())) {
+            return null;
+        }
+        return attemptRepository
+                .findFirstByProviderAndOrder_IdAndIdempotencyKeyStartingWithOrderByIdDesc(
+                        provider, order.getId(), retryPrefix(legacyKey))
                 .orElse(existing);
     }
 
@@ -277,12 +294,14 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
                 || status == PaymentAttemptStatus.FAILED
                 || status == PaymentAttemptStatus.CANCELLED
                 || status == PaymentAttemptStatus.EXPIRED
-                || status == PaymentAttemptStatus.REVIEW_REQUIRED;
+                || status == PaymentAttemptStatus.REVIEW_REQUIRED
+                || status == PaymentAttemptStatus.REFUNDED;
     }
 
     private ProviderEventResult settleVerifiedSuccess(PaymentAttempt attempt, PaymentEventCommand command) {
         if (attempt.getStatus() == PaymentAttemptStatus.SETTLED
-                || attempt.getStatus() == PaymentAttemptStatus.REVIEW_REQUIRED) {
+                || attempt.getStatus() == PaymentAttemptStatus.REVIEW_REQUIRED
+                || attempt.getStatus() == PaymentAttemptStatus.REFUNDED) {
             eventRepository.save(PaymentEvent.builder()
                     .provider(command.provider()).providerEventId(command.providerEventId())
                     .attempt(attempt).order(attempt.getOrder()).payloadSha256(command.payloadSha256())

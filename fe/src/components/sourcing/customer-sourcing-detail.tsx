@@ -478,7 +478,7 @@ export function CustomerSourcingDetail({ requestId }: { requestId: string }) {
                 {uploadingPhoto ? t("Đang tải ảnh...") : t("Đính kèm ảnh")}
                 <input
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept="image/png,image/jpeg"
                   multiple
                   style={{ display: "none" }}
                   disabled={uploadingPhoto || actionBusy}

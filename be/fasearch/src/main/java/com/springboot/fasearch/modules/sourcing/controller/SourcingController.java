@@ -46,11 +46,15 @@ public class SourcingController {
 
     private final SourcingService sourcingService;
     private final SourcingImageService imageService;
+    private final com.springboot.fasearch.modules.auth.service.impl.InMemoryRateLimiter rateLimiter;
 
     @PostMapping(value = "/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasRole('CUSTOMER') or hasAuthority('PERM_SOURCING_HANDLE') or hasAuthority('PERM_QUOTE_APPROVE')")
     public ApiResponse<SourcingImageUploadRes> uploadImage(@RequestParam("file") MultipartFile file) {
+        // Decoding images is the most expensive thing a customer can trigger: cap uploads per account per hour.
+        rateLimiter.check("sourcing-upload:" + com.springboot.fasearch.security.SecurityUtils.getCurrentUsername()
+                .orElse("anonymous"), 60);
         String imageUrl = imageService.uploadImage(file);
         return ApiResponse.success(201, "Tải ảnh thành công", new SourcingImageUploadRes(imageUrl));
     }

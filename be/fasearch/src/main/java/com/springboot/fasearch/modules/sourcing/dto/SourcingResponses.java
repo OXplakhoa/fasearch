@@ -62,7 +62,8 @@ public final class SourcingResponses {
             Instant acceptedAt,
             Instant declinedAt,
             String declineReason,
-            Instant createdAt) {}
+            Instant createdAt,
+            int draftRevision) {}
 
     public record SourcingLinkedOrderRes(
             Long orderId,

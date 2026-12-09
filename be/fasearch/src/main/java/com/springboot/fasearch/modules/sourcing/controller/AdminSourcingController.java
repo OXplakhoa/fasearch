@@ -37,6 +37,7 @@ import lombok.RequiredArgsConstructor;
 public class AdminSourcingController {
 
     private final SourcingService sourcingService;
+    private final com.springboot.fasearch.modules.sourcing.service.SourcingDepositRefundService refundService;
 
     @GetMapping("/requests")
     @PreAuthorize("hasAnyAuthority('PERM_SOURCING_HANDLE', 'PERM_QUOTE_APPROVE')")
@@ -99,9 +100,28 @@ public class AdminSourcingController {
 
     @PostMapping("/quotes/{quoteId}/approve")
     @PreAuthorize("hasAuthority('PERM_QUOTE_APPROVE')")
-    public ApiResponse<SourcingQuoteRes> approveQuote(@PathVariable Long quoteId) {
+    public ApiResponse<SourcingQuoteRes> approveQuote(
+            @PathVariable Long quoteId,
+            @Valid @RequestBody com.springboot.fasearch.modules.sourcing.dto.SourcingQuoteApproveReq req) {
         return ApiResponse.success(200, "Đã duyệt và gửi báo giá cho khách hàng",
-                sourcingService.approveQuote(quoteId));
+                sourcingService.approveQuote(quoteId, req.getDraftRevision()));
+    }
+
+    @GetMapping("/requests/{id}/deposit-attempts")
+    @PreAuthorize("hasAuthority('PERM_QUOTE_APPROVE')")
+    public ApiResponse<java.util.List<com.springboot.fasearch.modules.sourcing.service.SourcingDepositRefundService.DepositAttemptRes>> depositAttempts(
+            @PathVariable Long id) {
+        return ApiResponse.success(200, "Lấy danh sách lần đặt cọc cần xử lý thành công",
+                refundService.listForRequest(id));
+    }
+
+    @PostMapping("/deposit-attempts/{attemptId}/refund")
+    @PreAuthorize("hasAuthority('PERM_QUOTE_APPROVE')")
+    public ApiResponse<com.springboot.fasearch.modules.sourcing.service.SourcingDepositRefundService.DepositAttemptRes> refundDeposit(
+            @PathVariable Long attemptId,
+            @Valid @RequestBody(required = false) SourcingCloseReq req) {
+        return ApiResponse.success(200, "Đã hoàn tiền đặt cọc",
+                refundService.refund(attemptId, req == null ? null : req.getReason()));
     }
 
     @GetMapping("/settings")

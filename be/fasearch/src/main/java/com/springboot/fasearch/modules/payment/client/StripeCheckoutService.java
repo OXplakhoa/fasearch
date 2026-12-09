@@ -201,6 +201,11 @@ public class StripeCheckoutService {
         form.add("metadata[attempt_id]", attempt.getId().toString());
         form.add("metadata[purpose]", (isSourcingDeposit ? "SOURCING_DEPOSIT" : "ORDER"));
         if (isSourcingDeposit) {
+            if (attempt.getExpiresAt() != null) {
+                // Stripe requires 30 min..24 h; the caller guarantees the window, the quote can never outlive it.
+                form.add("expires_at", Long.toString(
+                        attempt.getExpiresAt().atZone(java.time.ZoneId.systemDefault()).toEpochSecond()));
+            }
             if (attempt.getSourcingQuoteId() != null) {
                 form.add("metadata[sourcing_quote_id]", attempt.getSourcingQuoteId().toString());
             }

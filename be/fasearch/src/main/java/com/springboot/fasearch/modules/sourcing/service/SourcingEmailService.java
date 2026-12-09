@@ -41,6 +41,18 @@ public class SourcingEmailService {
     }
 
     public void notifyThreadMessage(SourcingRequest request, SourcingSenderRole senderRole, String messagePreview) {
+        notify(request, senderRole, messagePreview, true, null);
+    }
+
+    /** A sent Quote is a transactional notice: it bypasses the chat throttle. */
+    public void notifyQuoteSent(SourcingRequest request, int versionNo, String priceVnd) {
+        notify(request, SourcingSenderRole.STAFF,
+                "Cửa hàng đã gửi báo giá #" + versionNo + " (" + priceVnd + "đ).", false,
+                "[FaSearch] Báo giá mới cho yêu cầu tìm hàng " + request.getRequestCode());
+    }
+
+    private void notify(SourcingRequest request, SourcingSenderRole senderRole, String messagePreview,
+            boolean throttled, String subjectOverride) {
         if (request == null || request.getId() == null) {
             return;
         }
@@ -51,7 +63,8 @@ public class SourcingEmailService {
         String link = senderRole == SourcingSenderRole.CUSTOMER
                 ? baseUrl + "/quan-tri/yeu-cau-tim-hang/" + request.getId()
                 : baseUrl + "/tai-khoan/yeu-cau-tim-hang/" + request.getId();
-        String subject = senderRole == SourcingSenderRole.CUSTOMER
+        String subject = subjectOverride != null ? subjectOverride
+                : senderRole == SourcingSenderRole.CUSTOMER
                 ? "[FaSearch] Tin nhắn mới từ khách hàng — Yêu cầu " + request.getRequestCode()
                 : "[FaSearch] Phản hồi mới cho yêu cầu tìm hàng " + request.getRequestCode();
         String preview = messagePreview == null || messagePreview.isBlank()
@@ -61,7 +74,7 @@ public class SourcingEmailService {
         for (Map.Entry<String, String> recipient : recipients.entrySet()) {
             String email = recipient.getKey();
             String name = recipient.getValue();
-            if (!tryAcquireThrottleSlot(request.getId(), email)) {
+            if (throttled && !tryAcquireThrottleSlot(request.getId(), email)) {
                 log.debug("Throttled sourcing email for request={} recipient={}", request.getRequestCode(), LogMask.email(email));
                 continue;
             }
@@ -78,6 +91,9 @@ public class SourcingEmailService {
                 try {
                     mailClient.send(email, name, subject, html, text);
                 } catch (RuntimeException ex) {
+                    if (throttled) {
+                        releaseThrottleSlot(request.getId(), email);
+                    }
                     log.warn("Failed to send sourcing thread email for request={} recipient={}: {}",
                             request.getRequestCode(), LogMask.email(email), ex.getMessage());
                 }
@@ -101,15 +117,22 @@ public class SourcingEmailService {
         return !claimed.isEmpty();
     }
 
+    /** A failed send must not silence the next attempt for 10 minutes. */
+    protected void releaseThrottleSlot(Long requestId, String recipientEmail) {
+        try {
+            db.update("DELETE FROM sourcing_email_throttle WHERE request_id = ? AND recipient_email = ?",
+                    requestId, recipientEmail.toLowerCase(Locale.ROOT));
+        } catch (RuntimeException ex) {
+            log.warn("Could not release sourcing email throttle slot for request={}: {}", requestId, ex.getMessage());
+        }
+    }
+
     private Map<String, String> resolveRecipients(SourcingRequest request, SourcingSenderRole senderRole) {
         Map<String, String> result = new LinkedHashMap<>();
         if (senderRole == SourcingSenderRole.STAFF) {
-            String email = request.getContactEmail();
-            if ((email == null || email.isBlank())
-                    && request.getCustomer() != null
-                    && request.getCustomer().getAccount() != null) {
-                email = request.getCustomer().getAccount().getEmail();
-            }
+            // Only the account's own email: a free-text contactEmail is unverified and must never receive mail.
+            String email = request.getCustomer() != null && request.getCustomer().getAccount() != null
+                    ? request.getCustomer().getAccount().getEmail() : null;
             if (email != null && !email.isBlank()) {
                 String name = request.getCustomer() != null
                         ? ((request.getCustomer().getFirstName() != null ? request.getCustomer().getFirstName() : "")

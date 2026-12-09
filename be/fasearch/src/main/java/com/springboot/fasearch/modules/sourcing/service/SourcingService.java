@@ -93,6 +93,7 @@ public class SourcingService {
     private final SourcingDepositService depositService;
     private final PaymentAttemptService paymentAttemptService;
     private final StripeCheckoutService stripeCheckoutService;
+    private final com.springboot.fasearch.modules.payment.service.impl.CancelledOrderStripeExpiry sessionExpiry;
 
     @Transactional
     public SourcingRequestDetailRes createRequest(SourcingRequestCreateReq req) {
@@ -262,6 +263,7 @@ public class SourcingService {
         quote.setDeclineReason(req == null ? null : trimToNull(req.getReason()));
         quote.setUpdatedAt(now);
         quoteRepository.save(quote);
+        expireSessionsAfterCommit(List.of(quote.getId()));
 
         request.setStatus(SourcingRequestStatus.OPEN);
         request.setUpdatedAt(now);
@@ -363,6 +365,7 @@ public class SourcingService {
                 .note(trimToNull(req.getNote()))
                 .depositPercent(depositPct)
                 .depositAmountVnd(depositAmount)
+                .draftRevision(1)
                 .draftedByAccountId(currentAccountId())
                 .createdAt(Instant.now())
                 .updatedAt(Instant.now())
@@ -392,6 +395,7 @@ public class SourcingService {
         quote.setNote(trimToNull(req.getNote()));
         quote.setDepositPercent(depositPct);
         quote.setDepositAmountVnd(depositAmount);
+        quote.setDraftRevision(quote.getDraftRevision() + 1);
         quote.setUpdatedAt(Instant.now());
         quote.getPhotos().clear();
         quoteRepository.flush();
@@ -400,11 +404,15 @@ public class SourcingService {
     }
 
     @Transactional
-    public SourcingQuoteRes approveQuote(Long quoteId) {
+    public SourcingQuoteRes approveQuote(Long quoteId, Integer expectedRevision) {
+        // Lock order everywhere: request first, then quote.
+        Long requestId = quoteRepository.findById(quoteId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy báo giá."))
+                .getRequest().getId();
+        SourcingRequest request = requestRepository.findByIdForUpdate(requestId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy yêu cầu tìm hàng."));
         SourcingQuote quote = quoteRepository.findByIdForUpdate(quoteId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy báo giá."));
-        SourcingRequest request = requestRepository.findByIdForUpdate(quote.getRequest().getId())
-                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy yêu cầu tìm hàng."));
         if (quote.getStatus() != SourcingQuoteStatus.DRAFT) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Chỉ có thể duyệt báo giá đang ở trạng thái nháp.");
         }
@@ -413,11 +421,19 @@ public class SourcingService {
                 && request.getStatus() != SourcingRequestStatus.EXPIRED) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Yêu cầu không ở trạng thái có thể gửi báo giá.");
         }
+        if (expectedRevision == null) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Thiếu phiên bản nháp báo giá cần duyệt.");
+        }
+        if (expectedRevision != quote.getDraftRevision()) {
+            throw new AppException(ErrorCode.DATA_CONFLICT,
+                    "Báo giá đã được chỉnh sửa sau khi bạn xem. Vui lòng tải lại và duyệt lại.");
+        }
         if (quote.getPhotos() == null || quote.getPhotos().isEmpty()) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Báo giá cần ít nhất 1 ảnh thật từ nhà cung cấp.");
         }
 
         Instant now = Instant.now();
+        List<Long> supersededIds = new ArrayList<>();
         List<SourcingQuote> priorSent = quoteRepository.findByRequestIdAndStatusForUpdate(
                 request.getId(), SourcingQuoteStatus.SENT);
         for (SourcingQuote prev : priorSent) {
@@ -425,9 +441,11 @@ public class SourcingService {
                 prev.setStatus(SourcingQuoteStatus.SUPERSEDED);
                 prev.setUpdatedAt(now);
                 quoteRepository.save(prev);
+                supersededIds.add(prev.getId());
             }
         }
         quoteRepository.flush();
+        expireSessionsAfterCommit(supersededIds);
 
         int depositPct = depositService.getDepositPercent();
         BigDecimal depositAmount = SourcingDepositService.computeDepositAmount(quote.getPriceVnd(), depositPct);
@@ -445,9 +463,7 @@ public class SourcingService {
         request.setUpdatedAt(now);
         requestRepository.save(request);
 
-        emailService.notifyThreadMessage(
-                request, SourcingSenderRole.STAFF,
-                "Cửa hàng đã gửi báo giá #" + saved.getVersionNo() + " (" + saved.getPriceVnd().toBigInteger() + "đ).");
+        emailService.notifyQuoteSent(request, saved.getVersionNo(), saved.getPriceVnd().toBigInteger().toString());
         return toQuoteRes(saved, true);
     }
 
@@ -484,14 +500,17 @@ public class SourcingService {
         List<SourcingQuote> sent = quoteRepository.findByRequestIdAndStatusForUpdate(
                 request.getId(), SourcingQuoteStatus.SENT);
         boolean changed = false;
+        List<Long> expiredIds = new ArrayList<>();
         for (SourcingQuote q : sent) {
             if (q.getExpiresAt() != null && !q.getExpiresAt().isAfter(now)) {
                 q.setStatus(SourcingQuoteStatus.EXPIRED);
                 q.setUpdatedAt(now);
                 quoteRepository.save(q);
+                expiredIds.add(q.getId());
                 changed = true;
             }
         }
+        expireSessionsAfterCommit(expiredIds);
         if (changed) {
             request.setStatus(SourcingRequestStatus.EXPIRED);
             request.setUpdatedAt(now);
@@ -502,12 +521,36 @@ public class SourcingService {
 
     private void closeOpenQuotes(Long requestId) {
         Instant now = Instant.now();
+        List<Long> sentIds = new ArrayList<>();
         for (SourcingQuote q : quoteRepository.findByRequest_IdOrderByVersionNoDesc(requestId)) {
             if (q.getStatus() == SourcingQuoteStatus.SENT || q.getStatus() == SourcingQuoteStatus.DRAFT) {
+                if (q.getStatus() == SourcingQuoteStatus.SENT) {
+                    sentIds.add(q.getId());
+                }
                 q.setStatus(SourcingQuoteStatus.SUPERSEDED);
                 q.setUpdatedAt(now);
                 quoteRepository.save(q);
             }
+        }
+        expireSessionsAfterCommit(sentIds);
+    }
+
+    /** Expire open Stripe sessions of these quotes once the state change is committed (never inside the DB tx). */
+    private void expireSessionsAfterCommit(List<Long> quoteIds) {
+        if (quoteIds == null || quoteIds.isEmpty()) {
+            return;
+        }
+        List<Long> ids = List.copyOf(quoteIds);
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            sessionExpiry.expireQuoteSessionsAfterCommit(ids);
+                        }
+                    });
+        } else {
+            sessionExpiry.expireQuoteSessionsAfterCommit(ids);
         }
     }
 
@@ -577,12 +620,12 @@ public class SourcingService {
         }
         Map<Long, SaleView> sales = priced.isEmpty() ? Collections.emptyMap() : salePricing.views(priced, false);
         List<SourcingLookalikeRes> lookalikes = rawLookalikes.stream()
+                .filter(l -> l.getProduct() != null)
+                .filter(l -> includeDraftQuotes || isLive(l.getProduct()))
                 .map(l -> {
                     Product p = l.getProduct();
                     SaleView sale = sales.get(p.getId());
-                    boolean live = !Boolean.TRUE.equals(p.getIsDeleted())
-                            && p.getStatus() == ProductStatus.ACTIVE
-                            && p.getPublicationStatus() == PublicationStatus.PUBLISHED;
+                    boolean live = isLive(p);
                     return new SourcingLookalikeRes(
                             p.getId(),
                             p.getProductName(),
@@ -613,7 +656,8 @@ public class SourcingService {
                 .map(q -> {
                     boolean acceptable = q.getId().equals(latestSentId)
                             && request.getStatus() == SourcingRequestStatus.QUOTED
-                            && (q.getExpiresAt() == null || q.getExpiresAt().isAfter(now));
+                            && (q.getExpiresAt() == null || q.getExpiresAt().isAfter(
+                                    now.plus(SourcingDepositService.MIN_SESSION_MINUTES, ChronoUnit.MINUTES)));
                     return toQuoteRes(q, acceptable);
                 })
                 .toList();
@@ -658,6 +702,12 @@ public class SourcingService {
                 linkedOrder,
                 request.getCreatedAt(),
                 request.getUpdatedAt());
+    }
+
+    private static boolean isLive(Product p) {
+        return !Boolean.TRUE.equals(p.getIsDeleted())
+                && p.getStatus() == ProductStatus.ACTIVE
+                && p.getPublicationStatus() == PublicationStatus.PUBLISHED;
     }
 
     private PageResponse<SourcingRequestSummaryRes> toSummaryPage(Page<SourcingRequest> page, boolean includeDraft) {
@@ -734,7 +784,8 @@ public class SourcingService {
                 q.getAcceptedAt(),
                 q.getDeclinedAt(),
                 q.getDeclineReason(),
-                q.getCreatedAt());
+                q.getCreatedAt(),
+                q.getDraftRevision() == null ? 0 : q.getDraftRevision());
     }
 
     private String generateRequestCode() {
@@ -767,6 +818,9 @@ public class SourcingService {
     private static BigDecimal normalizeVndPrice(BigDecimal raw) {
         if (raw == null || raw.signum() <= 0) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Giá báo phải lớn hơn 0.");
+        }
+        if (raw.compareTo(SourcingDepositService.MAX_PRICE_VND) > 0) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Giá báo vượt mức tối đa cho phép.");
         }
         try {
             return raw.setScale(0, RoundingMode.UNNECESSARY).setScale(2, RoundingMode.UNNECESSARY);

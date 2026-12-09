@@ -59,6 +59,17 @@ export type SourcingQuote = {
   declinedAt: string | null;
   declineReason: string | null;
   createdAt: string;
+  draftRevision: number;
+};
+
+export type SourcingDepositAttempt = {
+  attemptId: number;
+  quoteId: number | null;
+  quoteVersion: number | null;
+  status: string;
+  amountVnd: number;
+  createdAt: string | null;
+  refundStatus: string | null;
 };
 
 export type SourcingLinkedOrder = {

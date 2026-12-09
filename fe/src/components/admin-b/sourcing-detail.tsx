@@ -16,6 +16,7 @@ import {
   sourcingQuoteStatusText,
   sourcingStatusText,
   toSourcingImageProxyUrl,
+  type SourcingDepositAttempt,
   type SourcingQuote,
   type SourcingRequestDetail,
 } from "@/lib/sourcing";
@@ -23,7 +24,9 @@ import {
   approveAdminSourcingQuote,
   closeAdminSourcingRequest,
   draftAdminSourcingQuote,
+  fetchAdminSourcingDepositAttempts,
   fetchAdminSourcingRequest,
+  refundAdminSourcingDeposit,
   markAdminSourcingOrdered,
   postAdminSourcingMessage,
   SourcingApiError,
@@ -41,6 +44,7 @@ export function AdminSourcingDetailClient({ id }: { id: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [depositAttempts, setDepositAttempts] = useState<SourcingDepositAttempt[]>([]);
 
   // Crop vs Original photo toggle per photo id ("crop" | "original")
   const [photoView, setPhotoView] = useState<Record<number, "original" | "crop">>({});
@@ -92,6 +96,21 @@ export function AdminSourcingDetailClient({ id }: { id: string }) {
       setLoading(false);
     }
   }, [id]);
+
+  useEffect(() => {
+    if (!canApprove) return;
+    let active = true;
+    fetchAdminSourcingDepositAttempts(id)
+      .then((rows) => {
+        if (active) setDepositAttempts(rows);
+      })
+      .catch(() => {
+        if (active) setDepositAttempts([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, canApprove]);
 
   useEffect(() => {
     let active = true;
@@ -159,8 +178,8 @@ export function AdminSourcingDetailClient({ id }: { id: string }) {
     const price = Number(priceVnd);
     const lead = Number(leadTimeDays);
     const validity = Number(validityDays);
-    if (!Number.isInteger(price) || price < 1000) {
-      toast.error("Giá báo phải là số nguyên từ 1.000 đ.");
+    if (!Number.isInteger(price) || price < 20000 || price > 999999999999) {
+      toast.error("Giá báo phải là số nguyên từ 20.000 đ đến 999.999.999.999 đ.");
       return;
     }
     if (!Number.isInteger(lead) || lead < 1 || lead > 90) {
@@ -196,11 +215,26 @@ export function AdminSourcingDetailClient({ id }: { id: string }) {
     if (!canApprove) return;
     setBusy(true);
     try {
-      await approveAdminSourcingQuote(quote.id);
+      await approveAdminSourcingQuote(quote.id, quote.draftRevision);
       toast.success(`Đã duyệt và gửi báo giá #${quote.versionNo} cho khách.`);
       await load();
     } catch (err) {
       toast.error(err instanceof SourcingApiError ? err.message : "Không duyệt được báo giá.");
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onRefundDeposit(attempt: SourcingDepositAttempt) {
+    if (!canApprove) return;
+    setBusy(true);
+    try {
+      const updated = await refundAdminSourcingDeposit(attempt.attemptId);
+      setDepositAttempts((rows) => rows.map((row) => (row.attemptId === updated.attemptId ? updated : row)));
+      toast.success("Đã hoàn tiền đặt cọc.");
+    } catch (err) {
+      toast.error(err instanceof SourcingApiError ? err.message : "Không hoàn được tiền đặt cọc.");
     } finally {
       setBusy(false);
     }
@@ -425,6 +459,25 @@ export function AdminSourcingDetailClient({ id }: { id: string }) {
               </div>
             )}
 
+            {canApprove && depositAttempts.length > 0 ? (
+              <div className="src-stack" style={{ paddingTop: 12, borderTop: "1px solid var(--line, #e3e3ea)" }}>
+                {depositAttempts.map((attempt) => (
+                  <div key={attempt.attemptId} style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 13 }}>
+                    <span>
+                      Tiền cọc {formatNumber(attempt.amountVnd)} đ{attempt.quoteVersion ? ` · báo giá #${attempt.quoteVersion}` : ""}
+                    </span>
+                    {attempt.status === "REFUNDED" ? (
+                      <span className="src-badge">Đã hoàn</span>
+                    ) : (
+                      <button type="button" className="btn-sm" disabled={busy} onClick={() => void onRefundDeposit(attempt)}>
+                        Hoàn tiền cọc
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
             {/* Quote composer (PERM_SOURCING_HANDLE) */}
             {canHandle && (detail.status === "OPEN" || detail.status === "QUOTED" || detail.status === "EXPIRED") ? (
               <form onSubmit={onSaveQuoteDraft} className="src-form" style={{ paddingTop: 12, borderTop: "1px solid var(--line, #e3e3ea)" }}>
@@ -454,7 +507,7 @@ export function AdminSourcingDetailClient({ id }: { id: string }) {
                     {uploadingQuotePhoto ? "Đang tải..." : "+ Tải ảnh nhà cung cấp"}
                     <input
                       type="file"
-                      accept="image/png,image/jpeg,image/webp"
+                      accept="image/png,image/jpeg"
                       multiple
                       style={{ display: "none" }}
                       disabled={uploadingQuotePhoto || busy}
@@ -466,7 +519,7 @@ export function AdminSourcingDetailClient({ id }: { id: string }) {
                 <div className="src-row-2">
                   <div className="src-field">
                     <label>Giá báo (VNĐ) *</label>
-                    <input type="number" className="src-input" min={1000} step={1000} value={priceVnd} onChange={(e) => setPriceVnd(e.target.value)} required />
+                    <input type="number" className="src-input" min={20000} max={999999999999} step={1000} value={priceVnd} onChange={(e) => setPriceVnd(e.target.value)} required />
                   </div>
                   <div className="src-field">
                     <label>Thời gian về hàng (ngày) *</label>
@@ -567,7 +620,7 @@ export function AdminSourcingDetailClient({ id }: { id: string }) {
                     {uploadingMsg ? "Đang tải..." : "+ Đính kèm ảnh"}
                     <input
                       type="file"
-                      accept="image/png,image/jpeg,image/webp"
+                      accept="image/png,image/jpeg"
                       multiple
                       style={{ display: "none" }}
                       disabled={uploadingMsg || busy}

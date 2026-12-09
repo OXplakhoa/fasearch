@@ -8,5 +8,6 @@ public enum PaymentAttemptStatus {
     FAILED,
     CANCELLED,
     EXPIRED,
-    REVIEW_REQUIRED
+    REVIEW_REQUIRED,
+    REFUNDED
 }

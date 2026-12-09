@@ -76,6 +76,10 @@ public class SourcingQuote {
     @Column(name = "deposit_amount_vnd", precision = 15, scale = 2, nullable = false)
     private BigDecimal depositAmountVnd;
 
+    @Column(name = "draft_revision", nullable = false)
+    @Builder.Default
+    private Integer draftRevision = 0;
+
     @Column(name = "drafted_by_account_id")
     private Long draftedByAccountId;
 

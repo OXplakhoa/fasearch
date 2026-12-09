@@ -78,7 +78,7 @@ public class ReturnService {
             lines.add(Map.of("skuId",d.getVariant().getId(),"quantity",d.getQuantity(),"remaining",d.getQuantity()-used));
         }
         boolean open = requests.stream().anyMatch(r->List.of("PENDING","APPROVED","RECEIVED").contains(r.get("status")));
-        return Map.of("eligible",inWindow(o)&&!open,"windowDays",windowDays,"completedAt",Objects.toString(completed(id),""),
+        return Map.of("eligible",!o.isSourcingOrder()&&inWindow(o)&&!open,"windowDays",windowDays,"completedAt",Objects.toString(completed(id),""),
                 "lines",lines,"requests",requests,"paidAmount",paid(o).getTotalActualPaid(),"refundedAmount",refunded(id),"partiallyReturned",requests.stream().anyMatch(r->"REFUNDED".equals(r.get("status")))&&o.getStatus()==OrderStatus.COMPLETED);
     }
     private BigDecimal refunded(Long orderId) {
@@ -99,6 +99,7 @@ public class ReturnService {
     @Transactional
     public Map<String,Object> create(Create req) {
         Order o=order(req.orderId(),true,true);
+        if (o.isSourcingOrder()) throw invalid("Đơn tìm hàng theo yêu cầu chưa hỗ trợ đổi/trả trực tuyến. Vui lòng liên hệ cửa hàng.");
         String fingerprint=fingerprint(req);
         var existing=db.queryForList("select id,fingerprint from order_return where request_key=?",req.requestId());
         if (!existing.isEmpty()) {
@@ -381,15 +382,22 @@ public class ReturnService {
         BigDecimal amount=money(r,"refund_amount");
         BigDecimal previous=refunded(o.getId());
         if(previous.add(amount).compareTo(invoice.getTotalActualPaid())>0) throw invalid("Tiền hoàn vượt số tiền đã thanh toán.");
-        boolean automatic=invoice.getPaymentMethodCode()==PaymentMethodType.STRIPE;
+        // Sourcing orders are paid in two parts: the Stripe deposit and a cash remainder collected on delivery.
+        // Only the deposit is refundable through Stripe; any cash part is a manual cash refund.
+        boolean sourcing=o.isSourcingOrder();
+        BigDecimal stripePaid=sourcing?Objects.requireNonNullElse(o.getDepositPaidAmount(),BigDecimal.ZERO):invoice.getTotalActualPaid();
+        BigDecimal stripeRefundable=sourcing?stripePaid.subtract(previous.min(stripePaid)):amount;
+        BigDecimal stripePart=sourcing?amount.min(stripeRefundable):amount;
+        BigDecimal cashPart=amount.subtract(stripePart);
+        boolean automatic=sourcing?stripePart.signum()>0:invoice.getPaymentMethodCode()==PaymentMethodType.STRIPE;
         var attempts=automatic ? db.queryForList("""
                 select provider_session_id from payment_attempt
                 where ma_don_hang=? and status='SETTLED' and provider='STRIPE' and amount=?
                   and nullif(provider_session_id,'') is not null
                 order by ma_payment_attempt desc
-                """,o.getId(),invoice.getTotalActualPaid()) : List.<Map<String,Object>>of();
+                """,o.getId(),stripePaid) : List.<Map<String,Object>>of();
         if(automatic && attempts.size()!=1) throw invalid("Không tìm thấy phiên Stripe đã thanh toán.");
-        if(!automatic && (req.note()==null||req.note().isBlank())) throw invalid("Vui lòng ghi chú chứng từ hoàn tiền thủ công.");
+        if((!automatic || cashPart.signum()>0) && (req.note()==null||req.note().isBlank())) throw invalid("Vui lòng ghi chú chứng từ hoàn tiền thủ công.");
         String refundActor=actor();
         boolean stopped = r.get("fulfillment_stop") != null;
         int reverse=stopped ? Objects.requireNonNullElse(o.getEarnedPoints(),0) : ReturnMath.points(Objects.requireNonNullElse(o.getEarnedPoints(),0),previous,amount,invoice.getTotalActualPaid());
@@ -404,14 +412,14 @@ public class ReturnService {
         String key=r.get("request_key").toString();
         // Prepare the response before provider I/O too. After Stripe only final writes are allowed.
         var result=detail(id,false);
-        boolean providerRefund = automatic && amount.signum() > 0;
+        boolean providerRefund = automatic && stripePart.signum() > 0;
         UUID intentKey = providerRefund ? UUID.fromString(key) : null;
-        if (providerRefund) refundIntents.begin(intentKey, o.getId(), amount);
+        if (providerRefund) refundIntents.begin(intentKey, o.getId(), stripePart);
         String refundId;
         var attemptRecords=new ArrayList<StripeCheckoutService.RefundAttempt>();
         try {
             refundId=providerRefund
-                ?stripe.refundSession((String)attempts.getFirst().get("provider_session_id"),amount,invoice.getTotalActualPaid(),key,
+                ?stripe.refundSession((String)attempts.getFirst().get("provider_session_id"),stripePart,stripePaid,key,
                     attemptRecords::add)
                 :(automatic?"ZERO-":"MANUAL-")+key;
         } catch(AppException ex) {

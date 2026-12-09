@@ -9,7 +9,7 @@ Module `sourcing` quản lý vòng đời Yêu cầu tìm hàng (**Sourcing Requ
 ### 1.1. Tải ảnh lên
 - **Endpoint:** `POST /api/v1/sourcing/images`
 - **Quyền hạn:** `ROLE_CUSTOMER` hoặc `PERM_SOURCING_HANDLE` hoặc `PERM_QUOTE_APPROVE`
-- **Content-Type:** `multipart/form-data` (`file` — ảnh PNG/JPG/JPEG/WEBP, tối đa 5MB)
+- **Content-Type:** `multipart/form-data` (`file` — ảnh PNG/JPG/JPEG, tối đa 5MB và 25 megapixel; tối đa 60 lần tải mỗi tài khoản mỗi giờ (HTTP 429))
 
 #### Response Thành công (HTTP 201 Created)
 ```json
@@ -120,9 +120,13 @@ Trả về `SourcingRequestDetailRes` gồm thông tin yêu cầu, `photos`, `lo
 - `POST /api/v1/admin/sourcing/requests/{id}/mark-ordered` — `PERM_SOURCING_HANDLE` (chuyển `ACCEPTED` → `ORDERED`)
 
 ### 3.3. Soạn & Duyệt Báo giá (Quote)
-- `POST /api/v1/admin/sourcing/requests/{id}/quotes` — `PERM_SOURCING_HANDLE` (tạo báo giá `DRAFT`; bắt buộc `supplierPhotos` >= 1, `priceVnd` >= 1000 nguyên VND, `leadTimeDays` >= 1, `validityDays` mặc định 3)
+- `POST /api/v1/admin/sourcing/requests/{id}/quotes` — `PERM_SOURCING_HANDLE` (tạo báo giá `DRAFT`; bắt buộc `supplierPhotos` >= 1, `priceVnd` nguyên VND từ 20.000 đến 999.999.999.999 (cọc tối thiểu 20.000đ, vượt khoảng này trả HTTP 400), `leadTimeDays` >= 1, `validityDays` mặc định 3)
 - `PUT /api/v1/admin/sourcing/quotes/{quoteId}` — `PERM_SOURCING_HANDLE` (sửa báo giá `DRAFT`)
-- `POST /api/v1/admin/sourcing/quotes/{quoteId}/approve` — `PERM_QUOTE_APPROVE` (duyệt `DRAFT` → `SENT`, đặt các báo giá `SENT` cũ thành `SUPERSEDED`, tính `depositPercent`/`depositAmountVnd` theo cấu hình hiện hành, đặt `expiresAt = sentAt + validityDays`, chuyển yêu cầu sang `QUOTED`)
+- `POST /api/v1/admin/sourcing/quotes/{quoteId}/approve` — `PERM_QUOTE_APPROVE`. Body bắt buộc `{ "draftRevision": <số> }` là `draftRevision` của báo giá mà người duyệt đã xem; nếu nháp đã bị sửa sau đó server trả HTTP 409 `DATA_CONFLICT` và không gửi. Báo giá cũ bị thay thế sẽ bị hủy các phiên Stripe đang mở (duyệt `DRAFT` → `SENT`, đặt các báo giá `SENT` cũ thành `SUPERSEDED`, tính `depositPercent`/`depositAmountVnd` theo cấu hình hiện hành, đặt `expiresAt = sentAt + validityDays`, chuyển yêu cầu sang `QUOTED`)
+
+### 3.3b. Hoàn tiền đặt cọc không thể thành Đơn
+- `GET /api/v1/admin/sourcing/requests/{id}/deposit-attempts` — `PERM_QUOTE_APPROVE` (các lần đặt cọc `REVIEW_REQUIRED`/`REFUNDED` của yêu cầu: `attemptId`, `quoteId`, `quoteVersion`, `status`, `amountVnd`, `refundStatus`)
+- `POST /api/v1/admin/sourcing/deposit-attempts/{attemptId}/refund` — `PERM_QUOTE_APPROVE` (Owner có sẵn). Body tùy chọn `{ "reason": "..." }`. Hoàn đủ tiền cọc qua Stripe cho lần thanh toán `REVIEW_REQUIRED` (khách đã trả nhưng không tạo được Đơn, ví dụ báo giá bị thay thế/đóng trước khi webhook tới), chuyển lần thanh toán sang `REFUNDED`. Idempotent (gọi lại trả `REFUNDED`, Stripe đối soát theo khóa nên không hoàn hai lần) và được ghi nhật ký hoạt động `SOURCING_DEPOSIT_REFUND`.
 
 ### 3.4. Cấu hình tỷ lệ Đặt cọc
 - `GET /api/v1/admin/sourcing/settings` — `PERM_SOURCING_HANDLE` hoặc `PERM_QUOTE_APPROVE` (`{ "depositPercent": 50 }`)
