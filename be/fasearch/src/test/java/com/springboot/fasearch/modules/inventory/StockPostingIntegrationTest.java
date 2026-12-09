@@ -383,7 +383,7 @@ class StockPostingIntegrationTest {
 
     @Test
     void thresholdChangeIsAuditedAndMovesTheSkuOutOfTheMatchingListAndCsv() throws Exception {
-        String filter = "?sku=" + stocked.getId() + "&status=LOW_STOCK";
+        String filter = "?sku=" + stocked.getBarcode() + "&status=LOW_STOCK";
         String stockPath = INVENTORY + "/stock";
         String csvPath = "/api/v1/admin/csv/stock";
         assertThat(read(stockPath + filter).path("totalElements").asInt()).isEqualTo(1);
