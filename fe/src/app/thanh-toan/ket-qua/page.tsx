@@ -51,6 +51,8 @@ function PaymentResultContent() {
   const params = useSearchParams();
   const paramOrder = params.get("orderId") ?? "";
   const paramAttempt = params.get("attemptId") ?? "";
+  const paramPurpose = params.get("purpose") ?? "";
+  const paramRequestId = params.get("requestId") ?? "";
   const cancelledHint = params.get("cancelled") === "1";
 
   const [orderId] = useState(() => initialRef(paramOrder, "orderId"));
@@ -70,10 +72,9 @@ function PaymentResultContent() {
       return "done" as const;
     }
     try {
-      const [a, o] = await Promise.all([
-        attemptId ? fetchPaymentAttempt(attemptId).catch(() => null) : Promise.resolve(null),
-        orderId ? fetchCustomerOrder(orderId) : Promise.resolve(null),
-      ]);
+      const a = attemptId ? await fetchPaymentAttempt(attemptId).catch(() => null) : null;
+      const effectiveOrderId = orderId || (a?.orderId ? String(a.orderId) : "");
+      const o = effectiveOrderId ? await fetchCustomerOrder(effectiveOrderId) : null;
       setAttempt(a);
       setOrder(o);
       setError("");
@@ -163,6 +164,12 @@ function PaymentResultContent() {
     ? ({ STRIPE: "Stripe", VNPAY: "VNPay" } as Record<string, string>)[String(attempt.provider).toUpperCase()] ?? attempt.provider
     : "";
 
+  const resolvedOrderId = order?.orderId ? String(order.orderId) : orderId;
+  const sourcingRequestId = attempt?.sourcingRequestId
+    ? String(attempt.sourcingRequestId)
+    : (/^\d+$/.test(paramRequestId) ? paramRequestId : "");
+  const isSourcingDeposit = paramPurpose === "SOURCING_DEPOSIT" || attempt?.purpose === "SOURCING_DEPOSIT";
+
   return (
     <StorefrontShell active="/thanh-toan" themed palette="customer" header="customer" footer="none">
       <div className="commercePage">
@@ -212,9 +219,14 @@ function PaymentResultContent() {
               ) : null}
 
               <div className="kq-actions">
-                {orderId ? <Link className="commerce-primary" href={`/don-hang/${orderId}`}>{t("Về đơn hàng →")}</Link> : <Link className="commerce-primary" href="/don-hang">{t("Về danh sách đơn hàng →")}</Link>}
+                {isSourcingDeposit && sourcingRequestId ? (
+                  <Link className="commerce-primary" href={`/tai-khoan/yeu-cau-tim-hang/${sourcingRequestId}`}>
+                    {t("Về yêu cầu tìm hàng →")}
+                  </Link>
+                ) : null}
+                {resolvedOrderId ? <Link className={isSourcingDeposit && sourcingRequestId ? "kq-secondary" : "commerce-primary"} href={`/don-hang/${resolvedOrderId}`}>{t("Về đơn hàng →")}</Link> : !isSourcingDeposit ? <Link className="commerce-primary" href="/don-hang">{t("Về danh sách đơn hàng →")}</Link> : null}
                 {verdict === "pending" || verdict === "error" ? <button className="kq-secondary" type="button" onClick={() => void refresh()}>{t("Cập nhật trạng thái")}{polls > 0 ? ` (${polls})` : ""}</button> : null}
-                {canRepay && (verdict === "failed" || verdict === "expired" || verdict === "cancelled" || verdict === "unpaid") ? (orderId ? <Link className="kq-secondary" href={`/don-hang/${orderId}`}>{t("Thanh toán lại từ đơn hàng")}</Link> : null) : null}
+                {canRepay && !isSourcingDeposit && (verdict === "failed" || verdict === "expired" || verdict === "cancelled" || verdict === "unpaid") ? (resolvedOrderId ? <Link className="kq-secondary" href={`/don-hang/${resolvedOrderId}`}>{t("Thanh toán lại từ đơn hàng")}</Link> : null) : null}
               </div>
             </section>
           )}
@@ -234,6 +246,7 @@ function StatusIcon({ verdict }: { verdict: Exclude<Verdict, "loading"> }) {
         : verdict === "failed" || verdict === "cancelled" || verdict === "error"
           ? "is-err"
           : "";
+
   return (
     <span className={`kq-icon${tone ? ` ${tone}` : ""}`} aria-hidden="true">
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">

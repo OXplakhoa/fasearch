@@ -147,11 +147,15 @@ export function OrderDetailClient({ id }: { id: string }) {
     finally { busyRef.current = false; setCancelling(false); }
   }
 
+  const cashDue = order && order.sourcingQuoteId && (order.remainingCodAmount ?? 0) > 0 && order.paymentStatus !== "PAID"
+    ? (order.remainingCodAmount ?? order.totalAmount)
+    : (order?.totalAmount ?? 0);
+
   async function collectCash() {
     if (!order || !canCollect || busyRef.current) return;
-    const amount = cashAmount.trim() ? Number(cashAmount) : order.totalAmount;
+    const amount = cashAmount.trim() ? Number(cashAmount) : cashDue;
     if (reconcile && !cashNote.trim()) { setCashError(t("Nhập chứng từ đối soát (1–500 ký tự).")); return; }
-    if (!Number.isFinite(amount) || amount < order.totalAmount) { setCashError("Số tiền thực thu phải ít nhất bằng số tiền còn phải thu."); return; }
+    if (!Number.isFinite(amount) || amount < cashDue) { setCashError("Số tiền thực thu phải ít nhất bằng số tiền còn phải thu."); return; }
     busyRef.current = true; setCollecting(true); setCashError("");
     try { await recordCashCollection(id, amount, cashNote.trim() || null, reconcile); setCollectionRecorded(true); setCashOpen(false); toast.success("Đã ghi nhận thu tiền mặt."); void getOrder(id).then(setOrder).catch(() => {}); }
     catch (failure) { const message = failure instanceof OrderError ? failure.message : "Chưa xác định được kết quả ghi nhận thu tiền. Đối soát trước khi thử lại."; setCashError(message); toast.error(message); }
@@ -203,11 +207,11 @@ export function OrderDetailClient({ id }: { id: string }) {
       {collectionRecorded && !isPaid ? <p className="od-note" role="status">Đã ghi nhận thu tiền mặt. Có thể hoàn tất đơn.</p> : null}
       <div className="od-grid">
         <section className="od-card od-items" aria-label="Dòng hàng của đơn">
-          <div className="table-scroll table-cards" tabIndex={0}><table className="review-orders-table"><caption className="sr-only">Sản phẩm trong đơn</caption><thead><tr><th>Sản phẩm</th><th className="num">SL</th><th className="num">Đơn giá</th><th className="num">Giảm</th><th className="num">Tạm tính</th></tr></thead><tbody>{order.items.map((i) => {
+          <div className="table-scroll table-cards" tabIndex={0}><table className="review-orders-table"><caption className="sr-only">Sản phẩm trong đơn</caption><thead><tr><th>Sản phẩm</th><th className="num">SL</th><th className="num">Đơn giá</th><th className="num">Giảm</th><th className="num">Tạm tính</th></tr></thead><tbody>{order.items.map((i, idx) => {
             const lineTier = i.tierDiscountAmount ?? 0;
             const lineDiscount = lineTier + i.discountAmount;
-            return <tr key={i.skuId} className="has-thumb">
-            <td data-label=""><div className="od-item"><span className="od-thumb"><ProductImage src={i.imageUrl} alt={i.productName} /></span><span className="od-item-text"><span className="cell-main" title={i.productName}>{i.productName}</span><small className="cell-sub">SKU {i.skuId}{[i.color, i.size].filter(Boolean).length ? ` · ${[i.color, i.size].filter(Boolean).join(" · ")}` : ""}</small></span></div></td>
+            return <tr key={i.skuId ?? `sourcing-${idx}`} className="has-thumb">
+            <td data-label=""><div className="od-item"><span className="od-thumb"><ProductImage src={i.imageUrl} alt={i.productName} /></span><span className="od-item-text"><span className="cell-main" title={i.productName}>{i.productName}</span><small className="cell-sub">{i.skuId ? `SKU ${i.skuId}` : "Hàng tìm theo yêu cầu"}{[i.color, i.size].filter(Boolean).length ? ` · ${[i.color, i.size].filter(Boolean).join(" · ")}` : ""}</small></span></div></td>
             <td data-label="SL" className="num"><Num value={i.quantity} tone="blue" /></td>
             <td data-label="Đơn giá" className="num"><Num value={i.unitPrice} money tone="ink" /></td>
             <td data-label="Giảm" className="num"><Num value={lineDiscount > 0 ? -lineDiscount : 0} money tone="red" />{lineTier > 0 ? <small className="cell-sub">{t("Hạng thành viên")}: −{formatNumber(lineTier)}đ</small> : null}</td>
@@ -252,6 +256,10 @@ export function OrderDetailClient({ id }: { id: string }) {
               <div><dt>Phí giao hàng</dt><dd><Num value={order.shippingFee + (tier.shipping?.amount ?? 0)} money tone="ink" dimZero={false} /></dd></div>
               {tier.shipping ? <div><dt>{tier.shipping.label}</dt><dd><Num value={-tier.shipping.amount} money tone="red" /></dd></div> : null}
               <div className="od-total"><dt>Tổng cộng</dt><dd><Num value={order.totalAmount} money tone={isPaid ? "green" : "ink"} bold dimZero={false} /></dd></div>
+              {order.sourcingQuoteId ? <>
+                <div><dt>{t("Đã đặt cọc qua Stripe")}</dt><dd><Num value={order.depositPaidAmount ?? 0} money tone="green" dimZero={false} /></dd></div>
+                <div><dt>{t("Còn lại thu khi nhận hàng (COD)")}</dt><dd><Num value={order.remainingCodAmount ?? 0} money tone="ink" bold dimZero={false} /></dd></div>
+              </> : null}
             </dl>
           </section>
         </div>
@@ -281,7 +289,7 @@ export function OrderDetailClient({ id }: { id: string }) {
     <AdminModal open={cashOpen && !!order && canCollect} title={cashLabel} size="sm" busy={collecting} onClose={() => { if (!busyRef.current) setCashOpen(false); }}
       footer={<><button className="secondary" type="button" disabled={collecting} onClick={() => setCashOpen(false)}>Hủy</button><button className="primary" type="button" disabled={collecting} aria-busy={collecting} onClick={() => void collectCash()}>{collecting ? "Đang ghi nhận…" : reconcile || order?.totalAmount === 0 ? t("Ghi nhận") : "Xác nhận đã thu"}</button></>}>
 
-      {order ? <div className="catalog-field"><label htmlFor="cash-amount">Số tiền thực nhận (tối thiểu {formatNumber(order.totalAmount)} VND)</label><input id="cash-amount" className="catalog-input" type="number" min={order.totalAmount} step="0.01" value={cashAmount || String(order.totalAmount)} onChange={(e) => setCashAmount(e.target.value)} readOnly={reconcile || order.totalAmount === 0} disabled={collecting} /></div> : null}
+      {order ? <div className="catalog-field"><label htmlFor="cash-amount">Số tiền thực nhận (tối thiểu {formatNumber(cashDue)} VND)</label><input id="cash-amount" className="catalog-input" type="number" min={cashDue} step="0.01" value={cashAmount || String(cashDue)} onChange={(e) => setCashAmount(e.target.value)} readOnly={reconcile || cashDue === 0} disabled={collecting} /></div> : null}
       <div className="catalog-field"><label htmlFor="cash-note">{reconcile ? t("Chứng từ đối soát") : "Ghi chú (tùy chọn)"}</label><input id="cash-note" className="catalog-input" maxLength={reconcile ? 500 : 1000} required={reconcile} value={cashNote} onChange={(e) => setCashNote(e.target.value)} disabled={collecting} /></div>
       {cashError ? <p className="catalog-error" role="alert">{cashError}</p> : null}
     </AdminModal>

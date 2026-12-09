@@ -30,6 +30,7 @@ const NAV: { label: string | null; items: NavItem[] }[] = [
     items: [
       { href: "/quan-tri/pos", label: "Bán tại quầy", icon: "shopping-bag" },
       { href: "/quan-tri/don-hang", label: "Đơn hàng", icon: "shopping-bag", pending: true, perm: "ORDER_VIEW" },
+      { href: "/quan-tri/yeu-cau-tim-hang", label: "Tìm hàng & Báo giá", icon: "clipboard-list", perm: "SOURCING_HANDLE" },
       { href: "/quan-tri/doi-tra", label: "Trả hàng & hoàn tiền", icon: "arrow-down-to-line", perm: "RETURN_VIEW" },
       { href: "/quan-tri/khach-hang", label: "Khách hàng", icon: "users", perm: "CUSTOMER_VIEW" },
       { href: "/quan-tri/khuyen-mai", label: "Khuyến mãi", icon: "ticket-percent", perm: "PROMOTION_VIEW" },
@@ -238,7 +239,8 @@ export function AdminFrame({ children }: { children: React.ReactNode }) {
       ? Boolean(item.system || item.sysShared)
       : !item.system
         && (!isDemo || item.perm !== "AUDIT_VIEW")
-        && (!item.perm || hasPermission(role, permissions, item.perm))
+        && (!item.perm || hasPermission(role, permissions, item.perm)
+          || (item.href === "/quan-tri/yeu-cau-tim-hang" && hasPermission(role, permissions, "QUOTE_APPROVE")))
         && (!item.fallbackFor || !hasPermission(role, permissions, item.fallbackFor))
         && !missingRoutePermission(item.href, role, permissions)),
   }));

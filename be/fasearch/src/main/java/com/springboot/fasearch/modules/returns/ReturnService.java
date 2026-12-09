@@ -89,7 +89,11 @@ public class ReturnService {
     }
     private Invoice paid(Order o) {
         Invoice i=invoices.findByOrderId(o.getId()).orElseThrow(()->invalid("Đơn chưa có hóa đơn đã thanh toán."));
-        if (i.getStatus()!=PaymentStatus.PAID && i.getStatus()!=PaymentStatus.REFUNDED) throw invalid("Đơn chưa thanh toán.");
+        boolean sourcingDepositPaid = o.isSourcingOrder() && i.getStatus()==PaymentStatus.PENDING
+                && i.getTotalActualPaid()!=null && i.getTotalActualPaid().signum()>0;
+        if (i.getStatus()!=PaymentStatus.PAID && i.getStatus()!=PaymentStatus.REFUNDED && !sourcingDepositPaid) {
+            throw invalid("Đơn chưa thanh toán.");
+        }
         return i;
     }
     @Transactional

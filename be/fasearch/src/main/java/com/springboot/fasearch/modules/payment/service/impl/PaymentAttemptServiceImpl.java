@@ -37,14 +37,13 @@ import com.springboot.fasearch.modules.payment.service.interfaces.PaymentAttempt
 import com.springboot.fasearch.modules.khuyenmai.service.interfaces.CheckoutBenefitService;
 import com.springboot.fasearch.modules.loyalty.service.interfaces.LoyaltyService;
 import com.springboot.fasearch.modules.payment.entity.PaymentMethod;
+import com.springboot.fasearch.modules.payment.entity.PaymentPurpose;
+import com.springboot.fasearch.modules.sourcing.service.SourcingDepositService;
 import com.springboot.fasearch.modules.user.entity.Customer;
 import com.springboot.fasearch.modules.user.repository.UserRepository;
 import com.springboot.fasearch.security.SecurityUtils;
 
-import lombok.RequiredArgsConstructor;
-
 @Service
-@RequiredArgsConstructor
 public class PaymentAttemptServiceImpl implements PaymentAttemptService {
     private static final String RETRY_MARKER = "~r";
     private static final int MAX_BASE_KEY_LENGTH = 90;
@@ -59,6 +58,49 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
     private final CheckoutBenefitService checkoutBenefitService;
     private final LoyaltyService loyaltyService;
     private final com.springboot.fasearch.modules.order.service.impl.OrderStatusHistory statusHistory;
+    private final SourcingDepositService sourcingDepositService;
+
+    public PaymentAttemptServiceImpl(
+            PaymentAttemptRepository attemptRepository,
+            PaymentEventRepository eventRepository,
+            OrderRepository orderRepository,
+            UserRepository userRepository,
+            InvoiceRepository invoiceRepository,
+            PaymentMethodRepository paymentMethodRepository,
+            PaymentRepository paymentRepository,
+            CheckoutBenefitService checkoutBenefitService,
+            LoyaltyService loyaltyService,
+            com.springboot.fasearch.modules.order.service.impl.OrderStatusHistory statusHistory) {
+        this(attemptRepository, eventRepository, orderRepository, userRepository, invoiceRepository,
+                paymentMethodRepository, paymentRepository, checkoutBenefitService, loyaltyService,
+                statusHistory, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PaymentAttemptServiceImpl(
+            PaymentAttemptRepository attemptRepository,
+            PaymentEventRepository eventRepository,
+            OrderRepository orderRepository,
+            UserRepository userRepository,
+            InvoiceRepository invoiceRepository,
+            PaymentMethodRepository paymentMethodRepository,
+            PaymentRepository paymentRepository,
+            CheckoutBenefitService checkoutBenefitService,
+            LoyaltyService loyaltyService,
+            com.springboot.fasearch.modules.order.service.impl.OrderStatusHistory statusHistory,
+            SourcingDepositService sourcingDepositService) {
+        this.attemptRepository = attemptRepository;
+        this.eventRepository = eventRepository;
+        this.orderRepository = orderRepository;
+        this.userRepository = userRepository;
+        this.invoiceRepository = invoiceRepository;
+        this.paymentMethodRepository = paymentMethodRepository;
+        this.paymentRepository = paymentRepository;
+        this.checkoutBenefitService = checkoutBenefitService;
+        this.loyaltyService = loyaltyService;
+        this.statusHistory = statusHistory;
+        this.sourcingDepositService = sourcingDepositService;
+    }
 
     @Override
     @Transactional
@@ -149,8 +191,12 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
         Customer customer = currentCustomer();
         PaymentAttempt attempt = attemptRepository.findById(id)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy lần thanh toán."));
-        if (attempt.getOrder().getCustomer() == null
-                || !attempt.getOrder().getCustomer().getId().equals(customer.getId())) {
+        Customer owner = attempt.getOrder() != null
+                ? attempt.getOrder().getCustomer()
+                : (attempt.getSourcingQuote() != null && attempt.getSourcingQuote().getRequest() != null
+                        ? attempt.getSourcingQuote().getRequest().getCustomer()
+                        : null);
+        if (owner == null || !owner.getId().equals(customer.getId())) {
             throw new AppException(ErrorCode.FORBIDDEN);
         }
         return response(attempt);
@@ -244,6 +290,17 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
                     .processedAt(LocalDateTime.now()).build());
             return ProviderEventResult.ALREADY_CONFIRMED;
         }
+        if (attempt.getPaymentPurpose() == PaymentPurpose.SOURCING_DEPOSIT) {
+            if (sourcingDepositService == null) {
+                throw new AppException(ErrorCode.INTERNAL_SERVER_ERROR, "Dịch vụ đặt cọc tìm hàng chưa sẵn sàng.");
+            }
+            java.util.Optional<String> reviewReason = sourcingDepositService.settleDepositSuccess(
+                    attempt, command, this::nextInvoiceCode);
+            if (reviewReason.isPresent()) {
+                markReview(attempt, command, reviewReason.get());
+            }
+            return ProviderEventResult.APPLIED;
+        }
         Order order = orderRepository.findByIdForUpdate(attempt.getOrder().getId())
                 .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
         if (!OrderPaymentRules.acceptsProvider(order, attempt.getProvider())
@@ -277,15 +334,7 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
         } else {
             loyaltyService.settleLegacyEarn(order, totalAmount);
         }
-        invoiceRepository.lockInvoiceCodeGeneration(0x4641534541524348L);
-        String dateStr = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"));
-        String prefix = "HD-" + dateStr + "-";
-        long countToday = invoiceRepository.countByInvoiceCodeStartingWith(prefix) + 1;
-        String invoiceCode = String.format("%s%03d", prefix, countToday);
-        while (invoiceRepository.existsByInvoiceCode(invoiceCode)) {
-            countToday++;
-            invoiceCode = String.format("%s%03d", prefix, countToday);
-        }
+        String invoiceCode = nextInvoiceCode();
         BigDecimal vatAmount = com.springboot.fasearch.common.util.VatMath.includedIn(totalAmount);
         Invoice invoice = Invoice.builder()
                 .invoiceCode(invoiceCode)
@@ -325,6 +374,19 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
         return ProviderEventResult.APPLIED;
     }
 
+    private String nextInvoiceCode() {
+        invoiceRepository.lockInvoiceCodeGeneration(0x4641534541524348L);
+        String dateStr = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"));
+        String prefix = "HD-" + dateStr + "-";
+        long countToday = invoiceRepository.countByInvoiceCodeStartingWith(prefix) + 1;
+        String invoiceCode = String.format("%s%03d", prefix, countToday);
+        while (invoiceRepository.existsByInvoiceCode(invoiceCode)) {
+            countToday++;
+            invoiceCode = String.format("%s%03d", prefix, countToday);
+        }
+        return invoiceCode;
+    }
+
     private BigDecimal totalActualPaid(Invoice invoice) {
         return invoice.getTotalActualPaid() == null ? BigDecimal.ZERO : invoice.getTotalActualPaid();
     }
@@ -346,10 +408,27 @@ public class PaymentAttemptServiceImpl implements PaymentAttemptService {
     }
 
     private PaymentAttemptRes response(PaymentAttempt attempt) {
-        return PaymentAttemptRes.builder().id(attempt.getId()).orderId(attempt.getOrder().getId())
-                .provider(attempt.getProvider()).status(attempt.getStatus()).amount(attempt.getAmount())
-                .currency(attempt.getCurrency()).providerReference(attempt.getProviderReference())
+        Long orderId = attempt.getOrder() != null ? attempt.getOrder().getId() : null;
+        Long quoteId = attempt.getSourcingQuote() != null ? attempt.getSourcingQuote().getId() : null;
+        Long requestId = attempt.getSourcingQuote() != null && attempt.getSourcingQuote().getRequest() != null
+                ? attempt.getSourcingQuote().getRequest().getId() : null;
+        String requestCode = attempt.getSourcingQuote() != null && attempt.getSourcingQuote().getRequest() != null
+                ? attempt.getSourcingQuote().getRequest().getRequestCode() : null;
+        return PaymentAttemptRes.builder()
+                .id(attempt.getId())
+                .orderId(orderId)
+                .purpose(attempt.getPaymentPurpose() != null ? attempt.getPaymentPurpose() : PaymentPurpose.ORDER)
+                .sourcingQuoteId(quoteId)
+                .sourcingRequestId(requestId)
+                .sourcingRequestCode(requestCode)
+                .provider(attempt.getProvider())
+                .status(attempt.getStatus())
+                .amount(attempt.getAmount())
+                .currency(attempt.getCurrency())
+                .providerReference(attempt.getProviderReference())
                 .checkoutUrl(attempt.getProviderCheckoutUrl())
-                .createdAt(attempt.getCreatedAt()).expiresAt(attempt.getExpiresAt()).build();
+                .createdAt(attempt.getCreatedAt())
+                .expiresAt(attempt.getExpiresAt())
+                .build();
     }
 }

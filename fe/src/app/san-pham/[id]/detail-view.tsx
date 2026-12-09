@@ -42,6 +42,8 @@ import { RelatedRail } from "./related-rail";
 import { CatalogPhoto } from "@/components/ui/catalog-photo";
 import { PDP_IMAGE_SIZES } from "@/lib/catalog-image";
 import { flyToCart } from "@/lib/fly-to-cart";
+import { SourcingRequestModal } from "@/components/sourcing/sourcing-request-modal";
+import { readSourcingDraft } from "@/lib/sourcing";
 import "@/components/customer-catalog/catalog.css";
 import "./engage.css";
 
@@ -728,6 +730,16 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
   const [addNotice, setAddNotice] = useState("");
   const [addError, setAddError] = useState("");
   const [stockAlert, setStockAlert] = useState("");
+  const [sourcingOpen, setSourcingOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const path = `/san-pham/${id}`;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("sourcing") !== "1" && !readSourcingDraft(window.sessionStorage, path)) return;
+    const rafId = requestAnimationFrame(() => setSourcingOpen(true));
+    return () => cancelAnimationFrame(rafId);
+  }, [id]);
   const { cart, authState, refresh, setCart } = useCustomerCart();
   const localMode = authState === "demo" ? "demo" : "guest";
   const guestLines = useCart(localMode);
@@ -1295,6 +1307,9 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
               <div className="pdActions">
                 <FavoriteHeart productId={product.id} label size={18} />
                 <ShareButton title={product.name} price={formatVnd(price)} />
+                <button type="button" className="src-trigger-btn is-accent" onClick={() => setSourcingOpen(true)}>
+                  {t("Gửi yêu cầu tìm hàng")}
+                </button>
               </div>
 
               <div className="cat-disclosures">
@@ -1350,6 +1365,15 @@ export function DetailView({ id, initialProduct }: { id: string; initialProduct:
           </div>
         ) : null}
         <ActionToastHost lift={showBuyBar} />
+        {product ? (
+          <SourcingRequestModal
+            open={sourcingOpen}
+            onClose={() => setSourcingOpen(false)}
+            sourceProductId={product.id}
+            initialDescription={product.name}
+            returnPath={`/san-pham/${product.id}`}
+          />
+        ) : null}
         <ImageDialog
           viewer={viewer}
           motionOK={motionOK}

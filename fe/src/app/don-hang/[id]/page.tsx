@@ -40,6 +40,8 @@ function clientImageUrl(url?: string | null): string | null {
   const trimmed = url.trim();
   const m = trimmed.match(/^\/api\/v1\/products\/images\/(.+)$/);
   if (m) return `/api/catalog/product-images/${m[1]}`;
+  const s = trimmed.match(/^\/api\/v1\/sourcing\/images\/(.+)$/);
+  if (s) return `/api/sourcing/images/${s[1]}`;
   return trimmed;
 }
 
@@ -242,7 +244,13 @@ export default function OrderDetailPage() {
                     <p className={ac.lead}>{t("Đặt lúc:")}{" "}{dateText(order.createdAt, t)} · <span className={ac.chip}>{t.text(orderStatusText(order.status))}</span></p>
                   </div>
                   <div className={ac.actions}>
-                    <BuyAgain orderId={order.orderId} items={order.items} />
+                    {order.sourcingRequestId ? (
+                      <Link className={ac.secondary} href={`/tai-khoan/yeu-cau-tim-hang/${order.sourcingRequestId}`}>
+                        {t("Xem yêu cầu tìm hàng")}
+                      </Link>
+                    ) : (
+                      <BuyAgain orderId={order.orderId} items={order.items.filter((i): i is typeof i & { skuId: number } => i.skuId !== null)} />
+                    )}
                   </div>
                 </section>
 
@@ -255,7 +263,7 @@ export default function OrderDetailPage() {
                     {order.items.map((line, index) => {
                       const img = clientImageUrl(line.imageUrl);
                       return (
-                        <li key={line.skuId} className={ac.itemRow}>
+                        <li key={line.skuId ?? `sourcing-${index}`} className={ac.itemRow}>
                           <span style={{ display: "flex", gap: 12, minWidth: 0 }}>
                             {line.productId ? (
                               <Link href={`/san-pham/${line.productId}`} tabIndex={-1} aria-hidden="true" style={{ flex: "none" }}>
@@ -341,6 +349,12 @@ export default function OrderDetailPage() {
                     <li><span>{t("Phí giao hàng")}</span><PriceTag value={order.shippingFee + (tier.shipping?.amount ?? 0)} /></li>
                     {tier.shipping ? <li><span>{tier.shipping.label}</span><span>−{tier.shipping.amount.toLocaleString("vi-VN")}đ</span></li> : null}
                     <li><span><strong>{t("Tổng cộng")}</strong></span><PriceTag value={order.totalAmount} /></li>
+                    {order.sourcingQuoteId ? (
+                      <>
+                        <li><span>{t("Đã đặt cọc qua Stripe")}</span><PriceTag value={order.depositPaidAmount ?? 0} /></li>
+                        <li><span><strong>{t("Còn lại thu khi nhận hàng (COD)")}</strong></span><PriceTag value={order.remainingCodAmount ?? 0} /></li>
+                      </>
+                    ) : null}
                                       <li className={ac.vatRow}><span>{t("Đã bao gồm VAT 10%")}</span><span>{order.vatAmount.toLocaleString("vi-VN")}đ</span></li>
                   </ul>
                   {partialRefund ? <p className={ac.meta}>{t("Đã hoàn một phần · Đã hoàn")}{" "}{(order.refundedAmount ?? 0).toLocaleString("vi-VN")}{t("đ / Đã trả")}{" "}{(order.paidAmount ?? 0).toLocaleString("vi-VN")}đ</p> : order.paymentStatus === "REFUNDED" ? <p className={ac.meta}>{t("Đã hoàn tiền")}{order.paymentMethod ? ` · ${paidMethodName(order.paymentMethod, t)}` : ""}</p> : paid ? (
@@ -376,7 +390,9 @@ export default function OrderDetailPage() {
                   ) : null}
                 </section>
 
-                <ReturnSection orderId={order.orderId} items={order.items} status={order.status} refundMethod={order.paymentMethod} />
+                {!order.sourcingQuoteId ? (
+                  <ReturnSection orderId={order.orderId} items={order.items.filter((i): i is typeof i & { skuId: number } => i.skuId !== null)} status={order.status} refundMethod={order.paymentMethod} />
+                ) : null}
 
                 {cancellable ? (
                   <section className={ac.card} aria-labelledby="order-cancel">

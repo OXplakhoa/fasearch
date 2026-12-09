@@ -25,6 +25,7 @@ export function isAccountNavActive(pathname: string, href: string): boolean {
 
 export const ACCOUNT_NAV: Array<{ href: string; label: string; icon: UiIcon }> = [
   { href: "/don-hang", label: "Đơn hàng", icon: "bag" },
+  { href: "/tai-khoan/yeu-cau-tim-hang", label: "Yêu cầu tìm hàng", icon: "search" },
   { href: "/yeu-thich", label: "Sản phẩm yêu thích", icon: "heart" },
   { href: "/lich-su-ai", label: "Lịch sử tìm kiếm AI", icon: "camera" },
   { href: "/voucher", label: "Voucher của tôi", icon: "ticket" },

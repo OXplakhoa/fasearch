@@ -36,6 +36,7 @@ const TITLES: Record<string, string> = {
   "/tai-khoan/diem-thuong": "Điểm thưởng & hạng",
   "/tai-khoan/bao-mat": "Bảo mật tài khoản",
   "/tai-khoan/dia-chi": "Địa chỉ nhận hàng",
+  "/tai-khoan/yeu-cau-tim-hang": "Yêu cầu tìm hàng",
   "/don-hang": "Đơn hàng của bạn",
   "/yeu-thich": "Sản phẩm yêu thích",
   "/lich-su-ai": "Lịch sử tìm kiếm AI",
@@ -45,6 +46,9 @@ const TITLES: Record<string, string> = {
 // Order detail sits one level under the order list in the breadcrumb.
 function parentFor(pathname: string): { href: string; label: string } | null {
   if (pathname.startsWith("/don-hang/")) return { href: "/don-hang", label: "Đơn hàng" };
+  if (pathname.startsWith("/tai-khoan/yeu-cau-tim-hang/")) {
+    return { href: "/tai-khoan/yeu-cau-tim-hang", label: "Yêu cầu tìm hàng" };
+  }
   return null;
 }
 
@@ -54,6 +58,7 @@ function titleFor(pathname: string, t: Translator): string {
     .filter((key) => key !== "/tai-khoan" && pathname.startsWith(`${key}/`))
     .sort((a, b) => b.length - a.length)[0];
   if (pathname.startsWith("/don-hang/")) return "Chi tiết đơn hàng";
+  if (pathname.startsWith("/tai-khoan/yeu-cau-tim-hang/")) return "Chi tiết yêu cầu tìm hàng";
   return prefix ? TITLES[prefix] : t("Tài khoản của tôi");
 }
 

@@ -15,6 +15,8 @@ import { useT } from "@/i18n/provider";
 import { ProductCard } from "@/components/storefront/product-card";
 import { CatalogPhoto } from "@/components/ui/catalog-photo";
 import { Icon } from "@/components/ui/icon";
+import { SourcingRequestModal } from "@/components/sourcing/sourcing-request-modal";
+import { readSourcingDraft } from "@/lib/sourcing";
 import {
   AiGuestLimitBanner,
   AiReferenceThumb,
@@ -92,6 +94,15 @@ export function HomeAiSearch({ photos }: { photos: HomeFeedProduct[] }) {
   const [slowWait, setSlowWait] = useState(false);
   const [state, setState] = useState<HomeSearchState>({ kind: "idle" });
   const [lastSearch, setLastSearch] = useState<LastSearch>(null);
+  const [sourcingOpen, setSourcingOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("sourcing") !== "1" && !readSourcingDraft(window.sessionStorage, "/")) return;
+    const id = requestAnimationFrame(() => setSourcingOpen(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   const generationRef = useRef(0);
   const opRef = useRef<number | null>(null);
@@ -516,13 +527,22 @@ export function HomeAiSearch({ photos }: { photos: HomeFeedProduct[] }) {
         <div className="hmAiEmpty">
           <strong>{t("Không có kết quả")}</strong>
           <p>{t("Thử đổi mô tả hoặc ảnh.")}</p>
-          <button
-            className="hmAiRetryBtn"
-            type="button"
-            onClick={() => queryRef.current?.focus()}
-          >
-            {t("Sửa tìm kiếm")}
-          </button>
+          <div style={{ display: "flex", gap: "10px", justifyContent: "center", flexWrap: "wrap", marginTop: "8px" }}>
+            <button
+              className="hmAiRetryBtn"
+              type="button"
+              onClick={() => queryRef.current?.focus()}
+            >
+              {t("Sửa tìm kiếm")}
+            </button>
+            <button
+              type="button"
+              className="src-trigger-btn is-accent"
+              onClick={() => setSourcingOpen(true)}
+            >
+              {t("Gửi yêu cầu tìm hàng")}
+            </button>
+          </div>
         </div>
       );
     }
@@ -808,6 +828,13 @@ export function HomeAiSearch({ photos }: { photos: HomeFeedProduct[] }) {
             </div>
 
             <div className="hmAiResultsTools" data-refining={busy}>
+              <button
+                type="button"
+                className="src-trigger-btn is-accent"
+                onClick={() => setSourcingOpen(true)}
+              >
+                {t("Gửi yêu cầu tìm hàng")}
+              </button>
               {visibleHits.length > 0 ? (
                 shown?.mode === "image" ? (
                   <button
@@ -844,6 +871,13 @@ export function HomeAiSearch({ photos }: { photos: HomeFeedProduct[] }) {
           {renderResultsBody()}
         </div>
       ) : null}
+      <SourcingRequestModal
+        open={sourcingOpen}
+        onClose={() => setSourcingOpen(false)}
+        initialDescription={query.trim()}
+        initialPhoto={file && previewUrl ? { file, previewUrl, crop: null } : null}
+        returnPath="/"
+      />
     </>
   );
 }

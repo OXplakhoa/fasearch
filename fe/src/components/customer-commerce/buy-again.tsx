@@ -4,12 +4,12 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import ac from "@/components/account/account-cards.module.css";
 import { useT } from "@/i18n/provider";
-import { CART_SKU_UNAVAILABLE_CODE, CommerceError, type CustomerOrderItem } from "@/lib/customer-commerce";
+import { CART_SKU_UNAVAILABLE_CODE, CommerceError } from "@/lib/customer-commerce";
 import { addCustomerCartItem, fetchCustomerOrder } from "@/lib/customer-commerce-client";
 import { isStockShortageFailure, remainingForSku } from "@/lib/pdp-cart-stock";
 import { refreshCustomerCart, setCustomerCart } from "./customer-cart-provider";
 
-type Line = Pick<CustomerOrderItem, "skuId" | "quantity">;
+type Line = { skuId: number | null; quantity: number };
 type Result = { added: number; skipped: number; interrupted: boolean };
 
 function unavailable(failure: unknown) {
@@ -17,7 +17,7 @@ function unavailable(failure: unknown) {
     (failure.code === CART_SKU_UNAVAILABLE_CODE || failure.status === 404);
 }
 
-async function addLine({ skuId, quantity }: Line, record: (quantity: number) => void) {
+async function addLine({ skuId, quantity }: { skuId: number; quantity: number }, record: (quantity: number) => void) {
   const requested = Math.min(quantity, 999);
   const add = async (amount: number) => {
     const cart = await addCustomerCartItem(skuId, amount);
@@ -52,7 +52,7 @@ export function BuyAgain({ orderId, items }: { orderId: number; items?: Line[] }
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const running = useRef(false);
-  if (items?.length === 0) return null;
+  if (items?.length === 0 || (items && items.every((i) => i.skuId == null))) return null;
 
   async function reorder() {
     if (running.current) return;
@@ -68,8 +68,12 @@ export function BuyAgain({ orderId, items }: { orderId: number; items?: Line[] }
     try {
       const lines = items ?? (await fetchCustomerOrder(String(orderId))).items;
       for (const line of lines) {
+        if (line.skuId == null) {
+          outcome.skipped += line.quantity;
+          continue;
+        }
         let added = 0;
-        await addLine(line, (quantity) => { added += quantity; outcome.added += quantity; });
+        await addLine({ skuId: line.skuId, quantity: line.quantity }, (quantity) => { added += quantity; outcome.added += quantity; });
         outcome.skipped += line.quantity - added;
       }
     } catch {

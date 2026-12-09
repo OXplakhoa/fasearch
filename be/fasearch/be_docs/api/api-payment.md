@@ -251,7 +251,7 @@ Gửi `quoteFingerprint` cho lần thu tiền đầu tiên của mọi nháp POS
 
 - **Endpoint:** `GET /api/v1/payments/attempts/{id}`
 - **Quyền hạn:** `CUSTOMER` (chỉ lượt thanh toán của mình)
-- **Mô tả:** Xem trạng thái một lượt thanh toán, cùng dạng `result` như mục 4.
+- **Mô tả:** Xem trạng thái một lượt thanh toán, cùng dạng `result` như mục 4. Với lượt đặt cọc tìm hàng (`purpose = "SOURCING_DEPOSIT"`), `orderId` là `null` cho tới khi webhook Stripe xác nhận thành công và tạo đơn hàng; khi đó `orderId` mang ID đơn vừa tạo và kèm `sourcingQuoteId`, `sourcingRequestId`, `sourcingRequestCode`.
 
 ### Request Parameters
 
@@ -346,7 +346,7 @@ Khi không tìm thấy attempt, service ghi đè thông báo thành `Không tìm
 - **Endpoint:** `POST /api/v1/payments/stripe/webhook`
 - **Quyền hạn:** `PUBLIC` (Server-to-Server từ Stripe, xác thực bằng header `Stripe-Signature`)
 - Trong thời gian khôi phục cơ sở dữ liệu, endpoint trả `503 RESTORE_MAINTENANCE` với `Retry-After: 10`. [Quy trình khôi phục](api-system.md#3-khôi-phục), [Stripe webhook retries](https://docs.stripe.com/webhooks#automatic-retries).
-- **Mô tả:** Nhận sự kiện Stripe đã ký (HMAC-SHA256, lệch giờ tối đa 300 giây). Chỉ xử lý `checkout.session.completed` (khi `payment_status = paid`), `async_payment_succeeded`, `async_payment_failed`, `expired`; kiểm tra khớp số tiền / tiền tệ. `PAID` chỉ được ghi nhận từ sự kiện đã xác thực này, không từ trang redirect.
+- **Mô tả:** Nhận sự kiện Stripe đã ký (HMAC-SHA256, lệch giờ tối đa 300 giây). Chỉ xử lý `checkout.session.completed` (khi `payment_status = paid`), `async_payment_succeeded`, `async_payment_failed`, `expired`; kiểm tra khớp số tiền / tiền tệ. `PAID` chỉ được ghi nhận từ sự kiện đã xác thực này, không từ trang redirect. Với lượt `purpose = SOURCING_DEPOSIT` ([api-sourcing.md](./api-sourcing.md)), webhook thành công sẽ chuyển Sourcing Request + Quote sang `ACCEPTED` và tạo một `Order` (`CONFIRMED`, đã ghi nhận tiền cọc Stripe và phần còn lại thu COD khi giao hàng); xử lý webhook lặp lại theo nguyên tắc idempotent, không tạo đơn trùng.
 
 ### Request Body
 Payload sự kiện Stripe nguyên bản (raw JSON), bắt buộc. Header `Stripe-Signature` kiểu String không bắt buộc ở binding nhưng cần hợp lệ để xác thực.

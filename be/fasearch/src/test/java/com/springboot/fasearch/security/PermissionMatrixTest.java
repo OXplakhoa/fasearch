@@ -235,6 +235,27 @@ class PermissionMatrixTest {
         put("GET /api/v1/admin/trash/accounts", Rule.systemAdmin());
         put("POST /api/v1/admin/trash/accounts/{id}/restore", Rule.systemAdmin());
 
+        // ---- Tìm hàng & Báo giá (Sourcing)
+        put("POST /api/v1/sourcing/images", Rule.shared(Permission.SOURCING_HANDLE, Permission.QUOTE_APPROVE));
+        put("GET /api/v1/sourcing/images/{fileName}", Rule.shared(Permission.SOURCING_HANDLE, Permission.QUOTE_APPROVE, Permission.ORDER_VIEW));
+        for (String k : List.of("POST /api/v1/sourcing/requests", "GET /api/v1/sourcing/requests",
+                "GET /api/v1/sourcing/requests/{id}", "POST /api/v1/sourcing/requests/{id}/messages",
+                "POST /api/v1/sourcing/requests/{id}/cancel",
+                "POST /api/v1/sourcing/requests/{id}/quotes/{quoteId}/accept",
+                "POST /api/v1/sourcing/requests/{id}/quotes/{quoteId}/decline")) {
+            put(k, Rule.customer());
+        }
+        put("GET /api/v1/admin/sourcing/requests", Rule.any(Permission.SOURCING_HANDLE, Permission.QUOTE_APPROVE));
+        put("GET /api/v1/admin/sourcing/requests/{id}", Rule.any(Permission.SOURCING_HANDLE, Permission.QUOTE_APPROVE));
+        put("POST /api/v1/admin/sourcing/requests/{id}/messages", Rule.all(Permission.SOURCING_HANDLE));
+        put("POST /api/v1/admin/sourcing/requests/{id}/close", Rule.all(Permission.SOURCING_HANDLE));
+        put("POST /api/v1/admin/sourcing/requests/{id}/mark-ordered", Rule.all(Permission.SOURCING_HANDLE));
+        put("POST /api/v1/admin/sourcing/requests/{id}/quotes", Rule.all(Permission.SOURCING_HANDLE));
+        put("PUT /api/v1/admin/sourcing/quotes/{quoteId}", Rule.all(Permission.SOURCING_HANDLE));
+        put("POST /api/v1/admin/sourcing/quotes/{quoteId}/approve", Rule.all(Permission.QUOTE_APPROVE));
+        put("GET /api/v1/admin/sourcing/settings", Rule.any(Permission.SOURCING_HANDLE, Permission.QUOTE_APPROVE));
+        put("PUT /api/v1/admin/sourcing/settings", Rule.ownerOnly());
+
         // ---- Vai trò nhân viên (PERM_ROLE_MANAGE, mặc định chỉ OWNER)
         put("GET /api/v1/auth/roles/permissions-catalog", Rule.all(Permission.ROLE_MANAGE));
         put("GET /api/v1/auth/roles", Rule.all(Permission.ROLE_MANAGE));

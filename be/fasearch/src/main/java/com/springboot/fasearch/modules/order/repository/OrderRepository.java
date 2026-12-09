@@ -51,4 +51,10 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from Order o where o.id = :id and o.customer.id = :customerId")
     Optional<Order> findOwnedByIdForUpdate(@Param("id") Long id, @Param("customerId") Long customerId);
+
+    Optional<Order> findBySourcingRequestId(Long sourcingRequestId);
+
+    boolean existsBySourcingRequestId(Long sourcingRequestId);
+
+    boolean existsBySourcingQuoteId(Long sourcingQuoteId);
 }

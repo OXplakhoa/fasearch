@@ -39,6 +39,7 @@ const ROUTE_PERMISSIONS: Array<{ pattern: RegExp; perm: PermissionCode }> = [
   { pattern: /^\/quan-tri\/danh-gia(\/|$)/, perm: "REVIEW_MODERATE" },
   { pattern: /^\/quan-tri\/pos(\/|$)/, perm: "POS_USE" },
   { pattern: /^\/quan-tri\/don-hang(\/|$)/, perm: "ORDER_VIEW" },
+  { pattern: /^\/quan-tri\/yeu-cau-tim-hang(\/|$)/, perm: "SOURCING_HANDLE" },
   { pattern: /^\/quan-tri\/khach-hang\/moi(\/|$)/, perm: "CUSTOMER_CREATE" },
   { pattern: /^\/quan-tri\/khach-hang(\/|$)/, perm: "CUSTOMER_VIEW" },
   { pattern: /^\/quan-tri\/khuyen-mai(\/|$)/, perm: "PROMOTION_VIEW" },
@@ -78,6 +79,7 @@ export function missingRoutePermission(pathname: string, role: string | null, pe
   const can = (code: PermissionCode) => hasPermission(role, permissions, code);
   const required = routePermission(pathname);
   if (/^\/quan-tri\/danh-muc(\/|$)/.test(pathname) && can("CATEGORY_MANAGE")) return null;
+  if (/^\/quan-tri\/yeu-cau-tim-hang(\/|$)/.test(pathname) && (can("SOURCING_HANDLE") || can("QUOTE_APPROVE"))) return null;
   if (required && !can(required)) return required;
   if ((required === "INVENTORY_RECEIPT_CREATE" || required === "STOCKTAKE_CREATE") && !can("INVENTORY_VIEW")) return "INVENTORY_VIEW";
   if (/^\/quan-tri\/in-tem(\/|$)/.test(pathname) && !can("INVENTORY_VIEW")) return "INVENTORY_VIEW";

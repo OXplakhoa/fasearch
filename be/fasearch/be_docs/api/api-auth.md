@@ -665,7 +665,7 @@ Danh mục mã quyền (nhóm → mã: nhãn):
 | Sản phẩm | `REVIEW_MODERATE` | Xem, ẩn/hiện và phản hồi đánh giá |
 | Sản phẩm | `CATALOG_ENRICH_REVIEW` | Duyệt làm giàu danh mục (chưa gắn endpoint) |
 | Sản phẩm | `TRANSLATION_EDIT` | Sửa bản dịch sản phẩm (chưa gắn endpoint) |
-| Tìm hàng & Báo giá | `SOURCING_HANDLE` / `QUOTE_APPROVE` | Xử lý yêu cầu tìm hàng / Duyệt báo giá (chưa gắn endpoint) |
+| Tìm hàng & Báo giá | `SOURCING_HANDLE` / `QUOTE_APPROVE` | Xử lý yêu cầu tìm hàng / Duyệt báo giá ([api-sourcing.md](./api-sourcing.md)) |
 | Kho | `INVENTORY_VIEW` | Xem tồn kho, phiếu và kiểm kê |
 | Kho | `INVENTORY_RECEIPT_CREATE` | Tạo phiếu nhập, phiếu xuất |
 | Kho | `STOCKTAKE_CREATE` | Tạo phiếu kiểm kê |

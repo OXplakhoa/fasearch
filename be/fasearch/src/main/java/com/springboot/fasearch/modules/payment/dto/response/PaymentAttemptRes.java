@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 
 import com.springboot.fasearch.modules.payment.entity.PaymentAttemptStatus;
 import com.springboot.fasearch.modules.payment.entity.PaymentProvider;
+import com.springboot.fasearch.modules.payment.entity.PaymentPurpose;
 
 import lombok.Builder;
 import lombok.Getter;
@@ -14,6 +15,10 @@ import lombok.Getter;
 public class PaymentAttemptRes {
     private Long id;
     private Long orderId;
+    private PaymentPurpose purpose;
+    private Long sourcingQuoteId;
+    private Long sourcingRequestId;
+    private String sourcingRequestCode;
     private PaymentProvider provider;
     private PaymentAttemptStatus status;
     private BigDecimal amount;

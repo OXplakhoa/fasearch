@@ -250,7 +250,12 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         Invoice previousInvoice = invoiceRepository.findByOrderId(order.getId()).orElse(null);
-        if (previousInvoice != null) {
+        boolean sourcingRemainderCod = order.isSourcingOrder()
+                && previousInvoice != null
+                && previousInvoice.getStatus() == PaymentStatus.PENDING
+                && order.getRemainingCodAmount() != null
+                && order.getRemainingCodAmount().signum() > 0;
+        if (previousInvoice != null && !sourcingRemainderCod) {
             if (posOrder && order.getStatus() == OrderStatus.COMPLETED
                     && previousInvoice.getStatus() == PaymentStatus.PAID && order.getLoyaltyQuoteFingerprint() != null) {
                 if (!matchesPosReplay(req, order, previousInvoice, requestedPoints)) {
@@ -305,12 +310,37 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         BigDecimal totalAmount = requireRecordedTotal(order);
+        BigDecimal payableNow = sourcingRemainderCod ? order.getRemainingCodAmount() : totalAmount;
         BigDecimal cashReceived = req.getAmountPaid().setScale(2, RoundingMode.HALF_UP);
-        if (req.getAmountPaid().compareTo(totalAmount) < 0) {
+        if (req.getAmountPaid().compareTo(payableNow) < 0) {
             throw new AppException(ErrorCode.PAYMENT_AMOUNT_INSUFFICIENT);
         }
-        if (totalAmount.signum() == 0 && cashReceived.signum() != 0) {
+        if (payableNow.signum() == 0 && cashReceived.signum() != 0) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn không phải thu cần ghi nhận số tiền bằng 0.");
+        }
+
+        if (sourcingRemainderCod) {
+            previousInvoice.setEmployee(employee);
+            previousInvoice.setTotalActualPaid(totalAmount);
+            previousInvoice.setVatAmount(com.springboot.fasearch.common.util.VatMath.includedIn(totalAmount));
+            BigDecimal priorCash = previousInvoice.getCashReceived() == null ? BigDecimal.ZERO : previousInvoice.getCashReceived();
+            previousInvoice.setCashReceived(priorCash.add(cashReceived));
+            previousInvoice.setCashChange(cashReceived.subtract(payableNow).setScale(2, RoundingMode.HALF_UP));
+            previousInvoice.setStatus(PaymentStatus.PAID);
+            if (req.getNote() != null && !req.getNote().isBlank()) {
+                previousInvoice.setNote((previousInvoice.getNote() == null ? "" : previousInvoice.getNote() + " | ") + req.getNote().trim());
+            }
+            Invoice savedInvoice = invoiceRepository.save(previousInvoice);
+            Payment codPayment = Payment.builder()
+                    .invoice(savedInvoice)
+                    .paymentMethod(paymentMethod)
+                    .amount(payableNow)
+                    .transactionCode("TXN-" + savedInvoice.getInvoiceCode() + "-COD")
+                    .status(PaymentStatus.PAID)
+                    .note(req.getNote())
+                    .build();
+            paymentRepository.save(codPayment);
+            return new PaymentResult(invoiceResponse(savedInvoice, order), false);
         }
 
         // Keep voucher/customer locks ahead of SKU locks and invoice number allocation.

@@ -188,4 +188,34 @@ public class Order {
     @Column(name = "shipping_method")
     private String shippingMethod;
 
+    @Column(name = "sourcing_request_id")
+    private Long sourcingRequestId;
+
+    @Column(name = "sourcing_quote_id")
+    private Long sourcingQuoteId;
+
+    @Column(name = "deposit_paid_amount", precision = 15, scale = 2, nullable = false)
+    @Builder.Default
+    private BigDecimal depositPaidAmount = BigDecimal.ZERO;
+
+    @Column(name = "remaining_cod_amount", precision = 15, scale = 2, nullable = false)
+    @Builder.Default
+    private BigDecimal remainingCodAmount = BigDecimal.ZERO;
+
+    @Column(name = "sourcing_item_name", length = 255)
+    private String sourcingItemName;
+
+    @Column(name = "sourcing_item_image", length = 500)
+    private String sourcingItemImage;
+
+    @Column(name = "sourcing_chosen_color", length = 100)
+    private String sourcingChosenColor;
+
+    @Column(name = "sourcing_chosen_size", length = 100)
+    private String sourcingChosenSize;
+
+    public boolean isSourcingOrder() {
+        return sourcingQuoteId != null;
+    }
+
 }

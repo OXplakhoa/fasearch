@@ -120,6 +120,12 @@ public class SecurityConfig {
                                 .hasAuthority(Permission.ROLE_MANAGE.authority())
 
                         // 3. Nhóm quyền nghiệp vụ cửa hàng: kiểm tra theo PERM_* (OWNER có toàn bộ; SYSTEM_ADMIN bị chặn 403)
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/admin/sourcing/settings")
+                                .hasRole(RoleType.OWNER.name())
+                        .requestMatchers("/api/v1/admin/sourcing/**")
+                                .hasAnyAuthority(
+                                        Permission.SOURCING_HANDLE.authority(),
+                                        Permission.QUOTE_APPROVE.authority())
                         .requestMatchers("/api/v1/khuyen-mai", "/api/v1/khuyen-mai/**")
                                 .hasAnyAuthority(Permission.PROMOTION_VIEW.authority(), Permission.PROMOTION_MANAGE.authority())
                         .requestMatchers("/api/v1/admin/**")
@@ -183,6 +189,20 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/payments/attempts/**").hasRole(RoleType.CUSTOMER.name())
                         .requestMatchers("/api/v1/payments/stripe/checkout", "/api/v1/payments/vnpay/checkout")
                                 .hasRole(RoleType.CUSTOMER.name())
+
+                        // 7. Yêu cầu tìm hàng & Báo giá
+                        .requestMatchers(HttpMethod.POST, "/api/v1/sourcing/images")
+                                .hasAnyAuthority(
+                                        customerRole,
+                                        Permission.SOURCING_HANDLE.authority(),
+                                        Permission.QUOTE_APPROVE.authority())
+                        .requestMatchers(HttpMethod.GET, "/api/v1/sourcing/images/**")
+                                .hasAnyAuthority(
+                                        customerRole,
+                                        Permission.SOURCING_HANDLE.authority(),
+                                        Permission.QUOTE_APPROVE.authority(),
+                                        Permission.ORDER_VIEW.authority())
+                        .requestMatchers("/api/v1/sourcing/**").hasRole(RoleType.CUSTOMER.name())
 
                         // Mọi endpoint còn lại bắt buộc phải xác thực
                         .anyRequest().authenticated())
