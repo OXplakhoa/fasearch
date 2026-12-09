@@ -48,6 +48,21 @@
 {"id": "t048", "type": "text", "query": "デニムジーンズ", "lang": "ja", "notes": "japanese; denim jeans"}
 {"id": "t049", "type": "text", "query": "ストライプシャツ", "lang": "ja", "notes": "japanese; striped shirt"}
 {"id": "t050", "type": "text", "query": "ニット帽", "lang": "ja", "notes": "japanese; knit beanie"}
+{"id": "t051", "type": "text", "query": "花柄のワンピース", "lang": "ja", "notes": "japanese; floral dress"}
+{"id": "t052", "type": "text", "query": "メンズ ダウンジャケット", "lang": "ja", "notes": "japanese; men's down jacket"}
+{"id": "t053", "type": "text", "query": "レディース 赤いバッグ", "lang": "ja", "notes": "japanese; women's red bag"}
+{"id": "t054", "type": "text", "query": "ベージュのチノパン", "lang": "ja", "notes": "japanese; beige chinos"}
+{"id": "t055", "type": "text", "query": "厚底サンダル", "lang": "ja", "notes": "japanese; platform sandals"}
+{"id": "t056", "type": "text", "query": "オーバーサイズのTシャツ", "lang": "ja", "notes": "japanese; oversized t-shirt"}
+{"id": "t057", "type": "text", "query": "デニムジャケット", "lang": "ja", "notes": "japanese; denim jacket"}
+{"id": "t058", "type": "text", "query": "黒いリュック", "lang": "ja", "notes": "japanese; black backpack"}
+{"id": "t059", "type": "text", "query": "白いシャツ", "lang": "ja", "notes": "japanese; white shirt"}
+{"id": "t060", "type": "text", "query": "チェックのスカート", "lang": "ja", "notes": "japanese; plaid skirt"}
+{"id": "t061", "type": "text", "query": "グレーのトレーナー", "lang": "ja", "notes": "japanese; grey sweatshirt"}
+{"id": "t062", "type": "text", "query": "キャップ メンズ", "lang": "ja", "notes": "japanese; men's cap"}
+{"id": "t063", "type": "text", "query": "ブーツ レディース", "lang": "ja", "notes": "japanese; women's boots"}
+{"id": "t064", "type": "text", "query": "半袖ポロシャツ", "lang": "ja", "notes": "japanese; short sleeve polo shirt"}
+{"id": "t065", "type": "text", "query": "ワイドパンツ ブラック", "lang": "ja", "notes": "japanese; black wide-leg pants"}
 {"id": "p001", "type": "image", "query": "/home/dolakhoa/projects/fasearch-migration/runtime/private/customer-storefront-r4/ai-dataset/images/0a824f0c-daea-5975-b511-9481a1b318c6.jpg", "lang": "na", "source": "catalog", "source_product_id": "86", "notes": "catalog photo: Teelab | Áo thun | Teelab Alter Oversized Cotton Faded Stamp Tee TS459"}
 {"id": "p002", "type": "image", "query": "/home/dolakhoa/projects/fasearch-migration/runtime/private/customer-storefront-r4/ai-dataset/images/df69cafc-ac15-5a66-80f2-da5f98acf6fb.jpg", "lang": "na", "source": "catalog", "source_product_id": "103", "notes": "catalog photo: ClownZ | Áo thun | Polo L.Z.P.D North"}
 {"id": "p003", "type": "image", "query": "/home/dolakhoa/projects/fasearch-migration/runtime/private/customer-storefront-r4/ai-dataset/images/96a9663f-4196-5f07-b558-0c39db03d49d.jpg", "lang": "na", "source": "catalog", "source_product_id": "123", "notes": "catalog photo: Davies | Áo thun | DSW Striped Rib Long Sleeve Tee"}

@@ -253,17 +253,17 @@ def test_japanese_translation_uses_separate_model_and_normalized_cache(monkeypat
         return "white shirt" if language == "ja" else "leather handbag"
 
     monkeypatch.setattr(qt, "_marian_translate", fake_mt)
-    japanese = translate_query("  白い   シャツ ")
-    assert japanese == QueryTranslation("白い シャツ", "white shirt", "ja", "offline")
-    assert translate_query("白い シャツ") == japanese
+    japanese = translate_query("  謎の   道具 ")
+    assert japanese == QueryTranslation("謎の 道具", "white shirt", "ja", "offline")
+    assert translate_query("謎の 道具") == japanese
     assert translate_query("túi xách da").translated_query == "leather handbag"
-    assert calls == [("白い シャツ", "ja"), ("túi xách da", "vi")]
+    assert calls == [("謎の 道具", "ja"), ("túi xách da", "vi")]
 
 
 @pytest.mark.parametrize("output", [None, "", "white シャツ"])
 def test_japanese_translation_falls_back_to_original(monkeypatch, output: str | None) -> None:
     monkeypatch.setattr(qt, "_marian_translate", lambda text, timeout, language="vi": output)
-    assert translate_query("白いシャツ") == QueryTranslation("白いシャツ", "白いシャツ", "ja", "fallback")
+    assert translate_query("謎の道具") == QueryTranslation("謎の道具", "謎の道具", "ja", "fallback")
 
 
 def test_off_mode_preserves_japanese_and_its_language(monkeypatch) -> None:
@@ -277,11 +277,14 @@ def test_japanese_model_env_override_and_search_endpoint(monkeypatch, client, se
     assert qt.translation_model_id("vi") == qt.DEFAULT_MT_MODEL
 
     monkeypatch.setattr(qt, "_marian_translate", lambda text, timeout, language="vi": "black jacket")
-    res = client.post("/api/search/text", json={"query": "黒いジャケット", "limit": 5})
+    res = client.post("/api/search/text", json={"query": "謎の道具", "limit": 5})
     assert res.status_code == 200
     data = res.json()["data"]
     assert data["query_language"] == "ja"
     assert data["translated_query"] == "black jacket"
+
+    res = client.post("/api/search/text", json={"query": "黒いジャケット", "limit": 5})
+    assert res.json()["data"]["translated_query"] == "black jacket"
 
 
 def test_marian_translate_dispatches_model_by_language(monkeypatch) -> None:
@@ -380,7 +383,7 @@ def test_japanese_google_mode_fallback_and_source_payload(monkeypatch) -> None:
         raise AssertionError("network must not be called without API key")
 
     monkeypatch.setattr(urllib.request, "urlopen", fail_urlopen)
-    assert translate_query("白いシャツ") == QueryTranslation("白いシャツ", "白いシャツ", "ja", "fallback")
+    assert translate_query("謎の道具") == QueryTranslation("謎の道具", "謎の道具", "ja", "fallback")
 
     qt._translate_cached.cache_clear()
     monkeypatch.setenv("GOOGLE_TRANSLATE_API_KEY", "test-key")
@@ -403,11 +406,11 @@ def test_japanese_google_mode_fallback_and_source_payload(monkeypatch) -> None:
         return _FakeResp()
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
-    res = translate_query("白いシャツ")
-    assert res == QueryTranslation("白いシャツ", "white shirt", "ja", "google")
+    res = translate_query("謎の道具")
+    assert res == QueryTranslation("謎の道具", "white shirt", "ja", "google")
     assert seen["form"]["source"] == ["ja"]
     assert seen["form"]["target"] == ["en"]
-    assert seen["form"]["q"] == ["白いシャツ"]
+    assert seen["form"]["q"] == ["謎の道具"]
 
 
 def test_multimodal_search_translates_japanese_query(monkeypatch, client, seeded) -> None:
@@ -417,9 +420,123 @@ def test_multimodal_search_translates_japanese_query(monkeypatch, client, seeded
     res = client.post(
         "/api/search/multimodal",
         files={"file": ("a.png", make_image_bytes(), "image/png")},
-        data={"query": "白いシャツ", "limit": "5", "text_weight": "0.5"},
+        data={"query": "謎の道具", "limit": "5", "text_weight": "0.5"},
     )
     assert res.status_code == 200
     data = res.json()["data"]
     assert data["query_language"] == "ja"
     assert data["translated_query"] == "white shirt"
+
+
+# ---- 5. Glossary tiếng Nhật (chạy trước MT; MT một mình dịch sai katakana thời trang) ----
+
+@pytest.fixture
+def no_mt(monkeypatch):
+    """Glossary phải đủ sức: nếu MT bị gọi thì test fail."""
+    def boom(*args, **kwargs):
+        raise AssertionError("MT must not run when the glossary covers the query")
+
+    monkeypatch.setattr(qt, "_marian_translate", boom)
+
+
+@pytest.mark.parametrize("query,expected", [
+    # Những ca MT một mình dịch sai
+    ("黒いパーカー", "black hoodie"),
+    ("トレーナー", "sweatshirt"),
+    ("ジーパン", "jeans"),
+    ("ストライプシャツ", "striped shirt"),
+    ("ニット帽", "beanie"),
+    ("ベージュのチノパン", "beige chinos"),
+    ("厚底サンダル", "platform sandals"),
+    ("花柄のワンピース", "floral dress"),
+    # Ca MT dịch tốt vẫn phải đúng
+    ("白いスニーカー", "white sneakers"),
+    ("メンズ ダウンジャケット", "men down jacket"),
+    ("オーバーサイズのTシャツ", "oversized t-shirt"),
+    # Loại đơn, giới tính + loại, màu + loại, họa tiết + loại
+    ("ワンピース", "dress"),
+    ("ジーンズ", "jeans"),
+    ("メンズ ジャケット", "men jacket"),
+    ("レディース バッグ", "women bag"),
+    ("レディース 赤いバッグ", "women red bag"),
+    ("デニムジャケット", "denim jacket"),
+    ("チノパン ベージュ", "chinos beige"),
+    ("黒い革のブーツ", "black leather boots"),
+    # Truy vấn trộn Nhật + Latin
+    ("黒いパーカー メンズ", "black hoodie men"),
+    ("zara ワンピース", "zara dress"),
+    ("白いTシャツ オーバーサイズ", "white t-shirt oversized"),
+    ("Nike スニーカー", "Nike sneakers"),
+    # Trợ từ, ngoặc, dấu câu, full-width/half-width
+    ("「黒い」パーカーと白いシャツ", "black hoodie white shirt"),
+    ("おしゃれな黒いバッグ、おすすめ", "stylish black bag"),
+    ("ＴシャツとＧパン", "t-shirt jeans"),
+    ("ｽﾆｰｶｰ", "sneakers"),
+])
+def test_japanese_glossary_translates_without_mt(no_mt, query, expected):
+    result = translate_query(query)
+    assert result.query_language == "ja"
+    assert result.translated_query == expected
+    assert result.engine == "glossary"
+    assert result.original_query == " ".join(query.split())
+
+
+def test_japanese_glossary_longest_match_first():
+    parts, changed = qt.apply_ja_glossary("ニット帽")
+    assert changed and parts == [("beanie", True)]
+    parts, _ = qt.apply_ja_glossary("ダウンジャケット")
+    assert parts == [("down jacket", True)]
+    parts, _ = qt.apply_ja_glossary("赤ちゃん服")
+    assert parts[0] == ("baby", True)
+
+
+def test_japanese_partial_glossary_sends_only_remainder_to_mt(monkeypatch):
+    seen = []
+
+    def fake_mt(text, timeout, language="vi"):
+        seen.append((text, language))
+        return "waterproof"
+
+    monkeypatch.setattr(qt, "_marian_translate", fake_mt)
+    result = translate_query("謎の素材の黒いパーカー")
+    assert seen == [("謎の素材", "ja")]
+    assert result.translated_query == "waterproof black hoodie"
+    assert result.engine == "offline"
+    assert result.query_language == "ja"
+
+
+def test_japanese_mt_failure_keeps_glossary_part(monkeypatch):
+    monkeypatch.setattr(qt, "_marian_translate", lambda text, timeout, language="vi": None)
+    result = translate_query("謎の素材の黒いパーカー")
+    assert result.engine == "fallback"
+    assert result.translated_query == "謎の素材 black hoodie"
+
+
+def test_japanese_filler_only_query_falls_back_to_original(no_mt):
+    result = translate_query("人気")
+    assert result.translated_query == "人気"
+    assert result.engine == "fallback"
+
+
+def test_japanese_glossary_is_cached(monkeypatch):
+    first = translate_query("黒いパーカー")
+    monkeypatch.setattr(qt, "apply_ja_glossary", lambda text: (_ for _ in ()).throw(AssertionError("cache miss")))
+    assert translate_query("黒いパーカー") is first
+
+
+def test_japanese_search_endpoint_uses_glossary(no_mt, client, seeded):
+    res = client.post("/api/search/text", json={"query": "花柄のワンピース", "limit": 5})
+    assert res.status_code == 200
+    data = res.json()["data"]
+    assert data["query_language"] == "ja"
+    assert data["translated_query"] == "floral dress"
+
+
+def test_japanese_glossary_file_size_and_shape():
+    import json
+
+    with open(qt.JA_GLOSSARY_PATH, encoding="utf-8") as f:
+        entries = json.load(f)["entries"]
+    assert 250 <= len(entries) <= 350
+    aliases = [a.lower() for e in entries for a in e["ja"]]
+    assert len(aliases) == len(set(aliases))
