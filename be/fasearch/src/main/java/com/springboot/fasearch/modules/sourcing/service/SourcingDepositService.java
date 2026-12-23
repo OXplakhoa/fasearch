@@ -62,9 +62,9 @@ public class SourcingDepositService {
     /** Smallest Stripe charge we accept (also the smallest Quote price, so a full-price deposit stays chargeable). */
     public static final BigDecimal MIN_DEPOSIT_VND = new BigDecimal("20000");
     public static final BigDecimal MAX_PRICE_VND = new BigDecimal("999999999999");
-    /** Stripe Checkout needs expires_at between 30 min and 24 h; one extra minute covers call latency. */
+    /** Stripe Checkout needs expires_at between 30 min and 24 h by Stripe's clock; the margins cover latency and clock skew. */
     public static final long MIN_SESSION_MINUTES = 31;
-    public static final long MAX_SESSION_HOURS = 24;
+    public static final long MAX_SESSION_MINUTES = 24 * 60 - 5;
     private static final String RETRY_MARKER = "~r";
     private static final int MAX_BASE_KEY_LENGTH = 90;
 
@@ -156,7 +156,7 @@ public class SourcingDepositService {
             throw new AppException(ErrorCode.INVALID_REQUEST,
                     "Báo giá sắp hết hạn, không thể bắt đầu thanh toán đặt cọc.");
         }
-        Instant sessionEnd = now.plus(MAX_SESSION_HOURS, java.time.temporal.ChronoUnit.HOURS);
+        Instant sessionEnd = now.plus(MAX_SESSION_MINUTES, java.time.temporal.ChronoUnit.MINUTES);
         if (latestSessionEnd != null && latestSessionEnd.isBefore(sessionEnd)) {
             sessionEnd = latestSessionEnd;
         }
