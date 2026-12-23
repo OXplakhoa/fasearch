@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 const fail = (status: number, message: string) => Response.json({ success: false, code: status, message, result: null }, { status, headers: { "cache-control": "no-store" } });
 const REASONS = new Set(["BOI_THUONG", "DIEU_CHINH_SAI_SOT", "TANG_THEM", "HOAN_DON", "KHAC"]);
 
-/** Điều chỉnh điểm thủ công. Cần quyền LOYALTY_ADJUST (ADMIN luôn có); BE kiểm tra quyền ở mỗi yêu cầu. */
+/** Điều chỉnh điểm thủ công. Cần quyền LOYALTY_ADJUST (Chủ cửa hàng luôn có); BE kiểm tra quyền ở mỗi yêu cầu. */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ customerId: string }> }) {
   const who = await adminIdentity(request);
   if ("response" in who) return who.response;

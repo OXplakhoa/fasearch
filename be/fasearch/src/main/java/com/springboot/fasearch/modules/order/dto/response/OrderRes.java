@@ -73,5 +73,9 @@ public class OrderRes {
     private Double deliveryLongitude;
     private Double distanceKm;
     private String shippingMethod;
+    private Long sourcingRequestId;
+    private Long sourcingQuoteId;
+    private BigDecimal depositPaidAmount;
+    private BigDecimal remainingCodAmount;
 
 }

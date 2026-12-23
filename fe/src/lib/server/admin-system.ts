@@ -31,8 +31,8 @@ async function adminCtx(request: NextRequest): Promise<{ token: string } | { res
     if (response.status === 401) {
       return { response: authError("Phiên quản trị đã hết hạn.", 401, "AUTH_REQUIRED") };
     }
-    if (!response.ok || payload?.result?.role !== "ADMIN" || payload.result.status !== "ACTIVE") {
-      return { response: authError("Chỉ Quản trị viên hệ thống được truy cập mục này.", 403, "ADMIN_REQUIRED") };
+    if (!response.ok || payload?.result?.role !== "SYSTEM_ADMIN" || payload.result.status !== "ACTIVE") {
+      return { response: authError("Chỉ Quản trị hệ thống được truy cập mục này.", 403, "ADMIN_REQUIRED") };
     }
     return { token };
   } catch {

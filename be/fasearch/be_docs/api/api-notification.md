@@ -237,3 +237,101 @@
 - BFF: GET/PUT `/api/customer-account/notifications/{preferences|favorites[/productId]}`; GET `/api/admin/notifications`; POST `/api/admin/notifications/{id}/read`. JWT giữ trong cookie HttpOnly; ghi dữ liệu bắt buộc origin tin cậy, JSON và body <=1KB. ID/path được allowlist, không proxy tùy ý.
 
 Ghi chú R3-F (V32): mỗi cảnh báo yêu thích có thời điểm kích hoạt riêng; đổi tùy chọn kia hoặc lưu lại không bỏ sự kiện đang chờ. Tắt rồi bật lại chỉ nhận sự kiện mới từ lần bật này. Chuông trả tối đa 30 mục, ưu tiên chưa đọc rồi mới đến đã đọc, mới nhất trong mỗi nhóm; tiếp tục đánh dấu để truy cập các mục cũ hơn. Bộ lọc quyền áp dụng cho số đếm, danh sách và đánh dấu.
+
+---
+
+## 8. Đăng ký thông báo có hàng (Back-in-stock Alert, V61)
+
+- **Endpoint:** `POST /api/v1/back-in-stock-alerts`
+- **Quyền hạn:** `PUBLIC` (Khách hàng đăng nhập dùng email tài khoản, kích hoạt ngay `ACTIVE` trong một lần bấm; khách chưa đăng nhập nhập email và xác nhận qua liên kết email — double opt-in `PENDING_CONFIRM`).
+- **Mô tả:** Chỉ chấp nhận biến thể (`skuId`) thuộc sản phẩm `PUBLISHED` (`ACTIVE` hoặc `OUT_OF_STOCK`) và hiện đang hết hàng (`availableStock <= 0`). Trùng `(skuId, lower(email))` đang mở (`PENDING_CONFIRM` hoặc `ACTIVE`) sẽ tái sử dụng cùng bản ghi, không tạo trùng.
+- **Giới hạn tần suất (khách chưa đăng nhập):** tối đa 20 lần tạo/gửi theo IP mỗi giờ (`429 TOO_MANY_REQUESTS`); email xác nhận gửi tối đa 1 lần cho mỗi `email + variant` trong 10 phút.
+- **Chế độ demo:** Trả HTTP 403 `DEMO_READ_ONLY` (4601).
+
+### Request Body
+```json
+{
+  "skuId": 101,
+  "email": "guest@example.com"
+}
+```
+
+| Trường | Kiểu dữ liệu | Bắt buộc | Mô tả |
+| :--- | :--- | :---: | :--- |
+| `skuId` | Long | Có | Mã biến thể SKU đang hết hàng |
+| `email` | String | Khi chưa đăng nhập | Email nhận thông báo (tài khoản khách hàng tự dùng email tài khoản) |
+
+### Response Thành công (HTTP 200 OK)
+```json
+{
+  "success": true,
+  "code": 200,
+  "message": "Đăng ký thông báo có hàng thành công.",
+  "result": {
+    "id": 15,
+    "skuId": 101,
+    "productId": 1,
+    "productName": "Áo sơ mi Oxford",
+    "color": "Đen",
+    "size": "M",
+    "price": 299000.00,
+    "email": "guest@example.com",
+    "status": "PENDING_CONFIRM",
+    "createdAt": "2026-12-07T10:00:00Z",
+    "expiresAt": "2027-03-07T10:00:00Z",
+    "confirmationSent": true
+  },
+  "timestamp": "2026-12-07T10:00:00"
+}
+```
+
+---
+
+## 9. Xác nhận đăng ký thông báo có hàng (Double opt-in)
+
+- **Endpoint:** `POST /api/v1/back-in-stock-alerts/confirm`
+- **Quyền hạn:** `PUBLIC`
+- **Mô tả:** Kích hoạt bản ghi `PENDING_CONFIRM` (chưa hết hạn 90 ngày) sang `ACTIVE` bằng token một lần gửi qua email.
+
+### Request Body
+```json
+{
+  "token": "..."
+}
+```
+
+### Response Thành công (HTTP 200 OK)
+Trả về `BackInStockAlertRes` với `"status": "ACTIVE"`.
+
+### Response Lỗi thường gặp
+- **HTTP 400:** `EMAIL_TOKEN_INVALID` (400) — liên kết không hợp lệ, đã dùng hoặc đã hết hạn.
+
+---
+
+## 10. Hủy đăng ký bằng token trong email
+
+- **Endpoint:** `POST /api/v1/back-in-stock-alerts/unsubscribe`
+- **Quyền hạn:** `PUBLIC` (token-based, không cần đăng nhập)
+- **Mô tả:** Chuyển đăng ký đang mở (`PENDING_CONFIRM` hoặc `ACTIVE`) sang `CANCELLED`. Idempotent nếu đã hủy trước đó.
+
+### Request Body
+```json
+{
+  "token": "..."
+}
+```
+
+### Response Thành công (HTTP 200 OK)
+Trả về `BackInStockAlertRes` với `"status": "CANCELLED"`.
+
+---
+
+## 11. Danh sách & hủy thông báo có hàng của khách hàng
+
+- **Endpoints:**
+  - `GET /api/v1/back-in-stock-alerts` (query tùy chọn `productId`) — quyền `CUSTOMER`
+  - `DELETE /api/v1/back-in-stock-alerts/{id}` — quyền `CUSTOMER` (chỉ hủy được bản ghi của chính tài khoản đang đăng nhập)
+- **Mô tả:** Khách hàng xem danh sách đăng ký theo tài khoản và hủy đăng ký bất kỳ lúc nào.
+- **Vòng đời & gửi email khi có hàng lại:**
+  - Khi `ton_kho.so_luong_kha_dung` chuyển từ `<= 0` sang `> 0` (nhập kho, kiểm kê, hủy đơn, trả hàng, chỉnh sửa tồn kho), trigger `notification_capture_stock` tạo tín hiệu `STOCK_AVAILABLE` và `NotificationWorker` chuyển các bản ghi `ACTIVE` (chưa hết hạn 90 ngày, kích hoạt trước thời điểm sự kiện) sang `NOTIFIED`, xếp hàng đúng một email (kèm liên kết `/san-pham/{productId}?sku={skuId}` chọn sẵn biến thể và liên kết hủy theo token), tôn trọng `notifications.dry-run`.
+  - Job định kỳ đánh dấu `EXPIRED` sau 90 ngày kể từ lúc tạo.

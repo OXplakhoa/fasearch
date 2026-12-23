@@ -36,7 +36,7 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
     "tokenType": "Bearer",
     "expiresIn": 86400,
     "username": "admin",
-    "role": "ADMIN",
+    "role": "SYSTEM_ADMIN",
     "emailVerified": true
   },
   "timestamp": "2026-10-25T15:30:00"
@@ -122,7 +122,7 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
     "customerId": null,
     "username": "admin",
     "email": "admin@fasearch.com",
-    "role": "ADMIN",
+    "role": "SYSTEM_ADMIN",
     "status": "ACTIVE",
     "emailVerified": true,
     "createdAt": "2026-10-25T08:00:00",
@@ -137,7 +137,7 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 | :--- | :--- | :--- |
 | `customerId` | Long | Mã hồ sơ khách hàng; `null` nếu tài khoản không có hồ sơ |
 | `emailVerified` | Boolean | Trạng thái xác thực email |
-| `permissions` | String[] | Mã quyền nghiệp vụ hiệu lực (mục 15): `ADMIN` = mọi mã; `STAFF` = các mã đang bật; `CUSTOMER` = `[]`. Chỉ để giao diện ẩn/hiện, BE vẫn kiểm tra quyền ở từng endpoint |
+| `permissions` | String[] | Mã quyền nghiệp vụ hiệu lực (mục 15): `OWNER` = mọi mã; `STAFF` = hợp (union) mã của các Vai trò được gán; `SYSTEM_ADMIN` và `CUSTOMER` = `[]`. Chỉ để giao diện ẩn/hiện, BE vẫn kiểm tra quyền ở từng endpoint |
 | `isDemo` | Boolean | `true` nếu là tài khoản demo công khai chỉ xem (`tai_khoan.is_demo`); `false` với mọi tài khoản khác |
 
 ### Response Lỗi thường gặp
@@ -149,7 +149,7 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 ## 4. Quản lý danh sách tài khoản (FR-01)
 
 - **Endpoint:** `GET /api/v1/auth/accounts`
-- **Quyền hạn:** `ADMIN` (`STAFF (Quản lý)` không có quyền)
+- **Quyền hạn:** `SYSTEM_ADMIN` (`OWNER`, `STAFF` và `CUSTOMER` nhận 403)
 - **Mô tả:** Xem danh sách toàn bộ tài khoản có phân trang và bộ lọc tìm kiếm.
 
 ### Query Params
@@ -159,9 +159,9 @@ Trong `ApiResponse`, các trường `null` (bao gồm `result` và `errors`) đ�
 | `size` | Integer | Không | Số bản ghi mỗi trang (mặc định: `10`) |
 | `sort` | String | Không | Tiêu chí sắp xếp (mặc định `id,desc`). Cho phép `id`, `username`, `email`, `status`, `createdAt`; tài khoản demo chỉ được sắp theo `id` (các trường khác bị bỏ qua và rơi về `id,desc`) |
 | `keyword` | String | Không | Tìm theo tên đăng nhập hoặc email. Với phiên demo, từ khóa khác rỗng trả về trang rỗng. |
-| `role` | String | Không | `ADMIN`, `STAFF`, `CUSTOMER` |
+| `role` | String | Không | `SYSTEM_ADMIN`, `OWNER`, `STAFF`, `CUSTOMER` |
 | `status` | String | Không | `ACTIVE`, `INACTIVE`, `LOCKED`, `DELETED` |
-| `internal` | Boolean | Không | `true` chỉ trả tài khoản `ADMIN` và `STAFF` trong một truy vấn phân trang ở máy chủ, sắp xếp ổn định theo `sort`. Bỏ qua khi có `role` |
+| `internal` | Boolean | Không | `true` chỉ trả tài khoản `SYSTEM_ADMIN`, `OWNER` và `STAFF` trong một truy vấn phân trang ở máy chủ, sắp xếp ổn định theo `sort`. Bỏ qua khi có `role` |
 | `unlinked` | Boolean | Không | `true` chỉ trả tài khoản chưa gắn với hồ sơ nhân sự nào (tra cứu để liên kết hồ sơ) |
 
 Trong phiên demo, tên đăng nhập và email của tài khoản khác được che. Ví dụ, tên đăng nhập hiển thị dạng `a***` và email dạng `a***@example.invalid`. Phiên demo vẫn thấy thông tin đầy đủ của chính mình.
@@ -179,7 +179,7 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
         "customerId": null,
         "username": "admin",
         "email": "admin@fasearch.com",
-        "role": "ADMIN",
+        "role": "SYSTEM_ADMIN",
         "status": "ACTIVE",
         "emailVerified": true,
         "createdAt": "2026-10-25T08:00:00"
@@ -197,15 +197,15 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
 
 ### Response Lỗi thường gặp
 - **HTTP 401 Unauthorized:** Chưa đăng nhập.
-- **HTTP 403 Forbidden:** Không phải `ADMIN`.
+- **HTTP 403 Forbidden:** Không phải `SYSTEM_ADMIN`.
 
 ---
 
 ## 5. Thêm mới tài khoản nội bộ (FR-02)
 
 - **Endpoint:** `POST /api/v1/auth/accounts`
-- **Quyền hạn:** `ADMIN`
-- **Mô tả:** Quản trị viên khởi tạo tài khoản nội bộ cho Quản lý (`STAFF`) hoặc Admin mới.
+- **Quyền hạn:** `SYSTEM_ADMIN` hoặc `OWNER`
+- **Mô tả:** Quản trị hệ thống khởi tạo tài khoản nội bộ: nhân viên (`STAFF`), Chủ cửa hàng (`OWNER`) hoặc Quản trị hệ thống (`SYSTEM_ADMIN`). Tạo `OWNER` chỉ được khi chưa có `OWNER` hoạt động nào (khởi tạo ban đầu, do `SYSTEM_ADMIN`); sau đó chỉ `OWNER` được tạo `OWNER` khác (`403 ACCESS_DENIED`). `OWNER` không tạo được `SYSTEM_ADMIN`. Việc gán Vai trò cho nhân viên do `OWNER` thực hiện ở mục 16.
 
 ### Request Body
 ```json
@@ -222,7 +222,7 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
 | `username` | String | Có | 3 - 50 ký tự, duy nhất |
 | `password` | String | Có | Tối thiểu 6 ký tự |
 | `email` | String | Có | Định dạng Email, duy nhất |
-| `role` | String | Không | `ADMIN`, `STAFF`, `CUSTOMER` (mặc định `STAFF`) |
+| `role` | String | Không | `SYSTEM_ADMIN`, `OWNER`, `STAFF`, `CUSTOMER` (mặc định `STAFF`) |
 
 ### Response Thành công (HTTP 201 Created)
 ```json
@@ -246,7 +246,7 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
 
 ### Response Lỗi thường gặp
 - **HTTP 400 Bad Request:** Validation (code `400`, message `Dữ liệu không hợp lệ.`); `USERNAME_ALREADY_EXISTS` (400): `Tên đăng nhập đã tồn tại.`; `EMAIL_ALREADY_EXISTS` (400): `Email đã tồn tại.`
-- **HTTP 403 Forbidden:** Không phải `ADMIN`.
+- **HTTP 403 Forbidden:** Không phải `SYSTEM_ADMIN`.
 - **HTTP 404 Not Found:** `ROLE_NOT_FOUND` (404): `Không tìm thấy vai trò.`
 
 ---
@@ -254,7 +254,7 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
 ## 6. Cập nhật tài khoản (FR-03)
 
 - **Endpoint:** `PUT /api/v1/auth/accounts/{id}` (hoặc `PATCH`)
-- **Quyền hạn:** `ADMIN`
+- **Quyền hạn:** `SYSTEM_ADMIN` hoặc `OWNER` (`OWNER` chỉ sửa được tài khoản `OWNER` và `STAFF`)
 - **Mô tả:** Cập nhật email, trạng thái tài khoản, vai trò hoặc đặt lại mật khẩu; chỉ các trường được gửi lên mới đổi.
 
 ### Path Params
@@ -276,7 +276,8 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
 | :--- | :--- | :---: | :--- |
 | `email` | String | Không | Định dạng Email, duy nhất |
 | `status` | String | Không | `ACTIVE`, `INACTIVE`, `LOCKED`, `DELETED` |
-| `role` | String | Không | `ADMIN`, `STAFF` (service từ chối `CUSTOMER`) |
+| `role` | String | Không | `SYSTEM_ADMIN`, `OWNER`, `STAFF` (từ chối mọi đổi tầng từ hoặc sang `CUSTOMER`: `403`). Đổi sang tầng khác `STAFF` sẽ xóa các Vai trò đã gán cho tài khoản |
+- **Quy tắc quản trị (403 `ACCESS_DENIED`):** không đặt `newPassword` cho tài khoản `CUSTOMER` (khách dùng quên mật khẩu); nâng tài khoản lên `OWNER` hoặc đặt lại mật khẩu của `OWNER` chỉ khi chưa có `OWNER` hoạt động nào, sau đó chỉ `OWNER` được làm (`OWNER` vẫn đặt lại được mật khẩu `STAFF`). Mọi `newPassword` do quản trị đặt đều tăng `token_version`, nên phiên đang mở của tài khoản đó hết hiệu lực.
 | `newPassword` | String | Không | Tối thiểu 6 ký tự |
 
 ### Response Thành công (HTTP 200 OK)
@@ -300,8 +301,8 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
 ```
 
 ### Response Lỗi thường gặp
-- **HTTP 400 Bad Request:** Validation; `EMAIL_ALREADY_EXISTS` (400): `Email đã tồn tại.`; `INVALID_REQUEST` (400), mặc định `Dữ liệu yêu cầu không hợp lệ.`, được service ghi đè thành `Chỉ được đổi vai trò giữa Nhân viên và Quản trị viên.`
-- **HTTP 403 Forbidden:** Không phải `ADMIN`; `ACCESS_DENIED` (403), mặc định `Bạn không có quyền truy cập tài nguyên này.`, được ghi đè thành `Không thể đổi vai trò hoặc trạng thái của chính tài khoản đang đăng nhập.` khi tự đổi role/status.
+- **HTTP 400 Bad Request:** Validation; `EMAIL_ALREADY_EXISTS` (400): `Email đã tồn tại.`; `INVALID_REQUEST` (400), mặc định `Dữ liệu yêu cầu không hợp lệ.`, được service ghi đè thành `Chỉ được đổi tầng tài khoản giữa Nhân viên, Chủ cửa hàng và Quản trị hệ thống.`
+- **HTTP 403 Forbidden:** Không phải `SYSTEM_ADMIN`; `ACCESS_DENIED` (403), mặc định `Bạn không có quyền truy cập tài nguyên này.`, được ghi đè thành `Không thể đổi vai trò hoặc trạng thái của chính tài khoản đang đăng nhập.` khi tự đổi role/status.
 - **HTTP 404 Not Found:** `USER_NOT_FOUND` (404): `Không tìm thấy người dùng.`; `ROLE_NOT_FOUND` (404): `Không tìm thấy vai trò.`
 
 ---
@@ -309,8 +310,8 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
 ## 7. Khóa / Xóa mềm tài khoản (FR-04)
 
 - **Endpoint:** `DELETE /api/v1/auth/accounts/{id}`
-- **Quyền hạn:** `ADMIN`
-- **Mô tả:** Chuyển trạng thái tài khoản thành `DELETED` và cập nhật `da_xoa = true` (kèm `ngay_xoa`, `nguoi_xoa` từ security context, `ly_do_xoa`) để vô hiệu hóa tài khoản mà không mất dữ liệu lịch sử. `token_version` tăng ngay khi xóa, nên token đã cấp trước đó mất hiệu lực và không thể sống lại kể cả khi tài khoản được khôi phục rồi bật lại; bộ lọc JWT cũng từ chối mọi tài khoản không `ACTIVE` hoặc đã `da_xoa = true`. **Chặn** tự xóa tài khoản đang đăng nhập, chặn xóa `ADMIN` đang `ACTIVE` cuối cùng, và chặn khi còn hồ sơ `nhan_vien`/`khach_hang` liên kết.
+- **Quyền hạn:** `SYSTEM_ADMIN`
+- **Mô tả:** Chuyển trạng thái tài khoản thành `DELETED` và cập nhật `da_xoa = true` (kèm `ngay_xoa`, `nguoi_xoa` từ security context, `ly_do_xoa`) để vô hiệu hóa tài khoản mà không mất dữ liệu lịch sử. `token_version` tăng ngay khi xóa, nên token đã cấp trước đó mất hiệu lực và không thể sống lại kể cả khi tài khoản được khôi phục rồi bật lại; bộ lọc JWT cũng từ chối mọi tài khoản không `ACTIVE` hoặc đã `da_xoa = true`. **Chặn** tự xóa tài khoản đang đăng nhập, chặn xóa `SYSTEM_ADMIN` đang `ACTIVE` cuối cùng, và chặn khi còn hồ sơ `nhan_vien`/`khach_hang` liên kết.
 
 ### Path Params
 | Tham số | Kiểu dữ liệu | Bắt buộc | Mô tả |
@@ -335,7 +336,7 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
 
 ### Response Lỗi thường gặp
 - **HTTP 400 Bad Request:** Validation lý do (code `400`, message `Dữ liệu không hợp lệ.`, chi tiết `Lý do xóa tối đa 255 ký tự`).
-- **HTTP 403 Forbidden:** Không phải `ADMIN`.
+- **HTTP 403 Forbidden:** Không phải `SYSTEM_ADMIN`.
 - **HTTP 404 Not Found:** `USER_NOT_FOUND` (404): `Không tìm thấy người dùng.`
 - **HTTP 409 Conflict:** `DELETE_NOT_ALLOWED` (4404): mặc định `Không thể xóa đối tượng này`; `DELETE_BLOCKED_BY_REFERENCES` (4403): mặc định `Không thể xóa vì còn dữ liệu tham chiếu`. Message thực tế lần lượt: `Không thể xóa tài khoản đang đăng nhập. Hãy dùng một tài khoản Quản trị viên khác.`, `Không thể xóa Quản trị viên đang hoạt động cuối cùng của hệ thống.`, hoặc `Không thể xóa tài khoản vì còn <số> hồ sơ nhân sự hoặc khách hàng liên kết. Hãy xử lý hồ sơ trước.`
 
@@ -554,7 +555,7 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
 ## 13. Thùng rác tài khoản đăng nhập (FR-04)
 
 - **Endpoint:** `GET /api/v1/admin/trash/accounts`
-- **Quyền hạn:** `ADMIN` (không liệt kê cho `STAFF (Quản lý)` ở giao diện, và API trả **HTTP 403** nếu `STAFF` gọi)
+- **Quyền hạn:** `SYSTEM_ADMIN` (API trả **HTTP 403** cho `OWNER`, `STAFF`)
 - **Mô tả:** Danh sách tài khoản đã xóa mềm, mới xóa trước. Đọc bằng SQL gốc vì `@SQLRestriction("da_xoa = false")` ẩn các dòng này khỏi JPA. Phản hồi chỉ có tên đăng nhập, email, vai trò, trạng thái, người/thời điểm xóa và lý do — **không bao giờ** có mật khẩu, hash hay token. Dòng xóa trước khi có cột `ngay_xoa`/`nguoi_xoa` trả `deletedAt`/`deletedBy` là `null` (giao diện hiển thị "Không rõ").
 
 ### Query Params
@@ -605,15 +606,15 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
 
 ### Response Lỗi thường gặp
 - **HTTP 401 Unauthorized:** Chưa đăng nhập.
-- **HTTP 403 Forbidden:** Không phải `ADMIN` (kể cả `STAFF`).
+- **HTTP 403 Forbidden:** Không phải `SYSTEM_ADMIN` (kể cả `OWNER`, `STAFF`).
 
 ---
 
 ## 14. Khôi phục tài khoản đăng nhập (FR-04)
 
 - **Endpoint:** `POST /api/v1/admin/trash/accounts/{id}/restore`
-- **Quyền hạn:** `ADMIN`
-- **Mô tả:** Cập nhật có điều kiện `da_xoa = true` → `false` (kiểm tra đúng một dòng thay đổi) và xóa dấu vết xóa. Tài khoản trở lại với trạng thái **`INACTIVE`**: chưa đăng nhập được cho tới khi `ADMIN` bật `ACTIVE` ở mục 6. `token_version` tăng thêm một lần nữa để mọi token cấp trước khi xóa không thể dùng lại sau khi bật. Từ chối khi còn hồ sơ nhân sự/khách hàng đang hoạt động liên kết, hoặc khi tên đăng nhập/email đã được tài khoản khác dùng.
+- **Quyền hạn:** `SYSTEM_ADMIN`
+- **Mô tả:** Cập nhật có điều kiện `da_xoa = true` → `false` (kiểm tra đúng một dòng thay đổi) và xóa dấu vết xóa. Tài khoản trở lại với trạng thái **`INACTIVE`**: chưa đăng nhập được cho tới khi `SYSTEM_ADMIN` bật `ACTIVE` ở mục 6. `token_version` tăng thêm một lần nữa để mọi token cấp trước khi xóa không thể dùng lại sau khi bật. Từ chối khi còn hồ sơ nhân sự/khách hàng đang hoạt động liên kết, hoặc khi tên đăng nhập/email đã được tài khoản khác dùng.
 
 ### Path Params
 | Tham số | Kiểu dữ liệu | Bắt buộc | Mô tả |
@@ -632,7 +633,7 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
 ```
 
 ### Response Lỗi thường gặp
-- **HTTP 403 Forbidden:** Không phải `ADMIN`.
+- **HTTP 403 Forbidden:** Không phải `SYSTEM_ADMIN`.
 - **HTTP 404 Not Found:** `TRASH_ITEM_NOT_FOUND` (4407): mặc định `Không tìm thấy mục trong thùng rác`; service ghi đè `Không tìm thấy tài khoản này trong thùng rác.`
 - **HTTP 409 Conflict:** `RESTORE_BLOCKED` (4406): mặc định `Không thể khôi phục đối tượng này`; `RESTORE_CONFLICT` (4405): mặc định `Không thể khôi phục vì dữ liệu đã trùng`. Message thực tế lần lượt: `Không thể khôi phục tài khoản vì còn <số> hồ sơ nhân sự hoặc khách hàng đang hoạt động liên kết.`, `Không thể khôi phục tài khoản: tên đăng nhập đã được một tài khoản khác sử dụng.`, hoặc `Không thể khôi phục tài khoản: email đã được một tài khoản khác sử dụng.`
 - **Bản ghi chặn:** phản hồi 409 có thêm `blocker` `{ "kind", "id", "inTrash": false, "parentId": null }`: còn hồ sơ đang hoạt động → `EMPLOYEE` (ưu tiên) hoặc `CUSTOMER`; trùng tên đăng nhập hoặc email → `ACCOUNT`.
@@ -642,7 +643,7 @@ Trong phiên demo, tên đăng nhập và email của tài khoản khác đượ
 ## 15. Phân quyền theo vai trò: danh mục quyền và cách kiểm tra
 
 - **Quyền hạn:** Áp dụng cho mọi endpoint quản trị.
-- **Mô tả:** Hai vai trò nội bộ giữ nguyên: Quản trị viên (`ADMIN`) và Quản lý (`STAFF`). `ADMIN` luôn có **mọi** quyền (không lưu, không sửa được). Quản lý có đúng các quyền mà `ADMIN` bật ở mục 16 (bảng `quyen_vai_tro`, V27; mã lạ trong bảng bị bỏ qua). Khách hàng (`CUSTOMER`) không có quyền nào ở đây. Bộ lọc JWT đọc vai trò và bảng quyền **mỗi request**, cấp authority `ROLE_<vai trò>` và `PERM_<mã>`; đổi phân quyền có hiệu lực ngay ở request kế tiếp, không cần đăng nhập lại. Lỗi đọc bảng quyền thì Quản lý không có quyền nào (đóng khi lỗi). Seed V27: Quản lý giữ đúng phạm vi trước đây (mọi quyền) trừ `LOYALTY_ADJUST` (quyền mới, mặc định tắt).
+- **Mô tả:** Tài khoản có bốn tầng cố định (bảng `vai_tro`, ADR 0003): `OWNER` (Chủ cửa hàng), `SYSTEM_ADMIN` (Quản trị hệ thống), `STAFF` (nhân viên) và `CUSTOMER`. `OWNER` luôn có **mọi** quyền nghiệp vụ (không lưu, không sửa được). `SYSTEM_ADMIN` **không bao giờ** có quyền nghiệp vụ nào: bộ phân giải quyền bỏ qua mọi dòng lạ trong DB, và `PUT /api/v1/auth/roles/accounts/{accountId}` từ chối gán Vai trò cho tài khoản này. `STAFF` có hợp (union) quyền của các **Vai trò** (`roles`, `role_permissions`, `user_roles`; mục 16-18) do `OWNER` gán; mã lạ trong bảng bị bỏ qua. `CUSTOMER` không có quyền nào ở đây. Bộ lọc JWT đọc tầng tài khoản và các Vai trò được gán **mỗi request**, cấp authority `ROLE_<tầng>` và `PERM_<mã>`; đổi Vai trò hoặc quyền của Vai trò có hiệu lực ở request kế tiếp, không cần đăng nhập lại (token cũ vẫn hợp lệ). Lỗi đọc bảng quyền thì nhân viên không có quyền nào (đóng khi lỗi).
 
 Danh mục mã quyền (nhóm → mã: nhãn):
 
@@ -662,6 +663,9 @@ Danh mục mã quyền (nhóm → mã: nhãn):
 | Sản phẩm | `PRODUCT_IMPORT` | Import sản phẩm (CSV, đường dẫn) |
 | Sản phẩm | `CATEGORY_MANAGE` | Thêm, sửa, xóa danh mục |
 | Sản phẩm | `REVIEW_MODERATE` | Xem, ẩn/hiện và phản hồi đánh giá |
+| Sản phẩm | `CATALOG_ENRICH_REVIEW` | Duyệt, nhập và xếp hàng làm giàu thuộc tính danh mục |
+| Sản phẩm | `TRANSLATION_EDIT` | Sửa và xếp hàng dịch sản phẩm |
+| Tìm hàng & Báo giá | `SOURCING_HANDLE` / `QUOTE_APPROVE` | Xử lý yêu cầu tìm hàng / Duyệt báo giá ([api-sourcing.md](./api-sourcing.md)) |
 | Kho | `INVENTORY_VIEW` | Xem tồn kho, phiếu và kiểm kê |
 | Kho | `INVENTORY_RECEIPT_CREATE` | Tạo phiếu nhập, phiếu xuất |
 | Kho | `STOCKTAKE_CREATE` | Tạo phiếu kiểm kê |
@@ -673,8 +677,13 @@ Danh mục mã quyền (nhóm → mã: nhãn):
 | Report | `REPORT_VIEW` | Xem Report |
 | Report | `DATA_EXPORT` | Export CSV |
 | Thùng rác | `TRASH_VIEW` / `TRASH_RESTORE` | Xem / Khôi phục từ thùng rác |
+| Vai trò | `ROLE_MANAGE` | Quản lý Vai trò nhân viên (mặc định chỉ `OWNER`) |
 
-**Luôn chỉ `ADMIN` (không bật được cho Quản lý):** tài khoản đăng nhập và vai trò (`/api/v1/auth/accounts/**`), phân quyền (`/api/v1/auth/roles/**`), tình trạng hệ thống & sao lưu/khôi phục (`/api/v1/admin/system/**`), tab tài khoản trong thùng rác, ghi nhận số dư điểm ban đầu (`POST /api/v1/quan-tri/thanh-vien/mo-dau`), liên kết/khóa tài khoản qua hồ sơ nhân sự và khách hàng, khôi phục hồ sơ nhân sự của Quản trị viên.
+**Chỉ `SYSTEM_ADMIN` (OWNER và STAFF nhận 403):** tài khoản đăng nhập và tầng tài khoản (`/api/v1/auth/accounts/**`), tình trạng hệ thống & sao lưu/khôi phục (`/api/v1/admin/system/**`), tab tài khoản trong thùng rác (`/api/v1/admin/trash/accounts/**`).
+
+**`SYSTEM_ADMIN` hoặc quyền nghiệp vụ:** nhật ký (`/api/v1/admin/audit/**`; `SYSTEM_ADMIN` chỉ thấy đối tượng `ACCOUNT`, `SYSTEM_BACKUP`, `AI_SYNC`; người có `AUDIT_VIEW` không thấy các đối tượng này), trạng thái và thử lại đồng bộ AI (`GET .../ai-sync`, `POST .../ai-sync/retry`).
+
+**Chỉ `OWNER`:** ghi nhận số dư điểm ban đầu (`POST /api/v1/quan-tri/thanh-vien/mo-dau`), liên kết/gỡ liên kết tài khoản với hồ sơ nhân sự và khóa tài khoản khi xóa hồ sơ nhân sự hoặc khách hàng có tài khoản liên kết. `OWNER` không sửa, xóa hay khôi phục hồ sơ nhân sự của `SYSTEM_ADMIN`; `STAFF` (kể cả có mọi quyền) không sửa, xóa hay khôi phục hồ sơ của `OWNER` và `SYSTEM_ADMIN`.
 
 Bảng endpoint → quyền. "KH hoặc" = endpoint dùng chung: khách hàng vẫn dùng được (chỉ dữ liệu của mình, logic sở hữu không đổi), nhân viên nội bộ cần quyền.
 
@@ -707,8 +716,14 @@ Bảng endpoint → quyền. "KH hoặc" = endpoint dùng chung: khách hàng v�
 | `GET /api/v1/products/variants/scan-lookup` | `INVENTORY_VIEW` |
 | `GET /api/v1/products`, `GET /api/v1/products/{id}` (công khai; xem sản phẩm chưa Publish) | `PRODUCT_VIEW` |
 | `POST /api/v1/admin/products/drafts`, `PUT/DELETE /api/v1/admin/products/drafts/{draftId}`, `POST .../drafts/{draftId}/images` | `PRODUCT_EDIT` |
-| `GET /api/v1/admin/products/drafts`, `GET .../drafts/{draftId}`, `GET .../drafts/{draftId}/images/{fileName}`, `GET /api/v1/admin/products/{productId}/ai-sync` | `PRODUCT_VIEW` |
-| `POST .../drafts/{draftId}/publish`, `POST /api/v1/admin/products/{productId}/unpublish`, `POST .../{productId}/ai-sync/retry` | `PRODUCT_PUBLISH` |
+| `GET /api/v1/admin/products/drafts`, `GET .../drafts/{draftId}`, `GET .../drafts/{draftId}/images/{fileName}` | `PRODUCT_VIEW` |
+| `GET /api/v1/admin/products/{productId}/ai-sync` | `PRODUCT_VIEW` hoặc `SYSTEM_ADMIN` |
+| `POST .../drafts/{draftId}/publish`, `POST /api/v1/admin/products/{productId}/unpublish` | `PRODUCT_PUBLISH` |
+| `POST /api/v1/admin/products/{productId}/ai-sync/retry`, `POST /api/v1/admin/products/ai-sync/reindex` | `PRODUCT_PUBLISH` hoặc `SYSTEM_ADMIN` |
+| `GET /api/v1/admin/catalog/taxonomy`, `GET .../catalog/ai-jobs`, `GET .../catalog/products/{productId}/attributes`, `GET .../catalog/products/{productId}/translations`, `GET /api/v1/admin/size-charts[/{id}]` | `PRODUCT_VIEW` |
+| `PUT .../catalog/products/{productId}/attributes`, `POST .../attributes/{attributeCode}/accept`, `POST .../attributes/accept-all`, `POST .../products/{productId}/enrichment/enqueue`, `POST .../catalog/enrichment/import[/raw]` | `CATALOG_ENRICH_REVIEW` |
+| `PUT .../catalog/products/{productId}/translations/{lang}`, `POST .../translations/enqueue`, `POST .../catalog/translations/enqueue-all` | `TRANSLATION_EDIT` |
+| `POST/PUT/DELETE /api/v1/admin/size-charts[/{id}]` | `PRODUCT_EDIT` |
 | `POST /api/v1/admin/products/import-url`, `POST /api/v1/admin/csv/products/import`, `GET /api/v1/admin/csv/products/template` | `PRODUCT_IMPORT` |
 | `POST /api/v1/categories`, `PUT/PATCH/DELETE /api/v1/categories/{id}` | `CATEGORY_MANAGE` |
 | `GET /api/v1/admin/reviews`, `PATCH /api/v1/admin/reviews/{reviewId}/visibility`, `PUT/DELETE /api/v1/admin/reviews/{reviewId}/reply` | `REVIEW_MODERATE` |
@@ -721,18 +736,20 @@ Bảng endpoint → quyền. "KH hoặc" = endpoint dùng chung: khách hàng v�
 | `GET /api/v1/thanh-vien/chinh-sach`, `GET /api/v1/thanh-vien/chinh-sach/hang` | `LOYALTY_POLICY_VIEW` |
 | `POST /api/v1/thanh-vien/chinh-sach`, `PUT .../chinh-sach/{policyId}`, `PUT .../chinh-sach/hang/{tierId}` | `LOYALTY_POLICY_MANAGE` |
 | `POST /api/v1/quan-tri/thanh-vien/khach-hang/{customerId}/dieu-chinh`, `GET/POST /api/v1/quan-tri/thanh-vien/don-hang/{orderId}/tinh-lai-diem` | `LOYALTY_ADJUST` (controller và service) |
-| `GET /api/v1/admin/audit`, `GET /api/v1/admin/audit/{id}` | `AUDIT_VIEW` |
-| `GET /api/v1/admin/audit/export` | `AUDIT_VIEW` và `DATA_EXPORT` |
+| `GET /api/v1/admin/audit`, `GET /api/v1/admin/audit/{id}` | `AUDIT_VIEW` hoặc `SYSTEM_ADMIN` (phạm vi riêng) |
+| `GET /api/v1/admin/audit/export` | (`AUDIT_VIEW` và `DATA_EXPORT`) hoặc `SYSTEM_ADMIN` |
+| `POST /api/v1/quan-tri/thanh-vien/mo-dau` | Chỉ `OWNER` |
+| `/api/v1/auth/roles/**` (mục 16-18) | `ROLE_MANAGE` |
 | `GET /api/v1/analytics/**` (revenue, top-products, inventory-movement, overview) | `REPORT_VIEW` |
 | `GET /api/v1/admin/csv/products` | `DATA_EXPORT` và `PRODUCT_VIEW` |
 | `GET /api/v1/admin/csv/stock` | `DATA_EXPORT` và `INVENTORY_VIEW` |
 | `GET /api/v1/admin/csv/orders` | `DATA_EXPORT` và `ORDER_VIEW` |
 | `GET /api/v1/admin/csv/customers` | `DATA_EXPORT` và `CUSTOMER_VIEW` |
 | `GET /api/v1/admin/trash/{products,variants,categories,customers,employees}` | `TRASH_VIEW` |
-| `POST /api/v1/admin/trash/{products,variants,categories,customers,employees}/{id}/restore` | `TRASH_RESTORE` (hồ sơ nhân sự của Quản trị viên: chỉ `ADMIN`) |
-| `GET /api/v1/admin/system/health`, `GET /api/v1/admin/system/backups`, `POST /api/v1/admin/system/backups`, `GET /api/v1/admin/system/backups/restore-status?operationId=…`, `GET /api/v1/admin/system/backups/{id}`, `GET /api/v1/admin/system/backups/{id}/download`, `POST /api/v1/admin/system/backups/{id}/restore`, `DELETE /api/v1/admin/system/backups/{id}` | Chỉ `ADMIN` (xem [api-system.md](./api-system.md)) |
+| `POST /api/v1/admin/trash/{products,variants,categories,customers,employees}/{id}/restore` | `TRASH_RESTORE` (hồ sơ nhân sự của `SYSTEM_ADMIN` không khôi phục được; của `OWNER` chỉ `OWNER` khôi phục) |
+| `GET /api/v1/admin/system/health`, `GET /api/v1/admin/system/backups`, `POST /api/v1/admin/system/backups`, `GET /api/v1/admin/system/backups/restore-status?operationId=…`, `GET /api/v1/admin/system/backups/{id}`, `GET /api/v1/admin/system/backups/{id}/download`, `POST /api/v1/admin/system/backups/{id}/restore`, `DELETE /api/v1/admin/system/backups/{id}` | Chỉ `SYSTEM_ADMIN` (xem [api-system.md](./api-system.md)) |
 
-Tầng URL (`SecurityConfig`) vẫn là cổng vai trò bên ngoài: `/api/v1/analytics/**`, `/api/v1/quan-tri/**`, `/api/v1/users/employees/**` chỉ cho `ADMIN`/`STAFF`; `/api/v1/auth/accounts/**`, `/api/v1/auth/roles/**` và `/api/v1/admin/system/**` chỉ `ADMIN`.
+Tầng URL (`SecurityConfig`) kiểm tra theo `PERM_*` (không còn `hasAnyRole(ADMIN, STAFF)`): mỗi nhóm đường dẫn nghiệp vụ yêu cầu ít nhất một quyền tương ứng; `/api/v1/auth/accounts/**` (riêng `POST` và `PUT/PATCH` còn mở cho `OWNER`), `/api/v1/admin/system/**` và `/api/v1/admin/trash/accounts/**` yêu cầu `ROLE_SYSTEM_ADMIN`; `/api/v1/auth/roles/**` yêu cầu `PERM_ROLE_MANAGE`. `@PreAuthorize` ở từng endpoint kiểm tra lại quyền chi tiết.
 
 ---
 
@@ -750,7 +767,7 @@ Không thêm permission code; xem [api-notification.md](./api-notification.md).
 
 ### Đổi/trả
 
-| Endpoint | Quyền | Mặc định STAFF |
+| Endpoint | Quyền | Vai trò "Quản lý cửa hàng" |
 | :--- | :--- | :--- |
 | `GET /api/v1/returns/orders/{orderId}` | `CUSTOMER` | Chỉ CUSTOMER, đơn của mình |
 | `POST /api/v1/returns` | `CUSTOMER` | Chỉ CUSTOMER, đơn của mình |
@@ -765,120 +782,96 @@ Không thêm permission code; xem [api-notification.md](./api-notification.md).
 
 ---
 
-## 16. Xem phân quyền của vai trò
+---
 
-- **Endpoint:** `GET /api/v1/auth/roles/{role}/permissions` (`role` = `STAFF` hoặc `ADMIN`)
-- **Quyền hạn:** `ADMIN`
-- **Mô tả:** Trả danh mục quyền theo nhóm cùng trạng thái bật. Trường `revision` là ID nhật ký mới nhất của vai trò hoặc `0` nếu chưa lưu lần nào. Vai trò `ADMIN` có toàn quyền và trả `editable = false`, `revision = 0`.
+## 16. Danh mục quyền và danh sách Vai trò
 
-### Path Params
-| Tham số | Kiểu dữ liệu | Bắt buộc | Mô tả |
-| :--- | :--- | :---: | :--- |
-| `role` | String (RoleType) | Có | Vai trò trong đường dẫn |
+Các endpoint `/api/v1/auth/roles/**` yêu cầu `PERM_ROLE_MANAGE` (mặc định chỉ `OWNER`). `SYSTEM_ADMIN` và `STAFF` không có quyền này nhận **HTTP 403**. Thay đổi Vai trò được ghi vào nhật ký hoạt động (trigger `capture_activity` trên `roles`, `role_permissions`, `user_roles`; đối tượng `ROLE`, `ROLE_PERMISSION`, `USER_ROLE`, kèm người thao tác).
 
-### Response Thành công (HTTP 200 OK)
+### 16.1 Danh mục quyền
+
+`ROLE_MANAGE` là quyền chỉ của `OWNER`: không có trong danh mục này, bị từ chối (`400 INVALID_REQUEST`) khi tạo/sửa Vai trò, và bị bỏ qua cho `STAFF` dù còn dòng cũ trong DB. Người không phải `OWNER` không tự đổi Vai trò của chính mình (`403`).
+
+- **Endpoint:** `GET /api/v1/auth/roles/permissions-catalog`
+- **Mô tả:** Danh mục quyền theo nhóm (mục 15), dùng để dựng bảng tích chọn.
+
 ```json
 {
   "success": true,
   "code": 200,
-  "message": "Lấy phân quyền thành công",
-  "result": {
-    "role": "STAFF",
-    "editable": true,
-    "revision": 3,
-    "enabled": ["ORDER_VIEW", "ORDER_UPDATE_STATUS", "..."],
-    "groups": [
-      {
-        "code": "ORDERS",
-        "label": "Đơn hàng",
-        "permissions": [
-          { "code": "ORDER_VIEW", "label": "Xem đơn hàng", "enabled": true },
-          { "code": "POS_USE", "label": "Bán tại quầy (POS)", "enabled": true }
-        ]
-      }
-    ]
-  },
-  "timestamp": "2026-11-08T10:37:00"
-}
-```
-
-### Response Lỗi thường gặp
-- **HTTP 400 Bad Request:** `CUSTOMER`: `INVALID_REQUEST` (400), mặc định `Dữ liệu yêu cầu không hợp lệ.`, được ghi đè thành `Chỉ chỉnh được phân quyền của vai trò Quản lý.`; giá trị enum sai bị từ chối khi chuyển kiểu.
-- **HTTP 403 Forbidden:** Không phải `ADMIN`.
-- **HTTP 404 Not Found:** `ROLE_NOT_FOUND` (404): `Không tìm thấy vai trò.`
-
----
-
-## 17. Lưu phân quyền của Quản lý
-
-- **Endpoint:** `PUT /api/v1/auth/roles/{role}/permissions` (`role` = `STAFF`)
-- **Quyền hạn:** `ADMIN`
-- **Mô tả:** Thay toàn bộ bộ quyền đang bật của Quản lý (gửi **đủ** danh sách sau khi lưu, không phải phần thay đổi). Mã trùng được gộp; mã không có trong danh mục bị từ chối và không ghi gì. Có thay đổi thì ghi một dòng nhật ký (`nhat_ky_phan_quyen`: người lưu, thời điểm, bộ quyền trước và sau); không đổi gì thì không ghi. Có hiệu lực ở request kế tiếp của mọi tài khoản Quản lý.
-
-### Path Params
-| Tham số | Kiểu dữ liệu | Bắt buộc | Mô tả |
-| :--- | :--- | :---: | :--- |
-| `role` | String (RoleType) | Có | Vai trò trong đường dẫn |
-
-### Request Body
-```json
-{
-  "expectedRevision": 3,
-  "permissions": ["ORDER_VIEW", "ORDER_UPDATE_STATUS", "CUSTOMER_VIEW"]
-}
-```
-
-| Trường | Kiểu dữ liệu | Bắt buộc | Mô tả |
-| :--- | :--- | :---: | :--- |
-| `permissions` | String[] | Có | Tối đa 200 mã quyền thuộc danh mục ở mục 15 |
-| `expectedRevision` | Long | Có | Phiên bản `revision` nhận từ GET hoặc lần lưu thành công gần nhất |
-
-### Response Thành công (HTTP 200 OK)
-Giống mục 16. Lưu có thay đổi trả phiên bản mới. Lưu cùng bộ quyền với phiên bản hiện tại trả phiên bản hiện tại.
-
-### Response Lỗi thường gặp
-- **HTTP 400 Bad Request:** Validation danh sách; `INVALID_REQUEST` (400), mặc định `Dữ liệu yêu cầu không hợp lệ.`, được ghi đè thành `Thiếu danh sách quyền.`, `Mã quyền không hợp lệ: <danh sách>`, `Quản trị viên luôn có toàn quyền, không chỉnh được.`, hoặc `Chỉ chỉnh được phân quyền của vai trò Quản lý.`
-- **HTTP 403 Forbidden:** Không phải `ADMIN`.
-- **HTTP 404 Not Found:** `ROLE_NOT_FOUND` (404): `Không tìm thấy vai trò.`
-- **HTTP 409 Conflict** (`409 DATA_CONFLICT`). Phiên bản đã thay đổi. Máy chủ giữ bộ quyền hiện tại và không ghi thêm nhật ký. Tải lại GET rồi xem lại thay đổi trước khi lưu.
-
----
-
-## 18. Nhật ký phân quyền
-
-- **Endpoint:** `GET /api/v1/auth/roles/{role}/permissions/audit` (`role` = `STAFF`)
-- **Quyền hạn:** `ADMIN`
-- **Mô tả:** 50 lần lưu gần nhất, mới nhất trước, kèm quyền được bật thêm và tắt bớt.
-
-### Path Params
-| Tham số | Kiểu dữ liệu | Bắt buộc | Mô tả |
-| :--- | :--- | :---: | :--- |
-| `role` | String (RoleType) | Có | Vai trò trong đường dẫn |
-
-### Response Thành công (HTTP 200 OK)
-```json
-{
-  "success": true,
-  "code": 200,
-  "message": "Lấy nhật ký phân quyền thành công",
+  "message": "Lấy danh mục quyền thành công",
   "result": [
     {
-      "id": 4,
-      "actorAccountId": 2,
-      "actorUsername": "chapter5_admin",
-      "changedAt": "2026-11-08T13:34:13",
-      "added": [],
-      "removed": ["CUSTOMER_DELETE", "INVENTORY_VIEW"]
+      "code": "ORDERS",
+      "label": "Đơn hàng",
+      "permissions": [{ "code": "ORDER_VIEW", "label": "Xem đơn hàng" }]
     }
   ],
-  "timestamp": "2026-11-08T13:35:00"
+  "timestamp": "2026-12-08T09:00:00"
 }
 ```
 
-### Response Lỗi thường gặp
-- **HTTP 400 Bad Request:** `INVALID_REQUEST` (400), mặc định `Dữ liệu yêu cầu không hợp lệ.`, được ghi đè thành `Quản trị viên luôn có toàn quyền, không chỉnh được.` hoặc `Chỉ chỉnh được phân quyền của vai trò Quản lý.`; giá trị enum sai bị từ chối khi chuyển kiểu.
-- **HTTP 403 Forbidden:** Không phải `ADMIN`.
-- **HTTP 404 Not Found:** `ROLE_NOT_FOUND` (404): `Không tìm thấy vai trò.`
+### 16.2 Danh sách và chi tiết Vai trò
+
+- **Endpoint:** `GET /api/v1/auth/roles` và `GET /api/v1/auth/roles/{id}`
+- **Mô tả:** Trả mọi Vai trò (kể cả 4 vai trò mẫu `isTemplate = true`: "Kinh doanh", "Vận hành / Kho", "Kế toán", "Nội dung").
+
+| Trường | Kiểu | Mô tả |
+| :--- | :--- | :--- |
+| `id` | Long | Mã Vai trò |
+| `name` | String | Tên (duy nhất, không phân biệt hoa/thường) |
+| `description` | String | Mô tả, có thể `null` |
+| `isTemplate` | Boolean | `true` với vai trò mẫu (vẫn sửa và xóa được) |
+| `permissions` | String[] | Mã quyền theo thứ tự danh mục |
+| `assignedAccountCount` | Long | Số tài khoản đang được gán |
+| `createdAt`, `updatedAt` | Instant | Thời điểm tạo, cập nhật |
+
+- **Lỗi:** `403` thiếu `ROLE_MANAGE`; `404 ROLE_NOT_FOUND` (`Không tìm thấy vai trò.`).
+
+---
+
+## 17. Tạo, sửa, xóa Vai trò
+
+### 17.1 Tạo Vai trò
+
+- **Endpoint:** `POST /api/v1/auth/roles` (HTTP 201)
+- **Quyền hạn:** `ROLE_MANAGE`
+
+```json
+{ "name": "Kế toán kho", "description": "Xem báo cáo và tồn kho", "fromTemplateId": 3, "permissions": ["REPORT_VIEW", "INVENTORY_VIEW"] }
+```
+
+| Trường | Kiểu | Bắt buộc | Mô tả |
+| :--- | :--- | :---: | :--- |
+| `name` | String | Có | 2-100 ký tự, không trùng tên khác |
+| `description` | String | Không | Tối đa 500 ký tự |
+| `fromTemplateId` | Long | Không | Sao chép quyền từ Vai trò này khi không gửi `permissions`; bản sao luôn có `isTemplate = false` |
+| `permissions` | String[] | Không | Tối đa 200 mã thuộc danh mục; bỏ trống và không có `fromTemplateId` thì tạo Vai trò rỗng |
+
+- **Lỗi:** `400 INVALID_REQUEST` (tên rỗng/quá dài, mã quyền không hợp lệ); `404 ROLE_NOT_FOUND` (mẫu không tồn tại); `409 DATA_CONFLICT` (`Tên vai trò đã tồn tại.`).
+
+### 17.2 Sửa Vai trò
+
+- **Endpoint:** `PUT /api/v1/auth/roles/{id}`; body `{ "name", "description", "permissions" }` (`permissions` bắt buộc, thay toàn bộ). Có hiệu lực ở request kế tiếp của mọi nhân viên đang giữ Vai trò.
+
+### 17.3 Xóa Vai trò
+
+- **Endpoint:** `DELETE /api/v1/auth/roles/{id}`; xóa luôn các dòng gán (`ON DELETE CASCADE`), nhân viên mất quyền của Vai trò ở request kế tiếp.
+
+---
+
+## 18. Gán Vai trò cho nhân viên
+
+- **Quyền hạn:** `ROLE_MANAGE`.
+- `GET /api/v1/auth/roles/staff-accounts?keyword=&unlinked=` trả danh sách tài khoản `STAFF` kèm Vai trò (`accountId`, `username`, `status`, `employeeId`, `employeeName`, `roles[{id,name}]`, `effectivePermissions`). Phiên demo: không lọc theo từ khóa và `effectivePermissions` rỗng.
+- `GET /api/v1/auth/roles/accounts/{accountId}` trả cùng cấu trúc cho một tài khoản `STAFF`.
+- `PUT /api/v1/auth/roles/accounts/{accountId}` với `{ "roleIds": [1, 3] }` thay toàn bộ Vai trò của tài khoản (danh sách rỗng gỡ hết).
+- **Lỗi:** `403 ACCESS_DENIED` (`Không thể gán vai trò hoặc quyền nghiệp vụ cho tài khoản Quản trị hệ thống.`) khi tài khoản đích là `SYSTEM_ADMIN`; `400 INVALID_REQUEST` khi tài khoản đích là `OWNER`/`CUSTOMER` (`Chỉ gán được vai trò cho tài khoản nhân viên.`) hoặc `roleIds` không hợp lệ; `404 ROLE_NOT_FOUND`/`ACCOUNT_NOT_FOUND`.
+- `GET /api/v1/auth/my-info` và `GET /api/v1/users/employees` trả thêm `assignedRoles` `[{id,name}]` cho tài khoản `STAFF`.
+
+### Di chuyển dữ liệu V60
+
+`V60__two_tier_roles.sql`: `SYSTEM_ADMIN` thành `SYSTEM_ADMIN`; thêm `OWNER`; tạo `roles`, `role_permissions`, `user_roles`; seed 4 Vai trò mẫu; mọi tài khoản `STAFF` hiện có được gán Vai trò "Quản lý cửa hàng" chứa đúng bộ quyền `quyen_vai_tro` cũ của `STAFF`. Không có tài khoản `OWNER` sau migration: `SYSTEM_ADMIN` tạo tài khoản `OWNER` (mục 5). Bảng cũ `quyen_vai_tro` được giữ, không còn được đọc. Chủ cửa hàng mẫu `owner` không còn là migration Flyway: `DemoOwnerSeeder` (script `db/seed-demo-owner/demo_owner.sql`) chỉ chạy khi `FASEARCH_SEED_DEMO_OWNER=true` (mặc định `false`), idempotent và chỉ chèn khi tài khoản mẫu `admin` còn mật khẩu seed.
 
 ---
 

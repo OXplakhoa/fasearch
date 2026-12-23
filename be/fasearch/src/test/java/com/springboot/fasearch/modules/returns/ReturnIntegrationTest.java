@@ -43,7 +43,7 @@ class ReturnIntegrationTest {
  record Fixture(long order,long customer,long sku,String username) {}
  private long id(String sql,Object...a){return db.queryForObject(sql,Long.class,a);}
  private void as(String name,String role){SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(name,null,TestAuthorities.forRole(role)));}
- private void admin(){as("r1_admin","ADMIN");}
+ private void admin(){as("r1_admin","OWNER");}
  @BeforeEach void resetStripe(){reset(stripe);}
  @AfterEach void clear(){SecurityContextHolder.clearContext();}
  private Fixture fixture(int balance,boolean card) {

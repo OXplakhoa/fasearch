@@ -30,7 +30,7 @@ import com.springboot.fasearch.security.RolePermissionResolver;
 import com.springboot.fasearch.security.TestAuthorities;
 
 /**
- * Thùng rác chỉ dành cho người đăng nhập nội bộ: ADMIN và STAFF xem/khôi phục được,
+ * Thùng rác chỉ dành cho người đăng nhập nội bộ: OWNER và STAFF xem/khôi phục được,
  * CUSTOMER bị 403, khách chưa đăng nhập bị 401 — không lộ dữ liệu nào.
  */
 @WebMvcTest(controllers = TrashController.class)
@@ -67,9 +67,10 @@ class TrashAuthorizationWebTest {
             "POST|/api/v1/admin/trash/employees/1/restore"
     })
     void staffAndAdminCanUseTheTrash(String method, String url) throws Exception {
-        assertNotEquals(403, status(method, url, "ADMIN"));
+        assertNotEquals(403, status(method, url, "OWNER"));
         assertNotEquals(403, status(method, url, "STAFF"));
         assertNotEquals(401, status(method, url, "STAFF"));
+        assertEquals(403, status(method, url, "SYSTEM_ADMIN"), "SYSTEM_ADMIN has no business trash access on " + url);
     }
 
     /** Tab tài khoản là việc quản trị tài khoản: STAFF (Quản lý) bị từ chối, không chỉ ẩn ở giao diện. */
@@ -79,7 +80,8 @@ class TrashAuthorizationWebTest {
             "POST|/api/v1/admin/trash/accounts/1/restore"
     })
     void accountTabIsAdminOnly(String method, String url) throws Exception {
-        assertNotEquals(403, status(method, url, "ADMIN"));
+        assertNotEquals(403, status(method, url, "SYSTEM_ADMIN"));
+        assertEquals(403, status(method, url, "OWNER"), "OWNER must be refused on " + url);
         assertEquals(403, status(method, url, "STAFF"), "STAFF must be refused on " + url);
         assertEquals(403, status(method, url, "CUSTOMER"), "CUSTOMER must be denied on " + url);
         assertEquals(401, status(method, url, null), "anonymous must be refused on " + url);
@@ -101,7 +103,7 @@ class TrashAuthorizationWebTest {
         assertEquals(401, status(method, url, null), "anonymous must be refused on " + url);
     }
 
-    /** Deleting business data is STAFF work; accounts stay ADMIN-only (tested in the auth matrix). */
+    /** Deleting business data is STAFF work; accounts stay SYSTEM_ADMIN-only (tested in the auth matrix). */
     @Test
     void deleteEndpointsStayStaffAndAdminOnly() throws Exception {
         assertEquals(401, status("DELETE", "/api/v1/products/1", null));

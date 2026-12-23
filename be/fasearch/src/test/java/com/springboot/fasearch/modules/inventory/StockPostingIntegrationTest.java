@@ -84,21 +84,25 @@ class StockPostingIntegrationTest {
 
     private String adminToken;
     private String suffix;
+    private String barcodeToken;
     private ProductVariant stocked;
     private ProductVariant unstocked;
 
     @BeforeEach
     void createSkus() {
         suffix = Long.toString(System.nanoTime(), 36);
-        Account admin = accounts.findByUsername("admin").orElseThrow();
-        adminToken = jwt.generateToken(admin.getUsername(), "ADMIN", admin.getId());
+        // Letters only: the sku filter also matches barcode substrings, so a digit run must never equal a variant id.
+        barcodeToken = suffix.chars().mapToObj(c -> String.valueOf((char) ('a' + Character.digit(c, 36) % 26)))
+                .collect(java.util.stream.Collectors.joining());
+        Account admin = accounts.findByUsername("owner").orElseThrow();
+        adminToken = jwt.generateToken(admin.getUsername(), "OWNER", admin.getId());
         Category category = categories.save(Category.builder().categoryName("Stock posting " + suffix).build());
         Product product = products.save(Product.builder().productName("Stock posting " + suffix)
                 .category(category).price(new BigDecimal("100000")).build());
         stocked = variants.save(ProductVariant.builder().product(product).color("Black").size("M")
-                .barcode("POST-A-" + suffix).build());
+                .barcode("POST-A-" + barcodeToken).build());
         unstocked = variants.save(ProductVariant.builder().product(product).color("White").size("L")
-                .barcode("POST-B-" + suffix).build());
+                .barcode("POST-B-" + barcodeToken).build());
         inventory.save(Inventory.builder().variant(stocked).physicalStock(5).availableStock(5).build());
     }
 
@@ -379,7 +383,7 @@ class StockPostingIntegrationTest {
 
     @Test
     void thresholdChangeIsAuditedAndMovesTheSkuOutOfTheMatchingListAndCsv() throws Exception {
-        String filter = "?sku=" + stocked.getId() + "&status=LOW_STOCK";
+        String filter = "?sku=" + stocked.getBarcode() + "&status=LOW_STOCK";
         String stockPath = INVENTORY + "/stock";
         String csvPath = "/api/v1/admin/csv/stock";
         assertThat(read(stockPath + filter).path("totalElements").asInt()).isEqualTo(1);

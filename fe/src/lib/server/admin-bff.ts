@@ -17,7 +17,7 @@ export async function adminIdentity(request: NextRequest): Promise<{ identity: I
     const role = typeof payload?.result?.role === "string" ? payload.result.role : "";
     const status = typeof payload?.result?.status === "string" ? payload.result.status : "";
     const isDemo = payload?.result?.isDemo === true;
-    if (!response.ok || (role !== "ADMIN" && role !== "STAFF") || status !== "ACTIVE") {
+    if (!response.ok || (role !== "OWNER" && role !== "SYSTEM_ADMIN" && role !== "STAFF") || status !== "ACTIVE") {
       return { response: Response.json({ success: false, code: 403, message: "Tài khoản không có quyền quản trị.", result: null }, { status: 403, headers: { "cache-control": "no-store" } }) };
     }
     return { identity: { id, role, status, isDemo } };

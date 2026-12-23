@@ -80,7 +80,7 @@ class CustomerAccountGuardTest {
         AppException error = assertThrows(AppException.class, () -> service.deleteCustomer(1L, null));
 
         assertEquals(ErrorCode.ACCESS_DENIED, error.getErrorCode());
-        assertTrue(error.getMessage().contains("Quản trị viên hệ thống"));
+        assertTrue(error.getMessage().contains("Chủ cửa hàng"));
         assertEquals(AccountStatus.ACTIVE, account.getStatus());
         verify(accountRepository, never()).save(any());
         verify(userRepository, never()).save(any());
@@ -89,7 +89,7 @@ class CustomerAccountGuardTest {
 
     @Test
     void adminDeletingLinkedCustomerLocksTheLoginAndRevokesIssuedTokens() {
-        loginAs("ADMIN");
+        loginAs("OWNER");
         Account account = Account.builder().id(5L).status(AccountStatus.ACTIVE).tokenVersion(3L).build();
         Customer customer = Customer.builder().id(1L).account(account).build();
         when(userRepository.findById(1L)).thenReturn(Optional.of(customer));
@@ -118,7 +118,7 @@ class CustomerAccountGuardTest {
 
     @Test
     void historyGuardRunsBeforeAnyAccountChange() {
-        loginAs("ADMIN");
+        loginAs("OWNER");
         Account account = Account.builder().id(5L).status(AccountStatus.ACTIVE).build();
         Customer customer = Customer.builder().id(3L).account(account).build();
         when(userRepository.findById(3L)).thenReturn(Optional.of(customer));

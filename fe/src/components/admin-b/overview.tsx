@@ -16,7 +16,7 @@ import { DateInput } from "@/components/ui/date-input";
 type Counts = Record<string, number>;
 type QueueOrder = { orderId: number; orderCode: string; status: string; customerName: string | null; totalAmount: number; createdAt: string };
 type Group = { total: number; rows: QueueOrder[] };
-type Overview = { role: "ADMIN" | "STAFF"; counts: Counts; queueTotal: number; groups: Record<string, Group>; fetchedAt: string };
+type Overview = { role: "OWNER" | "STAFF"; counts: Counts; queueTotal: number; groups: Record<string, Group>; fetchedAt: string };
 type RevenuePoint = { date: string; revenue: number; orders: number };
 type RevenueResult = { summary: { totalRevenue: number; totalOrders: number; averageOrderValue: number; totalCogs: number | null; grossProfit: number | null }; timeline: RevenuePoint[] };
 type StockException = { skuId: number; productId: number; productName: string; color: string | null; size: string | null; barcode: string | null; physicalStock: number; reservedStock: number; availableStock: number; minThreshold: number };
@@ -101,7 +101,7 @@ export function OverviewClient() {
   const [rangeError, setRangeError] = useState("");
   const [applied, setApplied] = useState(() => ({ start: shift(todayLocal(), -6), end: todayLocal() }));
 
-  // Quản lý chỉ thấy (và chỉ tải) phần mình được bật quyền xem; ADMIN thấy tất cả.
+  // Quản lý chỉ thấy (và chỉ tải) phần mình được bật quyền xem; Chủ cửa hàng thấy tất cả.
   const can = useAdminCan(); const canOrders = can("ORDER_VIEW"); const canStock = can("INVENTORY_VIEW"); const canReport = can("REPORT_VIEW");
   const ov = useLoad<Overview>((signal) => canOrders ? getJson("/api/admin/overview", signal, "Không tải được Tổng quan.") : Promise.reject(new Error("Không có quyền")), [canOrders]);
   const stock = useLoad<StockSummary>((signal) => canStock ? getJson("/api/admin/stock-summary?limit=5", signal, "Không tải được tồn kho.") : Promise.reject(new Error("Không có quyền")), [canStock]);

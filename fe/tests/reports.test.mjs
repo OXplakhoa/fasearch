@@ -42,7 +42,7 @@ describe("validateReportRange & permissions", () => {
 
   it("report CSV needs DATA_EXPORT permission on top of REPORT_VIEW", () => {
     const can = (role, permissions) => reportExportAllowed((code) => hasPermission(role, permissions, code));
-    assert.equal(can("ADMIN", []), true);
+    assert.equal(can("OWNER", []), true);
     assert.equal(can("STAFF", ["REPORT_VIEW"]), false);
     assert.equal(can("STAFF", ["REPORT_VIEW", "DATA_EXPORT"]), true);
     assert.equal(can("CUSTOMER", ["DATA_EXPORT"]), false);

@@ -73,7 +73,8 @@ class ProductPublicationFilterTest {
                 mock(BrandRepository.class), mock(ProductMapper.class),
                 mock(com.springboot.fasearch.modules.trash.service.impl.DeleteGuards.class),
                 new com.springboot.fasearch.common.softdelete.SoftDeleteRecorder(mock(com.springboot.fasearch.modules.auth.repository.AccountRepository.class)),
-                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class));
+                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class),
+                mock(com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService.class));
     }
 
     private void asAnonymous() {
@@ -170,14 +171,14 @@ class ProductPublicationFilterTest {
 
     @Test
     void adminNullStatusWidensList() {
-        asRole("ADMIN");
+        asRole("OWNER");
         ProductRepository repo = mock(ProductRepository.class);
         org.junit.jupiter.api.Assertions.assertFalse(publicationPredicateApplied(repo, null));
     }
 
     @Test
     void adminDiscontinuedWidensList() {
-        asRole("ADMIN");
+        asRole("OWNER");
         ProductRepository repo = mock(ProductRepository.class);
         org.junit.jupiter.api.Assertions.assertFalse(
                 publicationPredicateApplied(repo, ProductStatus.DISCONTINUED));
@@ -220,7 +221,7 @@ class ProductPublicationFilterTest {
 
     @Test
     void adminDraftWidensList() {
-        asRole("ADMIN");
+        asRole("OWNER");
         ProductRepository repo = mock(ProductRepository.class);
         org.junit.jupiter.api.Assertions.assertFalse(
                 publicationPredicateApplied(repo, ProductStatus.DRAFT));
@@ -243,7 +244,8 @@ class ProductPublicationFilterTest {
                 mock(BrandRepository.class), mapper,
                 mock(com.springboot.fasearch.modules.trash.service.impl.DeleteGuards.class),
                 new com.springboot.fasearch.common.softdelete.SoftDeleteRecorder(mock(com.springboot.fasearch.modules.auth.repository.AccountRepository.class)),
-                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class));
+                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class),
+                mock(com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService.class));
     }
 
     @Test
@@ -274,7 +276,7 @@ class ProductPublicationFilterTest {
 
     @Test
     void adminGetUnpublishedSucceeds() {
-        asRole("ADMIN");
+        asRole("OWNER");
         com.springboot.fasearch.modules.product.entity.Product product = unpublishedProduct(50L);
         com.springboot.fasearch.modules.product.mapper.ProductMapper mapper = mock(com.springboot.fasearch.modules.product.mapper.ProductMapper.class);
         com.springboot.fasearch.modules.product.dto.response.ProductDetailRes detail =
@@ -322,7 +324,8 @@ class ProductPublicationFilterTest {
                 mock(BrandRepository.class), mock(ProductMapper.class),
                 mock(com.springboot.fasearch.modules.trash.service.impl.DeleteGuards.class),
                 new com.springboot.fasearch.common.softdelete.SoftDeleteRecorder(mock(com.springboot.fasearch.modules.auth.repository.AccountRepository.class)),
-                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class));
+                mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class),
+                mock(com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService.class));
         AppException error = assertThrows(AppException.class, () -> service.updateProduct(5L, new ProductUpdateReq()));
         assertEquals(ErrorCode.DATA_CONFLICT, error.getErrorCode());
         assertTrue(error.getMessage().startsWith("Sản phẩm đang xuất bản"));

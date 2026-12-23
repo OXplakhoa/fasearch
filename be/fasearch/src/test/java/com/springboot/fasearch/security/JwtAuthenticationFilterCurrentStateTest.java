@@ -33,7 +33,7 @@ import com.springboot.fasearch.common.enums.RoleType;
 import com.springboot.fasearch.modules.auth.entity.Account;
 import com.springboot.fasearch.modules.auth.entity.Role;
 import com.springboot.fasearch.modules.auth.repository.AccountRepository;
-import com.springboot.fasearch.modules.auth.repository.RolePermissionRepository;
+import com.springboot.fasearch.modules.auth.repository.StaffRoleRepository;
 
 /**
  * Token hợp lệ về chữ ký không được giữ quyền khi trạng thái/vai trò hiện tại trong DB
@@ -44,13 +44,13 @@ class JwtAuthenticationFilterCurrentStateTest {
 
     @Mock private JwtProvider jwtProvider;
     @Mock private AccountRepository accountRepository;
-    @Mock private RolePermissionRepository rolePermissionRepository;
+    @Mock private StaffRoleRepository staffRoleRepository;
     private JwtAuthenticationFilter filter;
 
     @BeforeEach
     void buildFilter() {
         filter = new JwtAuthenticationFilter(jwtProvider, accountRepository,
-                new RolePermissionResolver(rolePermissionRepository));
+                new RolePermissionResolver(staffRoleRepository));
     }
 
     @AfterEach
@@ -68,7 +68,7 @@ class JwtAuthenticationFilterCurrentStateTest {
 
     private Account account(AccountStatus status, RoleType roleType, boolean deleted) {
         Role role = new Role();
-        role.setId(roleType == RoleType.ADMIN ? 1L : roleType == RoleType.STAFF ? 2L : 3L);
+        role.setId(roleType == RoleType.OWNER ? 1L : roleType == RoleType.STAFF ? 2L : 3L);
         role.setName(roleType);
         return Account.builder().id(56L).username("synthetic.staff").status(status)
                 .role(role).isDeleted(deleted).build();
@@ -163,7 +163,7 @@ class JwtAuthenticationFilterCurrentStateTest {
     void staffGetsOnlyEnabledKnownPermissions() throws Exception {
         when(accountRepository.findByUsername("synthetic.staff"))
                 .thenReturn(Optional.of(account(AccountStatus.ACTIVE, RoleType.STAFF, false)));
-        when(rolePermissionRepository.findCodesByRoleId(2L)).thenReturn(List.of("ORDER_VIEW", "NOT_A_PERMISSION", "TRASH_VIEW"));
+        when(staffRoleRepository.findPermissionCodesByAccountId(56L)).thenReturn(List.of("ORDER_VIEW", "NOT_A_PERMISSION", "TRASH_VIEW"));
 
         runFilter();
 
@@ -172,18 +172,18 @@ class JwtAuthenticationFilterCurrentStateTest {
     }
 
     @Test
-    void adminGetsEveryPermissionWithoutReadingTheTable() throws Exception {
+    void ownerGetsEveryPermissionWithoutReadingTheTable() throws Exception {
         when(accountRepository.findByUsername("synthetic.staff"))
-                .thenReturn(Optional.of(account(AccountStatus.ACTIVE, RoleType.ADMIN, false)));
+                .thenReturn(Optional.of(account(AccountStatus.ACTIVE, RoleType.OWNER, false)));
 
         runFilter();
 
         Set<String> got = authorities();
-        assertTrue(got.contains("ROLE_ADMIN"));
+        assertTrue(got.contains("ROLE_OWNER"));
         for (Permission p : Permission.values()) {
-            assertTrue(got.contains(p.authority()), "ADMIN phải có " + p);
+            assertTrue(got.contains(p.authority()), "OWNER phải có " + p);
         }
-        verify(rolePermissionRepository, never()).findCodesByRoleId(any());
+        verify(staffRoleRepository, never()).findPermissionCodesByAccountId(any());
     }
 
     @Test
@@ -194,7 +194,7 @@ class JwtAuthenticationFilterCurrentStateTest {
         runFilter();
 
         assertEquals(Set.of("ROLE_CUSTOMER"), authorities());
-        verify(rolePermissionRepository, never()).findCodesByRoleId(any());
+        verify(staffRoleRepository, never()).findPermissionCodesByAccountId(any());
     }
 
     /** Đổi phân quyền có hiệu lực ngay request kế tiếp: bộ lọc đọc bảng mỗi request, không cache, không cần đăng nhập lại. */
@@ -202,7 +202,7 @@ class JwtAuthenticationFilterCurrentStateTest {
     void permissionChangeAppliesOnTheNextRequest() throws Exception {
         when(accountRepository.findByUsername("synthetic.staff"))
                 .thenReturn(Optional.of(account(AccountStatus.ACTIVE, RoleType.STAFF, false)));
-        when(rolePermissionRepository.findCodesByRoleId(2L))
+        when(staffRoleRepository.findPermissionCodesByAccountId(56L))
                 .thenReturn(List.of("ORDER_VIEW", "ORDER_CANCEL"))
                 .thenReturn(List.of("ORDER_VIEW"));
 
@@ -220,7 +220,7 @@ class JwtAuthenticationFilterCurrentStateTest {
     void permissionTableErrorFailsClosed() throws Exception {
         when(accountRepository.findByUsername("synthetic.staff"))
                 .thenReturn(Optional.of(account(AccountStatus.ACTIVE, RoleType.STAFF, false)));
-        when(rolePermissionRepository.findCodesByRoleId(2L)).thenThrow(new IllegalStateException("db down"));
+        when(staffRoleRepository.findPermissionCodesByAccountId(56L)).thenThrow(new IllegalStateException("db down"));
 
         runFilter();
 

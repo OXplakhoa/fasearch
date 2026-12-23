@@ -9,15 +9,14 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Danh mục quyền nghiệp vụ có thể bật/tắt cho vai trò Quản lý (STAFF).
+ * Danh mục quyền nghiệp vụ cho hai tầng truy cập (ADR 0003).
  *
  * <p>Quy tắc:
  * <ul>
- *   <li>Quản trị viên (ADMIN) luôn có MỌI quyền trong danh mục này (không lưu, không sửa được).</li>
- *   <li>Quản lý (STAFF) có đúng các quyền được bật trong bảng {@code quyen_vai_tro}; mã lạ trong bảng bị bỏ qua.</li>
- *   <li>Khách hàng (CUSTOMER) không có quyền nào ở đây.</li>
- *   <li>Quản lý tài khoản/vai trò, sửa phân quyền, tab tài khoản trong thùng rác và mở số dư điểm cũ
- *       KHÔNG nằm trong danh mục: luôn chỉ dành cho ADMIN.</li>
+ *   <li>Chủ cửa hàng ({@code OWNER}) luôn có MỌI quyền trong danh mục này.</li>
+ *   <li>Quản trị hệ thống ({@code SYSTEM_ADMIN}) KHÔNG BAO GIỜ có quyền nghiệp vụ nào ở đây.</li>
+ *   <li>Nhân viên ({@code STAFF}) có hợp (union) các quyền của những Vai trò được gán trong {@code user_roles}/{@code role_permissions}.</li>
+ *   <li>Khách hàng ({@code CUSTOMER}) không có quyền nào ở đây.</li>
  * </ul>
  * Mỗi quyền thành một authority {@code PERM_<mã>} (xem {@link #authority()}), kiểm tra bằng
  * {@code @PreAuthorize("hasAuthority('PERM_...')")}.
@@ -47,7 +46,7 @@ public enum Permission {
     EMPLOYEE_EDIT("EMPLOYEES", "Sửa hồ sơ nhân sự"),
     EMPLOYEE_DELETE("EMPLOYEES", "Xóa hồ sơ nhân sự"),
 
-    // Sản phẩm
+    // Sản phẩm & Nội dung
     PRODUCT_VIEW("PRODUCTS", "Xem sản phẩm, Draft và Barcode"),
     PRODUCT_EDIT("PRODUCTS", "Thêm, sửa sản phẩm, SKU, ảnh và Draft"),
     PRODUCT_DELETE("PRODUCTS", "Xóa sản phẩm và SKU"),
@@ -55,6 +54,12 @@ public enum Permission {
     PRODUCT_IMPORT("PRODUCTS", "Import sản phẩm (CSV, đường dẫn)"),
     CATEGORY_MANAGE("PRODUCTS", "Thêm, sửa, xóa danh mục"),
     REVIEW_MODERATE("PRODUCTS", "Xem, ẩn/hiện và phản hồi đánh giá"),
+    CATALOG_ENRICH_REVIEW("PRODUCTS", "Duyệt làm giàu danh mục"),
+    TRANSLATION_EDIT("PRODUCTS", "Sửa bản dịch sản phẩm"),
+
+    // Tìm hàng & Báo giá
+    SOURCING_HANDLE("SOURCING", "Xử lý yêu cầu tìm hàng"),
+    QUOTE_APPROVE("SOURCING", "Duyệt báo giá"),
 
     // Kho
     INVENTORY_VIEW("INVENTORY", "Xem tồn kho, phiếu và kiểm kê"),
@@ -79,7 +84,10 @@ public enum Permission {
 
     // Thùng rác
     TRASH_VIEW("TRASH", "Xem thùng rác"),
-    TRASH_RESTORE("TRASH", "Khôi phục từ thùng rác");
+    TRASH_RESTORE("TRASH", "Khôi phục từ thùng rác"),
+
+    // Vai trò nhân viên
+    ROLE_MANAGE("ROLES", "Quản lý vai trò nhân viên");
 
     public static final String AUTHORITY_PREFIX = "PERM_";
 
@@ -89,11 +97,13 @@ public enum Permission {
         CUSTOMERS("Khách hàng"),
         EMPLOYEES("Nhân sự"),
         PRODUCTS("Sản phẩm"),
+        SOURCING("Tìm hàng & Báo giá"),
         INVENTORY("Kho"),
         PROMOTIONS("Khuyến mãi"),
         LOYALTY("Điểm"),
         REPORTS("Report"),
-        TRASH("Thùng rác");
+        TRASH("Thùng rác"),
+        ROLES("Vai trò");
 
         private final String label;
 
@@ -112,6 +122,19 @@ public enum Permission {
      */
     public static final Set<Permission> OFF_BY_DEFAULT_FOR_STAFF = Collections.unmodifiableSet(
             new LinkedHashSet<>(List.of(LOYALTY_ADJUST, RETURN_REFUND, AUDIT_VIEW, INVENTORY_RECONCILE)));
+
+    /** Quyền mới ở V60 (không thuộc seed V27/V28 của "Quản lý cửa hàng"). */
+    public static final Set<Permission> NEW_IN_V60 = Collections.unmodifiableSet(
+            new LinkedHashSet<>(List.of(
+                    SOURCING_HANDLE, QUOTE_APPROVE, CATALOG_ENRICH_REVIEW, TRANSLATION_EDIT, ROLE_MANAGE)));
+
+    /** Quyền chỉ OWNER có: không đưa vào Vai trò nhân viên, resolver bỏ qua cho STAFF dù DB có dòng cũ. */
+    public static final Set<Permission> OWNER_ONLY = Collections.unmodifiableSet(
+            new LinkedHashSet<>(List.of(ROLE_MANAGE)));
+
+    /** Quyền chờ các module đang phát triển (chưa gắn endpoint trên BE). */
+    public static final Set<Permission> RESERVED_FOR_UPCOMING_MODULES = Collections.unmodifiableSet(
+            new LinkedHashSet<>(List.<Permission>of()));
 
     private final Group group;
     private final String label;
@@ -145,10 +168,10 @@ public enum Permission {
         return Optional.empty();
     }
 
-    /** Bộ quyền mặc định của Quản lý (khớp seed V27). */
+    /** Bộ quyền mặc định của Quản lý (khớp seed V27 + V28, chưa gồm 5 quyền mới V60). */
     public static Set<Permission> staffDefaults() {
         return Arrays.stream(values())
-                .filter(p -> !OFF_BY_DEFAULT_FOR_STAFF.contains(p))
+                .filter(p -> !OFF_BY_DEFAULT_FOR_STAFF.contains(p) && !NEW_IN_V60.contains(p))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 }

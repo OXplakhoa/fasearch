@@ -18,6 +18,8 @@ export type AiHit = {
   imageUrl: string | null;
   /** Tên các màu còn hàng. */
   colors: string[];
+  /** Present and false when all variants of the product are out of stock. */
+  inStock?: boolean;
 };
 
 /** strip rồi kiểm tra độ dài 1..200. Trả chuỗi đã strip, ném lỗi VI nếu sai. */
@@ -45,6 +47,7 @@ type RawHit = {
   name?: unknown;
   brandName?: unknown;
   price?: unknown;
+  inStock?: unknown;
   salePrice?: unknown;
   salePercent?: unknown;
   saleEndsAt?: unknown;
@@ -93,6 +96,7 @@ export function parseAiResults(payload: unknown): AiHit[] {
       name: raw.name.trim(),
       brandName: typeof raw.brandName === "string" && raw.brandName ? raw.brandName : null,
       price: raw.price,
+      ...(raw.inStock === false ? { inStock: false } : {}),
       ...(sale?.endsAt ? { sale } : {}),
       imageUrl: toCatalogImageUrl(raw.imageUrl),
       colors: Array.isArray(raw.colors) ? raw.colors.filter((c): c is string => typeof c === "string" && c.length > 0) : [],

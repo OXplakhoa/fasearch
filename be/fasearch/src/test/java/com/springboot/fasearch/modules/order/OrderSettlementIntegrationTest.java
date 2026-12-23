@@ -293,7 +293,7 @@ class OrderSettlementIntegrationTest {
     }
 
     private static void admin() {
-        authenticate("settlement-admin", "ADMIN");
+        authenticate("settlement-admin", "OWNER");
     }
 
     private static void authenticate(String username, String role) {

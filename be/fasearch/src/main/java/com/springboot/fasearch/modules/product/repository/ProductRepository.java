@@ -34,6 +34,26 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     @Query("select p from Product p where p.id = :id")
     Optional<Product> findByIdForUpdate(@Param("id") Long id);
 
+    @Query("""
+            select p from Product p left join fetch p.brand
+            where p.id in :ids
+              and p.isDeleted = false
+              and p.publicationStatus = com.springboot.fasearch.modules.publish.entity.PublicationStatus.PUBLISHED
+              and p.status in (com.springboot.fasearch.common.enums.ProductStatus.ACTIVE,
+                               com.springboot.fasearch.common.enums.ProductStatus.OUT_OF_STOCK)
+            """)
+    List<Product> findLiveByIdIn(@Param("ids") Collection<Long> ids);
+
+    /** Product ids that have at least one non-deleted variant with positive available stock. */
+    @Query("""
+            select distinct v.product.id from Inventory i join i.variant v
+            where v.product.id in :ids
+              and v.isDeleted = false
+              and i.isDeleted = false
+              and i.availableStock > 0
+            """)
+    List<Long> findInStockProductIdsByIdIn(@Param("ids") Collection<Long> ids);
+
     /**
      * Một truy vấn gộp cho tìm kiếm AI: chỉ trả sản phẩm đang bán thật
      * (chưa xóa mềm, PUBLISHED, ACTIVE, có ít nhất một biến thể còn tồn kho khả dụng).
@@ -66,4 +86,27 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
             order by v.id
             """)
     List<Object[]> findInStockColorsByProductIdIn(@Param("ids") Collection<Long> ids);
+
+    /**
+     * Batch keyset các sản phẩm đang xuất bản hợp lệ để lập chỉ mục AI:
+     * chưa xóa mềm, publication_status = 'PUBLISHED', và không ở trạng thái mất hết biến thể.
+     * Cột: [ma_sp, publication_version].
+     */
+    @Query(value = """
+            select p.ma_sp, p.publication_version
+            from san_pham p
+            where p.da_xoa = false
+              and p.publication_status = 'PUBLISHED'
+              and p.ma_sp > :afterId
+              and (
+                  not exists (select 1 from bien_the_sp v2 where v2.ma_sp = p.ma_sp)
+                  or exists (select 1 from bien_the_sp v where v.ma_sp = p.ma_sp and v.da_xoa = false)
+              )
+            order by p.ma_sp asc
+            limit :limit
+            """, nativeQuery = true)
+    List<Object[]> findPublishedSyncBatch(@Param("afterId") Long afterId, @Param("limit") int limit);
+
+    @Query(value = "select p.publication_version from san_pham p where p.ma_sp = :productId", nativeQuery = true)
+    Optional<Long> findPublicationVersionIncludingDeleted(@Param("productId") Long productId);
 }

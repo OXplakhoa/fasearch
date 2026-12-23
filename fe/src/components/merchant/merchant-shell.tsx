@@ -108,7 +108,7 @@ export function MerchantShell({
               </Link>
             ))}
           </nav>
-          <p className="mpSection">KHO HÀNG (STAFF/ADMIN)</p>
+          <p className="mpSection">KHO HÀNG</p>
           <nav className="mpNav" aria-label="Quản lý kho">
             {WH_NAV.map((item) => (
               <Link

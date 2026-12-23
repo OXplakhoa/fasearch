@@ -1,14 +1,15 @@
 const FALLBACK = "/";
-const TARGETS = new Set(["/", "/tai-khoan", "/gio-hang", "/thanh-toan", "/don-hang", "/quan-tri", "/quan-tri/he-thong", "/quan-tri/khuyen-mai", "/quan-tri/don-hang", "/quan-tri/san-pham", "/quan-tri/danh-muc", "/quan-tri/ton-kho", "/quan-tri/phieu-nhap", "/quan-tri/phieu-nhap/moi", "/quan-tri/phieu-xuat", "/quan-tri/kiem-ke", "/quan-tri/kiem-ke/moi", "/tim-kiem-ai", "/san-pham", "/quan-tri/khach-hang", "/quan-tri/khach-hang/moi", "/quan-tri/nhan-vien", "/quan-tri/nhan-vien/moi", "/quan-tri/tai-khoan-noi-bo",
+const TARGETS = new Set(["/", "/tai-khoan", "/tai-khoan/yeu-cau-tim-hang", "/gio-hang", "/thanh-toan", "/don-hang", "/quan-tri", "/quan-tri/yeu-cau-tim-hang", "/quan-tri/he-thong", "/quan-tri/khuyen-mai", "/quan-tri/don-hang", "/quan-tri/san-pham", "/quan-tri/danh-muc", "/quan-tri/ton-kho", "/quan-tri/phieu-nhap", "/quan-tri/phieu-nhap/moi", "/quan-tri/phieu-xuat", "/quan-tri/kiem-ke", "/quan-tri/kiem-ke/moi", "/tim-kiem-ai", "/san-pham", "/quan-tri/khach-hang", "/quan-tri/khach-hang/moi", "/quan-tri/nhan-vien", "/quan-tri/nhan-vien/moi", "/quan-tri/tai-khoan-noi-bo",
   "/tai-khoan/thong-tin", "/tai-khoan/dia-chi", "/tai-khoan/bao-mat", "/tai-khoan/diem-thuong", "/yeu-thich", "/lich-su-ai",
   "/thanh-toan/ket-qua", "/catalog", "/nam", "/nu", "/bo-suu-tap", "/bo-suu-tap/thuong-hieu", "/sale", "/uu-dai", "/tap-chi", "/about", "/hang-moi", "/black-friday", "/voucher",
   "/catalog-study", "/cta-study"]);
 
 const CATALOG_FILTERS = new Set(["brand", "categoryId", "keyword", "minPrice", "maxPrice", "sort", "page"]);
 const RETURN_QUERY_KEYS = new Map([
+  ["/", new Set(["sourcing"])],
   ["/thanh-toan", new Set(["voucher", "mua-ngay"])],
-  ["/thanh-toan/ket-qua", new Set(["orderId", "attemptId", "cancelled"])],
-  ["/tim-kiem-ai", new Set(["q", "anh", "handoff", "preview"])],
+  ["/thanh-toan/ket-qua", new Set(["orderId", "attemptId", "cancelled", "purpose", "requestId", "quoteId"])],
+  ["/tim-kiem-ai", new Set(["q", "anh", "handoff", "preview", "sourcing"])],
   ["/tap-chi", new Set(["category"])],
   ["/san-pham", CATALOG_FILTERS],
   ["/catalog", CATALOG_FILTERS],
@@ -35,7 +36,9 @@ export function safeCustomerAuthReturn(raw: string | string[] | null | undefined
   // Match the raw path before URL parsing can normalize encoded or dot segments.
   const path = raw.split(/[?#]/, 1)[0];
   const ownedOrder = /^\/don-hang\/[1-9]\d*$/.test(path);
+  const ownedSourcing = /^\/tai-khoan\/yeu-cau-tim-hang\/[1-9]\d*$/.test(path);
   const adminOrder = /^\/quan-tri\/don-hang\/[1-9]\d*$/.test(path);
+  const adminSourcing = /^\/quan-tri\/yeu-cau-tim-hang\/[1-9]\d*$/.test(path);
   const adminCatalog = /^\/quan-tri\/san-pham\/(new|[1-9]\d*)(\/sua)?$/.test(path);
   const adminStock = /^\/quan-tri\/ton-kho\/[1-9]\d*$/.test(path);
   const adminImport = /^\/quan-tri\/phieu-nhap\/[1-9]\d*$/.test(path);
@@ -45,13 +48,13 @@ export function safeCustomerAuthReturn(raw: string | string[] | null | undefined
   const adminEmployee = /^\/quan-tri\/nhan-vien\/[1-9]\d*$/.test(path);
   const customerProduct = /^\/(san-pham|catalog)\/[1-9]\d*$/.test(path);
   const editorialPage = /^\/(bo-suu-tap|tap-chi)\/[a-z0-9-]+$/.test(path);
-  if (!TARGETS.has(path) && !ownedOrder && !adminOrder && !adminCatalog && !adminStock && !adminImport && !adminExport && !adminStocktake && !adminCustomer && !adminEmployee && !customerProduct && !editorialPage) {
+  if (!TARGETS.has(path) && !ownedOrder && !ownedSourcing && !adminOrder && !adminSourcing && !adminCatalog && !adminStock && !adminImport && !adminExport && !adminStocktake && !adminCustomer && !adminEmployee && !customerProduct && !editorialPage) {
     return FALLBACK;
   }
 
   const url = new URL(raw, "https://fasearch.invalid");
   if (url.search) {
-    const allowedKeys = RETURN_QUERY_KEYS.get(path);
+    const allowedKeys = RETURN_QUERY_KEYS.get(path) ?? (customerProduct ? new Set(["sourcing"]) : undefined);
     // Keep the raw encoding of the surviving pairs; drop only unknown keys.
     const kept = allowedKeys
       ? url.search.slice(1).split("&").filter((pair) => {

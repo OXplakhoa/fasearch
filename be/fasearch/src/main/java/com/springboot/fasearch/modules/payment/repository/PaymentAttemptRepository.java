@@ -19,6 +19,13 @@ public interface PaymentAttemptRepository extends JpaRepository<PaymentAttempt, 
     Optional<PaymentAttempt> findFirstByProviderAndOrder_IdAndIdempotencyKeyStartingWithOrderByIdDesc(
             PaymentProvider provider, Long orderId, String keyPrefix);
     long countByProviderAndOrder_IdAndIdempotencyKeyStartingWith(PaymentProvider provider, Long orderId, String keyPrefix);
+    Optional<PaymentAttempt> findFirstByProviderAndSourcingQuote_IdAndIdempotencyKeyStartingWithOrderByIdDesc(
+            PaymentProvider provider, Long quoteId, String keyPrefix);
+    long countByProviderAndSourcingQuote_IdAndIdempotencyKeyStartingWith(
+            PaymentProvider provider, Long quoteId, String keyPrefix);
+    List<PaymentAttempt> findBySourcingQuote_Id(Long quoteId);
+    List<PaymentAttempt> findBySourcingQuote_IdIn(java.util.Collection<Long> quoteIds);
+    List<PaymentAttempt> findBySourcingQuote_Request_Id(Long requestId);
     Optional<PaymentAttempt> findByProviderAndProviderReference(PaymentProvider provider, String providerReference);
     List<PaymentAttempt> findByOrder_Id(Long orderId);
     boolean existsByOrder_Id(Long orderId);

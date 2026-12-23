@@ -32,7 +32,7 @@ describe("trash blocker navigation", () => {
     const live = { kind: "VARIANT", id: 9, inTrash: false, parentId: 3 };
     assert.deepEqual(blockerTarget(live, "STAFF", ["PRODUCT_VIEW"]), { type: "link", href: "/quan-tri/san-pham/3" });
     assert.equal(blockerTarget(live, "STAFF", ["TRASH_VIEW"]), null);
-    assert.deepEqual(blockerTarget({ kind: "EMPLOYEE", id: 5, inTrash: false, parentId: null }, "ADMIN", []), {
+    assert.deepEqual(blockerTarget({ kind: "EMPLOYEE", id: 5, inTrash: false, parentId: null }, "OWNER", []), {
       type: "link",
       href: "/quan-tri/nhan-vien/5",
     });
@@ -42,7 +42,7 @@ describe("trash blocker navigation", () => {
   it("never offers account blockers to a manager", () => {
     const account = { kind: "ACCOUNT", id: 18, inTrash: true, parentId: null };
     assert.equal(blockerTarget(account, "STAFF", ["TRASH_VIEW"]), null);
-    assert.deepEqual(blockerTarget(account, "ADMIN", []), { type: "tab", tab: "accounts" });
+    assert.deepEqual(blockerTarget(account, "SYSTEM_ADMIN", []), { type: "tab", tab: "accounts" });
   });
 });
 
@@ -170,7 +170,7 @@ describe("trash & soft-delete BFF behavior", () => {
     assert.equal(vietnameseFor(500, 500, "NullPointerException").message, "Máy chủ chưa xử lý được yêu cầu. Thử lại sau.");
   });
 
-  it("trashRead blocks STAFF on accounts before calling BE and allows ADMIN", async () => {
+  it("trashRead blocks STAFF on accounts before calling BE and allows SYSTEM_ADMIN", async () => {
     let role = "STAFF";
     const upstreamHits = [];
     await withFetch(
@@ -191,7 +191,7 @@ describe("trash & soft-delete BFF behavior", () => {
         assert.equal(staffRes.status, 403);
         assert.equal(upstreamHits.length, 0);
 
-        role = "ADMIN";
+        role = "SYSTEM_ADMIN";
         const adminRes = await trashRead(makeReq(), "accounts", "page=0&size=20");
         assert.equal(adminRes.status, 200);
         assert.deepEqual(upstreamHits, [{ url: `${backend}/api/v1/admin/trash/accounts?page=0&size=20`, method: "GET" }]);
@@ -199,7 +199,7 @@ describe("trash & soft-delete BFF behavior", () => {
     );
   });
 
-  it("trashRestore enforces origin, account ADMIN role, 409 blocker pass-through, and DEMO_READ_ONLY", async () => {
+  it("trashRestore enforces origin, account SYSTEM_ADMIN role, 409 blocker pass-through, and DEMO_READ_ONLY", async () => {
     let role = "STAFF";
     let mode = "ok";
     let identityHits = 0;
@@ -249,7 +249,7 @@ describe("trash & soft-delete BFF behavior", () => {
         assert.equal(staffDenied.status, 403);
         assert.equal(upstreamHits.length, 0);
 
-        role = "ADMIN";
+        role = "SYSTEM_ADMIN";
         const okRes = await trashRestore(makeReq(), "accounts", 5);
         assert.equal(okRes.status, 200);
         assert.equal((await okRes.json()).result, true);
@@ -258,7 +258,7 @@ describe("trash & soft-delete BFF behavior", () => {
         ]);
 
         mode = "blocker";
-        const blockerRes = await trashRestore(makeReq(), "variants", 9);
+        const blockerRes = await trashRestore(makeReq(), "accounts", 9);
         assert.equal(blockerRes.status, 409);
         const blockerBody = await blockerRes.json();
         assert.equal(blockerBody.code, 4402);
@@ -275,7 +275,7 @@ describe("trash & soft-delete BFF behavior", () => {
     );
   });
 
-  it("deleteWithReason enforces BAD_ORIGIN, adminOnly, 255-char reason limit, guard/DEMO_READ_ONLY, and 500 masking", async () => {
+  it("deleteWithReason enforces BAD_ORIGIN, systemOnly, 255-char reason limit, guard/DEMO_READ_ONLY, and 500 masking", async () => {
     let role = "STAFF";
     let upstreamMode = "ok";
     const requests = [];
@@ -310,7 +310,7 @@ describe("trash & soft-delete BFF behavior", () => {
             },
             body: JSON.stringify(body),
           });
-        const opts = { noun: "tài khoản", adminOnly: true, unavailable: "unavailable" };
+        const opts = { noun: "tài khoản", systemOnly: true, unavailable: "unavailable" };
 
         const badOrigin = await deleteWithReason(makeReq({ reason: "ok" }, "https://evil.example.test"), "/api/v1/admin/accounts/5", opts);
         assert.equal(badOrigin.status, 403);
@@ -322,7 +322,7 @@ describe("trash & soft-delete BFF behavior", () => {
         assert.equal((await denied.json()).code, "ADMIN_REQUIRED");
         assert.equal(upstreamHits.length, 0);
 
-        role = "ADMIN";
+        role = "SYSTEM_ADMIN";
         const tooLong = await deleteWithReason(makeReq({ reason: "x".repeat(256) }), "/api/v1/admin/accounts/5", opts);
         assert.equal(tooLong.status, 400);
         assert.equal((await tooLong.json()).code, "INVALID_REASON");
@@ -355,8 +355,8 @@ describe("trash & soft-delete BFF behavior", () => {
 });
 
 describe("trash no-purge & route security guards", () => {
-  it("never exposes permanent deletion, wires all 6 kinds, and keeps accountDelete adminOnly", () => {
-    // Security guard: verifies UI/route files have no purge calls and accountDelete passes adminOnly: true.
+  it("never exposes permanent deletion, wires all 6 kinds, and keeps accountDelete systemOnly", () => {
+    // Security guard: verifies UI/route files have no purge calls and accountDelete passes systemOnly: true.
     const trashPage = read("src/app/quan-tri/thung-rac/page.tsx");
     const trashClient = read("src/lib/admin-trash-client.ts");
     assert.doesNotMatch(trashPage, /purge|hard-delete|permanent/i);
@@ -371,6 +371,6 @@ describe("trash no-purge & route security guards", () => {
     }
 
     const peopleBff = read("src/lib/server/admin-people.ts");
-    assert.match(peopleBff, /accountDelete[\s\S]*adminOnly:\s*true/);
+    assert.match(peopleBff, /accountDelete[\s\S]*systemOnly:\s*true/);
   });
 });

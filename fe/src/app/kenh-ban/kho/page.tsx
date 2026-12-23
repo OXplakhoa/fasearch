@@ -17,7 +17,7 @@ export default function LocationsPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [nguong, setNguong] = useState<Record<string, string>>({});
 
-  const isAdmin = me?.role === "ADMIN";
+  const isAdmin = me?.role === "OWNER";
 
   useEffect(() => {
     let live = true;
@@ -118,7 +118,7 @@ export default function LocationsPage() {
       <div className="mpCard">
         <h2>Kho &amp; Ngưỡng tồn</h2>
         <p className="mpMuted">
-          Xem kho: STAFF/ADMIN. Tạo kho + đặt ngưỡng: <b>ADMIN duy nhất</b>.
+          Xem kho: OWNER/STAFF. Tạo kho + đặt ngưỡng: <b>OWNER duy nhất</b>.
           Ngưỡng null = tắt cảnh báo; 0 = báo khi hết hàng.
         </p>
         <WhAuthNote role={me?.role ?? null} />
@@ -154,7 +154,7 @@ export default function LocationsPage() {
         <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
           <input value={tenKho} onChange={(e) => setTenKho(e.target.value)} maxLength={150} placeholder="Tên kho mới*" aria-label="Tên kho mới" disabled={!isAdmin} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }} />
           <input value={diaChi} onChange={(e) => setDiaChi(e.target.value)} placeholder="Địa chỉ" aria-label="Địa chỉ kho" disabled={!isAdmin} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }} />
-          <button className="mpTopBtn primary" type="button" disabled={busy || !isAdmin} onClick={create} title={isAdmin ? undefined : "Chỉ ADMIN"}>Tạo kho</button>
+          <button className="mpTopBtn primary" type="button" disabled={busy || !isAdmin} onClick={create} title={isAdmin ? undefined : "Chỉ Chủ cửa hàng"}>Tạo kho</button>
         </div>
       </div>
 

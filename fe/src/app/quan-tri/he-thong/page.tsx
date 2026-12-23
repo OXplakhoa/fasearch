@@ -231,7 +231,7 @@ export default function AdminSystemPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
-  const isAdmin = role === "ADMIN";
+  const isAdmin = role === "SYSTEM_ADMIN";
 
   const loadHealth = useCallback(async (signal?: AbortSignal, silent = false) => {
     if (!silent) {

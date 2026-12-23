@@ -37,6 +37,7 @@ public class ProductSearchItemRes {
     /** Các màu còn hàng (đã loại giá trị placeholder), giữ thứ tự biến thể. */
     private List<String> colors;
     private ProductStatus status;
+    private Boolean inStock;
     /** Present only while a live sale campaign discounts this product. */
     private BigDecimal salePrice;
     private Integer salePercent;

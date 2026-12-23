@@ -81,7 +81,7 @@ class CsvProductImportApiWebTest {
 
     @Test
     void adminAndStaffReachTheImportAndTemplate() throws Exception {
-        for (String role : new String[] {"ADMIN", "STAFF"}) {
+        for (String role : new String[] {"OWNER", "STAFF"}) {
             assertEquals(200, status(IMPORT_URL, role, true), role + " import");
             assertEquals(200, status(TEMPLATE_URL, role, false), role + " template");
         }
@@ -118,7 +118,7 @@ class CsvProductImportApiWebTest {
         String checksum = "b".repeat(64);
         MvcResult result = mockMvc.perform(multipart(IMPORT_URL).file(FILE)
                         .param("checksum", checksum)
-                        .with(user("tester").authorities(TestAuthorities.forRole("ADMIN"))))
+                        .with(user("tester").authorities(TestAuthorities.forRole("OWNER"))))
                 .andReturn();
 
         assertEquals(200, result.getResponse().getStatus());

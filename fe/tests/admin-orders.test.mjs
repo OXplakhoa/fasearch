@@ -61,7 +61,7 @@ async function mountAdminComponent(t, url) {
     container,
     document: window.document,
     render: (isDemo, ...children) => act(async () => {
-      const identity = { id: 1, role: "ADMIN", status: "ACTIVE", isDemo };
+      const identity = { id: 1, role: "OWNER", status: "ACTIVE", isDemo };
       root.render(createElement(AdminIdentityContext.Provider, { value: identity }, ...children));
     }),
     unmount: () => act(() => root.unmount()),

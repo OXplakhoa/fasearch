@@ -183,6 +183,12 @@ public class StripeCheckoutService {
         } catch (ArithmeticException e) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Số tiền VND phải là số nguyên.");
         }
+        boolean isSourcingDeposit = attempt.getPurpose() == com.springboot.fasearch.modules.payment.entity.PaymentPurpose.SOURCING_DEPOSIT;
+        String itemName = isSourcingDeposit
+                ? "Đặt cọc tìm hàng " + (attempt.getSourcingRequestCode() != null
+                        ? attempt.getSourcingRequestCode()
+                        : "#" + attempt.getSourcingQuoteId())
+                : "Order " + attempt.getOrderId();
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("mode", "payment");
         form.add("success_url", returnUrl(successUrl, attempt));
@@ -190,10 +196,25 @@ public class StripeCheckoutService {
         form.add("client_reference_id", attempt.getProviderReference());
         form.add("line_items[0][price_data][currency]", currency.toLowerCase());
         form.add("line_items[0][price_data][unit_amount]", Long.toString(amount));
-        form.add("line_items[0][price_data][product_data][name]", "Order " + attempt.getOrderId());
+        form.add("line_items[0][price_data][product_data][name]", itemName);
         form.add("line_items[0][quantity]", "1");
         form.add("metadata[attempt_id]", attempt.getId().toString());
-        form.add("metadata[order_id]", attempt.getOrderId().toString());
+        form.add("metadata[purpose]", (isSourcingDeposit ? "SOURCING_DEPOSIT" : "ORDER"));
+        if (isSourcingDeposit) {
+            if (attempt.getExpiresAt() != null) {
+                // Stripe requires 30 min..24 h; the caller guarantees the window, the quote can never outlive it.
+                form.add("expires_at", Long.toString(
+                        attempt.getExpiresAt().atZone(java.time.ZoneId.systemDefault()).toEpochSecond()));
+            }
+            if (attempt.getSourcingQuoteId() != null) {
+                form.add("metadata[sourcing_quote_id]", attempt.getSourcingQuoteId().toString());
+            }
+            if (attempt.getSourcingRequestId() != null) {
+                form.add("metadata[sourcing_request_id]", attempt.getSourcingRequestId().toString());
+            }
+        } else if (attempt.getOrderId() != null) {
+            form.add("metadata[order_id]", attempt.getOrderId().toString());
+        }
         form.add("payment_intent_data[metadata][attempt_id]", attempt.getId().toString());
         try {
             String body = RestClient.builder().baseUrl(API).build().post()
@@ -223,6 +244,12 @@ public class StripeCheckoutService {
     // resolves an authoritative attempt/order instead of guessing from a bare route.
     private static String returnUrl(String base, PaymentAttemptRes attempt) {
         String separator = base.contains("?") ? "&" : "?";
+        if (attempt.getPurpose() == com.springboot.fasearch.modules.payment.entity.PaymentPurpose.SOURCING_DEPOSIT) {
+            return base + separator + "purpose=SOURCING_DEPOSIT"
+                    + "&requestId=" + attempt.getSourcingRequestId()
+                    + "&quoteId=" + attempt.getSourcingQuoteId()
+                    + "&attemptId=" + attempt.getId();
+        }
         return base + separator + "orderId=" + attempt.getOrderId() + "&attemptId=" + attempt.getId();
     }
 

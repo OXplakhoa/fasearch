@@ -186,10 +186,29 @@ public class OrderServiceImpl implements OrderService {
         // a legacy soft-deleted SKU must not break an old order document.
         List<OrderItemRes> items = orderItemHistoryBuilder.build(order.getDetails());
         BigDecimal calculatedSubTotal = BigDecimal.ZERO;
-        for (OrderDetail detail : order.getDetails()) {
-            BigDecimal unitPrice = detail.getUnitPrice() == null ? BigDecimal.ZERO : detail.getUnitPrice();
-            int quantity = detail.getQuantity() == null ? 0 : detail.getQuantity();
-            calculatedSubTotal = calculatedSubTotal.add(unitPrice.multiply(BigDecimal.valueOf(quantity)));
+        if (order.isSourcingOrder() && items.isEmpty()) {
+            BigDecimal total = orderTotalAmount(order);
+            items.add(OrderItemRes.builder()
+                    .skuId(null)
+                    .productId(null)
+                    .productName(order.getSourcingItemName() != null ? order.getSourcingItemName() : "Sản phẩm tìm hộ")
+                    .color(order.getSourcingChosenColor())
+                    .size(order.getSourcingChosenSize())
+                    .imageUrl(order.getSourcingItemImage())
+                    .quantity(1)
+                    .unitPrice(total)
+                    .totalPrice(total)
+                    .tierDiscountAmount(BigDecimal.ZERO)
+                    .discountAmount(BigDecimal.ZERO)
+                    .pointsDiscountAmount(BigDecimal.ZERO)
+                    .build());
+            calculatedSubTotal = total;
+        } else {
+            for (OrderDetail detail : order.getDetails()) {
+                BigDecimal unitPrice = detail.getUnitPrice() == null ? BigDecimal.ZERO : detail.getUnitPrice();
+                int quantity = detail.getQuantity() == null ? 0 : detail.getQuantity();
+                calculatedSubTotal = calculatedSubTotal.add(unitPrice.multiply(BigDecimal.valueOf(quantity)));
+            }
         }
 
         OrderCustomerRes customerRes = null;
@@ -233,6 +252,10 @@ public class OrderServiceImpl implements OrderService {
                 .vatAmount(com.springboot.fasearch.common.util.VatMath.includedIn(orderTotalAmount(order)))
                 .checkoutPaymentMode(order.getCheckoutPaymentMode())
                 .createdAt(order.getOrderDate())
+                .sourcingRequestId(order.getSourcingRequestId())
+                .sourcingQuoteId(order.getSourcingQuoteId())
+                .depositPaidAmount(order.isSourcingOrder() ? order.getDepositPaidAmount() : null)
+                .remainingCodAmount(order.isSourcingOrder() ? order.getRemainingCodAmount() : null)
                 .build();
     }
 
@@ -262,7 +285,8 @@ public class OrderServiceImpl implements OrderService {
             return;
         }
         Invoice invoice = invoiceRepository.findByOrderId(order.getId()).orElse(null);
-        if (invoice != null && (invoice.getStatus() == PaymentStatus.PAID || invoice.getStatus() == PaymentStatus.REFUNDED)) {
+        if (invoice != null && (invoice.getStatus() == PaymentStatus.PAID || invoice.getStatus() == PaymentStatus.REFUNDED
+                || (order.isSourcingOrder() && invoice.getTotalActualPaid() != null && invoice.getTotalActualPaid().signum() > 0))) {
             res.setPaymentStatus(invoice.getStatus());
             res.setPaymentMethod(invoice.getPaymentMethodCode());
             res.setPaidAmount(invoice.getTotalActualPaid());
@@ -279,7 +303,9 @@ public class OrderServiceImpl implements OrderService {
             boolean hasAttempts = invoice == null && !order.isPos() && paymentAttemptRepository.existsByOrder_Id(order.getId());
             var status = order.getStatus();
             boolean shipping = status == OrderStatus.SHIPPING;
-            boolean hasPaidInvoice = invoice != null && invoice.getStatus() == PaymentStatus.PAID;
+            boolean hasPaidInvoice = invoice != null && (invoice.getStatus() == PaymentStatus.PAID
+                    || (order.isSourcingOrder() && invoice.getTotalActualPaid() != null && invoice.getTotalActualPaid().signum() > 0));
+            boolean fullPaidInvoice = invoice != null && invoice.getStatus() == PaymentStatus.PAID;
             boolean beforeShipping = isBeforeShipping(status);
             boolean writable = !SecurityUtils.isDemoAccount();
             FulfillmentStop stop = null;
@@ -288,7 +314,7 @@ public class OrderServiceImpl implements OrderService {
                 else if (beforeShipping && hasPaidInvoice) stop = FulfillmentStop.PAID_CANCELLATION;
             }
             res.setAdminActions(new OrderDetailRes.AdminActions(
-                    writable && shipping && invoice == null && order.getTotalAmount() != null
+                    writable && shipping && !fullPaidInvoice && order.getTotalAmount() != null
                             && order.getTotalAmount().signum() >= 0 && OrderPaymentRules.acceptsCod(order, hasAttempts)
                             && SecurityUtils.hasPermission(Permission.ORDER_COLLECT_CASH),
                     writable && shipping && validSettlement && SecurityUtils.hasPermission(Permission.ORDER_UPDATE_STATUS),
@@ -636,6 +662,10 @@ public class OrderServiceImpl implements OrderService {
                     .paymentMethod(paid == null ? null : paid.getPaymentMethodCode())
                     .checkoutPaymentMode(order.getCheckoutPaymentMode())
                     .createdAt(order.getOrderDate())
+                    .sourcingRequestId(order.getSourcingRequestId())
+                    .sourcingQuoteId(order.getSourcingQuoteId())
+                    .depositPaidAmount(order.isSourcingOrder() ? order.getDepositPaidAmount() : null)
+                    .remainingCodAmount(order.isSourcingOrder() ? order.getRemainingCodAmount() : null)
                     .build();
             DemoPiiMasker.maskOrder(res, orderOwnerUsername(order));
             return res;
@@ -777,7 +807,8 @@ public class OrderServiceImpl implements OrderService {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn hàng đã hoàn trả, không thể hủy");
         }
         Invoice invoice = invoiceRepository.findByOrderId(id).orElse(null);
-        boolean paid = invoice != null && invoice.getStatus() == PaymentStatus.PAID;
+        boolean paid = invoice != null && (invoice.getStatus() == PaymentStatus.PAID
+                || (order.isSourcingOrder() && invoice.getTotalActualPaid() != null && invoice.getTotalActualPaid().signum() > 0));
         FulfillmentStop expected = currentStatus == OrderStatus.SHIPPING ? FulfillmentStop.FAILED_DELIVERY
                 : paid ? FulfillmentStop.PAID_CANCELLATION : null;
         if (req.getOutcome() != expected || (expected != null && (order.isPos() || isCustomer(auth)
@@ -871,13 +902,18 @@ public class OrderServiceImpl implements OrderService {
                     .orElseThrow(() -> new AppException(ErrorCode.INVENTORY_NOT_FOUND));
             int physical = stock.getPhysicalStock();
             int reserved = stock.getReservedStock();
+            int previousAvailable = stock.getAvailableStock();
             if (quantity <= 0 || reserved < quantity || physical < reserved
-                    || stock.getAvailableStock() != physical - reserved) {
+                    || previousAvailable != physical - reserved) {
                 throw new AppException(ErrorCode.DATA_CONFLICT);
             }
             stock.setReservedStock(reserved - quantity);
             stock.setPhysicalStock(delivered ? physical - quantity : physical);
             stock.setAvailableStock(stock.getPhysicalStock() - stock.getReservedStock());
+            if (previousAvailable <= 0 && stock.getAvailableStock() > 0) {
+                notificationEvents.publishEvent(
+                        new com.springboot.fasearch.modules.notification.NotificationEvents.StockAvailable(sku));
+            }
         });
     }
 
@@ -989,8 +1025,7 @@ public class OrderServiceImpl implements OrderService {
     public CartQuoteResponse quotePosOrder(Long orderId, CartQuoteRequest req) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || !auth.isAuthenticated()) throw new AppException(ErrorCode.UNAUTHENTICATED);
-        if (!auth.getAuthorities().stream().anyMatch(authority ->
-                authority.getAuthority().equals("ROLE_ADMIN") || authority.getAuthority().equals("ROLE_STAFF"))) {
+        if (!SecurityUtils.hasPermission(Permission.POS_USE)) {
             throw new AppException(ErrorCode.FORBIDDEN);
         }
         Order order = orderRepository.findById(orderId).orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));

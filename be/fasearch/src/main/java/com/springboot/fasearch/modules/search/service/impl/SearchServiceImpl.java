@@ -3,6 +3,7 @@ package com.springboot.fasearch.modules.search.service.impl;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.springboot.fasearch.common.enums.ProductStatus;
 import com.springboot.fasearch.exception.AppException;
 import com.springboot.fasearch.exception.ErrorCode;
 import com.springboot.fasearch.modules.product.entity.Product;
@@ -111,9 +113,10 @@ public class SearchServiceImpl implements SearchService {
     }
 
     /**
-     * Làm giàu kết quả vector từ danh mục đang bán (một truy vấn gộp, không N+1): chỉ giữ sản phẩm
-     * PUBLISHED + ACTIVE + chưa xóa mềm + còn tồn kho khả dụng; gộp trùng theo productId (giữ điểm cao nhất,
-     * thứ tự theo điểm); cắt về {@code limit}.
+     * Làm giàu kết quả vector từ danh mục đang hiển thị (một truy vấn gộp, không N+1): giữ sản phẩm
+     * PUBLISHED + ACTIVE/OUT_OF_STOCK + chưa xóa mềm; gộp trùng theo productId (giữ điểm cao nhất);
+     * xếp sản phẩm còn hàng lên trước sản phẩm hết hàng (giữ nguyên thứ tự điểm AI trong mỗi nhóm);
+     * cắt về {@code limit}.
      */
     private AiSearchRes toLiveSearchRes(AiApiResponse<AiSearchData> aiResponse, int limit) {
         if (aiResponse == null || aiResponse.getData() == null || aiResponse.getData().getResults() == null) {
@@ -136,9 +139,12 @@ public class SearchServiceImpl implements SearchService {
         }
 
         Map<Long, Product> live = new HashMap<>();
-        for (Product p : productRepository.findLiveInStockByIdIn(best.keySet())) {
+        for (Product p : productRepository.findLiveByIdIn(best.keySet())) {
             live.put(p.getId(), p);
         }
+        Set<Long> inStockIds = live.isEmpty()
+                ? Collections.emptySet()
+                : new HashSet<>(productRepository.findInStockProductIdsByIdIn(live.keySet()));
         Map<Long, Set<String>> colors = new HashMap<>();
         if (!live.isEmpty()) {
             for (Object[] row : productRepository.findInStockColorsByProductIdIn(live.keySet())) {
@@ -150,18 +156,17 @@ public class SearchServiceImpl implements SearchService {
             }
         }
 
-        List<ProductSearchItemRes> items = new ArrayList<>();
+        List<ProductSearchItemRes> inStockItems = new ArrayList<>();
+        List<ProductSearchItemRes> outOfStockItems = new ArrayList<>();
         best.values().stream()
                 .sorted((a, b) -> Double.compare(b.getScore(), a.getScore()))
                 .forEach(hit -> {
-                    if (items.size() >= limit) {
-                        return;
-                    }
                     Product p = live.get(parseProductId(hit.getProductId()));
                     if (p == null) {
                         return;
                     }
-                    items.add(ProductSearchItemRes.builder()
+                    boolean inStock = p.getStatus() == ProductStatus.ACTIVE && inStockIds.contains(p.getId());
+                    ProductSearchItemRes item = ProductSearchItemRes.builder()
                             .id(hit.getId())
                             .score(hit.getScore())
                             .productId(p.getId())
@@ -171,8 +176,21 @@ public class SearchServiceImpl implements SearchService {
                             .imageUrl(p.getImageUrl())
                             .colors(new ArrayList<>(colors.getOrDefault(p.getId(), Collections.emptySet())))
                             .status(p.getStatus())
-                            .build());
+                            .inStock(inStock)
+                            .build();
+                    if (inStock) {
+                        inStockItems.add(item);
+                    } else {
+                        outOfStockItems.add(item);
+                    }
                 });
+
+        List<ProductSearchItemRes> combined = new ArrayList<>(inStockItems.size() + outOfStockItems.size());
+        combined.addAll(inStockItems);
+        combined.addAll(outOfStockItems);
+        List<ProductSearchItemRes> items = combined.size() > limit
+                ? new ArrayList<>(combined.subList(0, limit))
+                : combined;
 
         java.util.Map<Long, java.math.BigDecimal> priced = new java.util.HashMap<>();
         for (ProductSearchItemRes item : items) priced.put(item.getProductId(), item.getPrice());

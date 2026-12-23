@@ -617,18 +617,18 @@ public class SystemBackupService implements DisposableBean {
         Account account = SecurityUtils.getCurrentUsername().flatMap(accounts::findByUsername)
                 .orElseThrow(() -> new AppException(ErrorCode.UNAUTHORIZED));
         if (account.getStatus() != AccountStatus.ACTIVE || Boolean.TRUE.equals(account.getIsDemo())
-                || account.getRole() == null || account.getRole().getName() != RoleType.ADMIN) {
+                || account.getRole() == null || account.getRole().getName() != RoleType.SYSTEM_ADMIN) {
             throw new AppException(ErrorCode.FORBIDDEN);
         }
         if (rawPassword == null || !passwords.matches(rawPassword, account.getPassword())) {
             throw new AppException(ErrorCode.RESTORE_PASSWORD_INVALID);
         }
-        return new ActorSnapshot(account.getId(), account.getUsername(), "ADMIN");
+        return new ActorSnapshot(account.getId(), account.getUsername(), RoleType.SYSTEM_ADMIN.name());
     }
 
     private ActorSnapshot currentActor() {
         return SecurityUtils.getCurrentUsername().flatMap(accounts::findByUsername)
-                .map(account -> new ActorSnapshot(account.getId(), account.getUsername(), "ADMIN"))
+                .map(account -> new ActorSnapshot(account.getId(), account.getUsername(), RoleType.SYSTEM_ADMIN.name()))
                 .orElseThrow(() -> new AppException(ErrorCode.UNAUTHORIZED));
     }
 

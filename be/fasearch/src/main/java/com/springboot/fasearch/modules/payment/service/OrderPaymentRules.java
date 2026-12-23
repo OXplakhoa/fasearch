@@ -23,6 +23,12 @@ public final class OrderPaymentRules {
             return invoice.getPaymentMethodCode() == PaymentMethodType.CASH
                     && invoice.getCashReceived() != null && invoice.getCashReceived().signum() == 0;
         }
+        if (order.isSourcingOrder()) {
+            // Sourcing orders settle as Stripe deposit + COD remainder: the invoice keeps the
+            // deposit method (STRIPE) and is only PAID once the full total has been recorded.
+            return invoice.getPaymentMethodCode() == PaymentMethodType.STRIPE
+                    || invoice.getPaymentMethodCode() == PaymentMethodType.CASH;
+        }
         CheckoutPaymentMode mode = order.getCheckoutPaymentMode();
         if (mode == null) return true;
         PaymentMethodType expectedMethod = switch (mode) {
@@ -34,11 +40,20 @@ public final class OrderPaymentRules {
     }
 
     public static boolean acceptsCod(Order order, boolean hasProviderAttempt) {
+        if (order.isSourcingOrder()) {
+            return !order.isPos()
+                    && order.getRemainingCodAmount() != null
+                    && order.getRemainingCodAmount().signum() > 0
+                    && (order.getCheckoutPaymentMode() == null || order.getCheckoutPaymentMode() == CheckoutPaymentMode.COD);
+        }
         return !order.isPos() && !hasProviderAttempt
                 && (order.getCheckoutPaymentMode() == null || order.getCheckoutPaymentMode() == CheckoutPaymentMode.COD);
     }
 
     public static boolean acceptsProvider(Order order, PaymentProvider provider) {
+        if (order.isSourcingOrder()) {
+            return false;
+        }
         return !order.isPos() && (order.getCheckoutPaymentMode() == null
                 || order.getCheckoutPaymentMode().name().equals(provider.name()));
     }

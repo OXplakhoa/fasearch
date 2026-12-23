@@ -279,26 +279,35 @@ public interface TrashRepository extends Repository<Category, Long> {
             """, nativeQuery = true)
     long countDeletedAccountOfEmployee(@Param("employeeId") Long employeeId);
 
-    /** Hồ sơ nhân sự liên kết tài khoản Quản trị viên (kể cả tài khoản đang khóa): chỉ ADMIN được khôi phục. */
+    /** Hồ sơ nhân sự liên kết tài khoản cấp cao hơn STAFF (OWNER / SYSTEM_ADMIN): STAFF không được khôi phục. */
     @Query(value = """
             select count(*) from nhan_vien n
             join tai_khoan t on t.ma_tk = n.ma_tk
             join vai_tro r on r.ma_vai_tro = t.ma_vai_tro
-            where n.ma_nv = :employeeId and r.ten_vai_tro = 'ADMIN'
+            where n.ma_nv = :employeeId and r.ten_vai_tro in ('SYSTEM_ADMIN', 'OWNER')
             """, nativeQuery = true)
     long countAdminLinkedEmployee(@Param("employeeId") Long employeeId);
+
+    /** Hồ sơ nhân sự liên kết tài khoản SYSTEM_ADMIN: OWNER cũng không được khôi phục. */
+    @Query(value = """
+            select count(*) from nhan_vien n
+            join tai_khoan t on t.ma_tk = n.ma_tk
+            join vai_tro r on r.ma_vai_tro = t.ma_vai_tro
+            where n.ma_nv = :employeeId and r.ten_vai_tro = 'SYSTEM_ADMIN'
+            """, nativeQuery = true)
+    long countSystemAdminLinkedEmployee(@Param("employeeId") Long employeeId);
 
     @Query(value = """
             select count(*) from tai_khoan a
             join vai_tro r on r.ma_vai_tro = a.ma_vai_tro
-            where r.ten_vai_tro = 'ADMIN' and a.trang_thai = 'ACTIVE' and a.da_xoa = false
+            where r.ten_vai_tro = 'SYSTEM_ADMIN' and a.trang_thai = 'ACTIVE' and a.da_xoa = false
             """, nativeQuery = true)
     long countActiveAdmins();
 
     @Query(value = """
             select count(*) from tai_khoan a
             join vai_tro r on r.ma_vai_tro = a.ma_vai_tro
-            where a.ma_tk = :accountId and r.ten_vai_tro = 'ADMIN'
+            where a.ma_tk = :accountId and r.ten_vai_tro = 'SYSTEM_ADMIN'
               and a.trang_thai = 'ACTIVE' and a.da_xoa = false
             """, nativeQuery = true)
     long countActiveAdminAccount(@Param("accountId") Long accountId);

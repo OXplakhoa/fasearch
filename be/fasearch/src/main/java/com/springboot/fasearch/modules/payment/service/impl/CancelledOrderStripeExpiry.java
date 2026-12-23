@@ -98,4 +98,59 @@ public class CancelledOrderStripeExpiry {
                 java.util.List.of(PaymentAttemptStatus.CREATED, PaymentAttemptStatus.PENDING),
                 PaymentAttemptStatus.EXPIRED, LocalDateTime.now());
     }
+
+    /**
+     * Sourcing deposits: a Quote was superseded, declined, expired or closed. Expire its open Stripe sessions
+     * (so nobody can still pay it) and mark those attempts CANCELLED. A session Stripe refuses to expire (already
+     * paid) stays open; its webhook then settles or goes to REVIEW_REQUIRED and the deposit refund path.
+     */
+    public void expireQuoteSessionsAfterCommit(java.util.Collection<Long> quoteIds) {
+        if (quoteIds == null || quoteIds.isEmpty()) {
+            return;
+        }
+        CancelledOrderStripeExpiry proxy = self != null && self.getIfAvailable() != null
+                ? self.getIfAvailable()
+                : this;
+        List<AttemptRef> refs;
+        try {
+            refs = proxy.collectOpenQuoteAttempts(List.copyOf(quoteIds));
+        } catch (Exception e) {
+            log.warn("Stripe expire collection failed for quotes {}: {}", quoteIds, e.getMessage(), e);
+            return;
+        }
+        for (AttemptRef ref : refs) {
+            try {
+                if (ref.sessionId() != null) {
+                    stripeCheckoutService.expireSession(ref.sessionId());
+                }
+                proxy.markCancelled(ref.attemptId());
+            } catch (Exception e) {
+                log.warn("Stripe expire failed for quote attempt id={} {}: {}", ref.attemptId(), e.getClass().getSimpleName(), e.getMessage(), e);
+            }
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<AttemptRef> collectOpenQuoteAttempts(List<Long> quoteIds) {
+        return attemptRepository.findBySourcingQuote_IdIn(quoteIds).stream()
+                .filter(a -> a.getProvider() == PaymentProvider.STRIPE)
+                .filter(a -> a.getStatus() == PaymentAttemptStatus.CREATED
+                        || a.getStatus() == PaymentAttemptStatus.PENDING)
+                .map(a -> {
+                    String sessionId = a.getProviderSessionId();
+                    if (sessionId == null || sessionId.isBlank()) {
+                        String ref = a.getProviderReference();
+                        sessionId = (ref != null && ref.startsWith("cs_")) ? ref : null;
+                    }
+                    return new AttemptRef(a.getId(), sessionId);
+                })
+                .toList();
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markCancelled(Long attemptId) {
+        attemptRepository.expireIfOpen(attemptId, PaymentProvider.STRIPE,
+                java.util.List.of(PaymentAttemptStatus.CREATED, PaymentAttemptStatus.PENDING),
+                PaymentAttemptStatus.CANCELLED, LocalDateTime.now());
+    }
 }

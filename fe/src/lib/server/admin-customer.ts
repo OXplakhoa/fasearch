@@ -63,11 +63,11 @@ export async function customerWrite(request: NextRequest, path: string, method: 
 }
 export function idOf(raw: string): number | null { if (!/^[1-9]\d*$/.test(raw)) return null; const n = Number(raw); return Number.isSafeInteger(n) ? n : null; }
 
-/** Xóa mềm hồ sơ khách hàng kèm lý do; hồ sơ có tài khoản đăng nhập liên kết chỉ ADMIN xóa được (BE quyết định). */
+/** Xóa mềm hồ sơ khách hàng kèm lý do; hồ sơ có tài khoản đăng nhập liên kết chỉ OWNER xóa được (BE quyết định). */
 export async function customerDelete(request: NextRequest, id: number): Promise<Response> {
   return deleteWithReason(request, `/api/v1/users/customers/${id}`, {
     noun: "khách hàng",
-    adminOnly: false,
+    systemOnly: false,
     unavailable: "Không kết nối được máy chủ khách hàng.",
   });
 }

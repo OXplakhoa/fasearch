@@ -23,7 +23,7 @@ test("order lines carry a valid productId for the review entry and product link"
 
 test("admin reviews screen requires the review permission", () => {
   assert.equal(routePermission("/quan-tri/danh-gia"), "REVIEW_MODERATE");
-  assert.equal(missingRoutePermission("/quan-tri/danh-gia", "ADMIN", []), null);
+  assert.equal(missingRoutePermission("/quan-tri/danh-gia", "OWNER", []), null);
   assert.equal(missingRoutePermission("/quan-tri/danh-gia", "STAFF", ["PRODUCT_VIEW"]), "REVIEW_MODERATE");
   assert.equal(missingRoutePermission("/quan-tri/danh-gia", "STAFF", ["REVIEW_MODERATE"]), null);
 });

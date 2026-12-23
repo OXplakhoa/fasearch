@@ -542,7 +542,17 @@ html[data-theme="dark"] .catPage .cat-detail-image-button {
   cursor: pointer;
 }
 .catPage .cat-option-chip[aria-pressed="true"] { color: var(--st-canvas); border-color: var(--st-ink); background: var(--st-ink); }
+.catPage .cat-option-chip.is-out { opacity: 0.65; border-style: dashed; }
+.catPage .cat-option-chip.is-out[aria-pressed="true"] { opacity: 1; border-style: solid; }
 .catPage .cat-option-chip:disabled { opacity: 0.55; text-decoration: none; border-style: dashed; cursor: not-allowed; }
+.catPage .cat-bis-box { display: grid; gap: 10px; margin-top: 22px; padding: 14px 16px; border: 1px solid var(--st-line); border-radius: 10px; background: var(--st-select); }
+.catPage .cat-bis-head { margin: 0; font-size: 13px; font-weight: 600; color: var(--st-ink); }
+.catPage .cat-bis-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+.catPage .cat-bis-input { flex: 1 1 200px; min-width: 0; min-height: 46px; padding: 10px 12px; border: 1px solid var(--st-control-border); border-radius: 7px; background: var(--st-surface); color: var(--st-ink); font: inherit; font-size: 14px; }
+.catPage .cat-bis-input:focus-visible { outline: 2px solid var(--st-focus); outline-offset: 1px; }
+.catPage .cat-bis-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.catPage .cat-bis-status { margin: 0; font-size: 13px; line-height: 1.5; color: var(--st-ink); }
+.catPage .cat-bis-error { margin: 0; font-size: 12.5px; color: var(--st-err-text, #b42318); }
 .catPage .cat-color-swatch { width: 12px; height: 12px; border: 1px solid #7d8279; border-radius: 50%; flex: 0 0 auto; }
 .catPage .cat-stepper {
   display: inline-flex;
@@ -1040,3 +1050,4 @@ html[data-motion="off"] .catPage .cat-buybar { transition: none; }
   .catPage .cat-product-card[data-just-viewed="true"] .cat-product-photo { animation: none; box-shadow: 0 0 0 3px var(--st-brand, #3730d8); }
 }
 html[data-motion="off"] .catPage .cat-product-card[data-just-viewed="true"] .cat-product-photo { animation: none; box-shadow: 0 0 0 3px var(--st-brand, #3730d8); }
+.catPage .cat-filter-option:has(input[type="checkbox"])[data-active="true"] { font-weight: 600; }

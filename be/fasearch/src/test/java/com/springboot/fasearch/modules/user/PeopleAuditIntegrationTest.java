@@ -58,7 +58,7 @@ class PeopleAuditIntegrationTest {
         String key = "Cu" + UUID.randomUUID().toString().substring(0, 8);
         customer(key + "A", account("p_" + key + "a", "CUSTOMER", "LOCKED"));
         customer(key + "B", account("p_" + key + "b", "CUSTOMER", "ACTIVE"));
-        as("p_admin", "ADMIN");
+        as("p_admin", "OWNER");
         var locked = users.getCustomers(PageRequest.of(0, 10), key, null, null, AccountStatus.LOCKED);
         var active = users.getCustomers(PageRequest.of(0, 10), key, null, null, AccountStatus.ACTIVE);
         var all = users.getCustomers(PageRequest.of(0, 10), key, null, null, null);
@@ -80,7 +80,7 @@ class PeopleAuditIntegrationTest {
             db.update("insert into don_hang(ma_kh,ma_don,trang_thai,phi_van_chuyen,tong_tien) values (?,?,'PENDING',0,100000)",
                     c, "SC" + key + (c == a ? "A" : "B"));
         }
-        as("p_admin", "ADMIN");
+        as("p_admin", "OWNER");
         var forA = orders.getOrders(PageRequest.of(0, 10), null, null, null, null, null, null, a);
         assertThat(forA.getContent()).extracting("orderCode").containsExactly("SC" + key + "A");
 
@@ -93,11 +93,11 @@ class PeopleAuditIntegrationTest {
     void internalAccountsComeFromOneQueryAndUnlinkedExcludesProfilesInUse() {
         String key = UUID.randomUUID().toString().substring(0, 8);
         long staff = account("i_" + key + "s", "STAFF", "ACTIVE");
-        long admin = account("i_" + key + "a", "ADMIN", "ACTIVE");
+        long admin = account("i_" + key + "a", "SYSTEM_ADMIN", "ACTIVE");
         long cust = account("i_" + key + "c", "CUSTOMER", "ACTIVE");
         db.update("insert into nhan_vien(ten_nv,sdt,cccd,ma_tk) values ('Linked',?,?,?)",
                 "09" + Math.abs(key.hashCode() % 100000000), "9" + Math.abs(key.hashCode() % 100000000), admin);
-        as("p_admin", "ADMIN");
+        as("p_admin", "OWNER");
         var internal = auth.getAccounts(PageRequest.of(0, 50), "i_" + key, null, null, true, false);
         assertThat(internal.getContent()).extracting("id").containsExactlyInAnyOrder(staff, admin);
         assertThat(internal.getContent()).extracting("id").doesNotContain(cust);
@@ -149,7 +149,7 @@ class PeopleAuditIntegrationTest {
 
     @Test
     void currentLoyaltyPolicyIsTheEnabledOneNotAWindowOfTheList() {
-        as("p_admin", "ADMIN");
+        as("p_admin", "OWNER");
         var current = loyalty.currentPolicyResponse();
         Long enabled = db.queryForList("select policy_id from loyalty_policy where status='ENABLED' order by policy_id desc limit 1", Long.class)
                 .stream().findFirst().orElse(null);

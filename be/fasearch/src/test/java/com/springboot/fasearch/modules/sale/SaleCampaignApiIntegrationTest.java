@@ -117,6 +117,7 @@ class SaleCampaignApiIntegrationTest {
 
     private String suffix;
     private String adminToken;
+    private String sysAdminToken;
     private String customerToken;
     private Long categoryId;
     private Long productId;
@@ -130,8 +131,10 @@ class SaleCampaignApiIntegrationTest {
     void setUp() {
         suffix = Long.toString(System.nanoTime(), 36);
         slug = "sale-" + suffix;
-        Account admin = accountRepository.findByUsername("admin").orElseThrow();
-        adminToken = jwtProvider.generateToken(admin.getUsername(), "ADMIN", admin.getId());
+        Account admin = accountRepository.findByUsername("owner").orElseThrow();
+        adminToken = jwtProvider.generateToken(admin.getUsername(), "OWNER", admin.getId());
+        Account sysAdmin = accountRepository.findByUsername("admin").orElseThrow();
+        sysAdminToken = jwtProvider.generateToken(sysAdmin.getUsername(), "SYSTEM_ADMIN", sysAdmin.getId());
 
         Role customerRole = roleRepository.findByName(RoleType.CUSTOMER).orElseThrow();
         Account account = accountRepository.saveAndFlush(Account.builder()
@@ -661,7 +664,7 @@ class SaleCampaignApiIntegrationTest {
         assertThat(listed.has("accumulatePoint")).isFalse();
 
         String recalcPath = adminLoyaltyPath + "/don-hang/" + orderId + "/tinh-lai-diem";
-        demoReadOnly(call("GET", recalcPath, null, operatorToken(RoleType.ADMIN, true)));
+        demoReadOnly(call("GET", recalcPath, null, operatorToken(RoleType.OWNER, true)));
         assertThat(result(call("GET", recalcPath, null, adminToken)).path("balanceBefore").asInt()).isEqualTo(321);
     }
 
@@ -761,7 +764,7 @@ class SaleCampaignApiIntegrationTest {
         assertThat(idsOf(result(call("GET", "/api/v1/orders?keyword=" + alphaTag
                 + "&size=10&sort=orderDate,asc", null, staff)), "orderId"))
                 .isEqualTo(expectedAscOrders);
-        String demoAdmin = operatorToken(RoleType.ADMIN, true);
+        String demoAdmin = operatorToken(RoleType.SYSTEM_ADMIN, true);
         Role staffRole = roleRepository.findByName(RoleType.STAFF).orElseThrow();
         Account firstAccount = accountRepository.saveAndFlush(Account.builder()
                 .username("sortacct-" + suffix + "-a").password("aaa-unused-fixture")
@@ -791,13 +794,13 @@ class SaleCampaignApiIntegrationTest {
         JsonNode maskedCustomer = demoCustomers.path("content").get(0);
         assertThat(maskedCustomer.path("username").asText()).isEqualTo("c***");
         assertThat(maskedCustomer.path("email").asText()).isEqualTo("***@example.invalid");
-        JsonNode adminCustomers = result(call("GET", customersPath, null, adminToken));
+        JsonNode adminCustomers = result(call("GET", customersPath, null, sysAdminToken));
         assertThat(idsOf(adminCustomers, "id")).containsExactly(customerAccount.getId());
         JsonNode unmaskedCustomer = adminCustomers.path("content").get(0);
         assertThat(unmaskedCustomer.path("username").asText()).isEqualTo(customerAccount.getUsername());
         assertThat(unmaskedCustomer.path("email").asText()).isEqualTo(customerAccount.getEmail());
-        String demoUsername = "sale-operator-admin-true-" + suffix;
-        JsonNode demoOwnRow = result(call("GET", "/api/v1/auth/accounts?role=ADMIN&size=1&sort=id,desc",
+        String demoUsername = "sale-operator-system_admin-true-" + suffix;
+        JsonNode demoOwnRow = result(call("GET", "/api/v1/auth/accounts?role=SYSTEM_ADMIN&size=1&sort=id,desc",
                 null, demoAdmin)).path("content").get(0);
         assertThat(demoOwnRow.path("username").asText()).isEqualTo(demoUsername);
         assertThat(demoOwnRow.path("email").asText()).isEqualTo(demoUsername + "@example.invalid");
@@ -806,16 +809,16 @@ class SaleCampaignApiIntegrationTest {
             JsonNode demoSearch = result(call("GET", accountSearch, null, demoAdmin));
             assertThat(idsOf(demoSearch, "id")).isEmpty();
             assertThat(demoSearch.path("totalElements").asInt()).isZero();
-            JsonNode adminSearch = result(call("GET", accountSearch, null, adminToken));
+            JsonNode adminSearch = result(call("GET", accountSearch, null, sysAdminToken));
             assertThat(idsOf(adminSearch, "id")).containsExactly(firstAccount.getId());
             assertThat(adminSearch.path("content").get(0).path("username").asText()).isEqualTo(firstAccount.getUsername());
             assertThat(adminSearch.path("content").get(0).path("email").asText()).isEqualTo(firstAccount.getEmail());
         }
         assertThat(idsOf(result(call("GET", "/api/v1/auth/accounts?keyword=sortacct-" + suffix
-                + "&size=10&sort=password,asc", null, adminToken)), "id"))
+                + "&size=10&sort=password,asc", null, sysAdminToken)), "id"))
                 .isEqualTo(expectedDescAccounts);
         assertThat(idsOf(result(call("GET", "/api/v1/auth/accounts?keyword=sortacct-" + suffix
-                + "&size=10&sort=username,asc", null, adminToken)), "id"))
+                + "&size=10&sort=username,asc", null, sysAdminToken)), "id"))
                 .isEqualTo(expectedAscAccounts);
     }
 
@@ -854,6 +857,9 @@ class SaleCampaignApiIntegrationTest {
                 .username(username).password("not-used-in-this-test").email(username + "@example.invalid")
                 .role(roleRepository.findByName(role).orElseThrow())
                 .status(AccountStatus.ACTIVE).isDemo(demo).build());
+        if (role == RoleType.STAFF) {
+            jdbc.update("insert into user_roles(account_id, role_id) select ?, id from roles where name = 'Quản lý cửa hàng'", staff.getId());
+        }
         return jwtProvider.generateToken(staff.getUsername(), role.name(), staff.getId());
     }
 

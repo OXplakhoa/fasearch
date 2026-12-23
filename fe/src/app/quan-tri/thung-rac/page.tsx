@@ -52,7 +52,7 @@ const NOTE: Record<TrashKind, string> = {
   employees:
     "Hồ sơ có tài khoản đăng nhập liên kết chỉ Quản trị viên hệ thống xóa được; hồ sơ của Quản trị viên hệ thống thì Quản lý không xóa được. Khôi phục hồ sơ không mở khóa tài khoản.",
   accounts:
-    "Chỉ Quản trị viên hệ thống thấy tab này. Tài khoản khôi phục ở trạng thái Ngừng hoạt động và chưa đăng nhập được cho tới khi được bật Hoạt động.",
+    "Chỉ Quản trị hệ thống thấy tab này. Tài khoản khôi phục ở trạng thái Ngừng hoạt động và chưa đăng nhập được cho tới khi được bật Hoạt động.",
 };
 
 const CAPTION: Record<TrashKind, string> = {
@@ -125,8 +125,8 @@ function BlockerAction({ blocker, role, permissions, onTab }: {
 
 export default function AdminTrashPage() {
   const role = useAdminRole(); const can = useAdminCan();
-  const tabs = useMemo(() => ALL_TABS.filter((tab) => !tab.adminOnly || role === "ADMIN"), [role]);
-  const [kind, setKind] = useState<TrashKind>("products");
+  const tabs = useMemo(() => ALL_TABS.filter((tab) => tab.adminOnly === (role === "SYSTEM_ADMIN")), [role]);
+  const [kind, setKind] = useState<TrashKind>(() => (role === "SYSTEM_ADMIN" ? "accounts" : "products"));
   const [page, setPage] = useState(0);
   const [data, setData] = useState<TrashPage | null>(null);
   const [error, setError] = useState("");

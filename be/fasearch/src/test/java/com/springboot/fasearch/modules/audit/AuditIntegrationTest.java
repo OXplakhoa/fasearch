@@ -26,15 +26,16 @@ class AuditIntegrationTest {
  AuditService.Filter filter(String type,String action,String q){return new AuditService.Filter(null,null,null,type,action,q);}
  @BeforeEach void auth(){
   user="audit_"+UUID.randomUUID().toString().substring(0,12);
-  account=id("insert into tai_khoan(ten_dang_nhap,mat_khau,email,trang_thai,ma_vai_tro) values (?,'password_secret',?,'ACTIVE',(select ma_vai_tro from vai_tro where ten_vai_tro='ADMIN')) returning ma_tk",user,user+"@example.test");
-  SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(user,null,TestAuthorities.admin()));
+  account=id("insert into tai_khoan(ten_dang_nhap,mat_khau,email,trang_thai,ma_vai_tro) values (?,'password_secret',?,'ACTIVE',(select ma_vai_tro from vai_tro where ten_vai_tro='OWNER')) returning ma_tk",user,user+"@example.test");
+  SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(user,null,TestAuthorities.owner()));
  }
+ void asSystemAdmin(){SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(user,null,TestAuthorities.systemAdmin()));}
  @AfterEach void clear(){SecurityContextHolder.clearContext();}
  @Test void serviceJpaFlushCapturesAuthenticatedActorAndBeforeAfterInSameTransaction(){
   String label="Danh mục "+UUID.randomUUID();var c=categories.createCategory(new CategoryReq(label));
   categories.updateCategory(c.getId(),new CategoryReq(label+" sửa"));
   var rows=service.list(filter("CATEGORY",null,label),0,20).getContent();assertThat(rows).hasSize(2);
-  var change=rows.getFirst();assertThat(change.actorId()).isEqualTo(account);assertThat(change.actorUsername()).isEqualTo(user);assertThat(change.actorRole()).isEqualTo("ADMIN");
+  var change=rows.getFirst();assertThat(change.actorId()).isEqualTo(account);assertThat(change.actorUsername()).isEqualTo(user);assertThat(change.actorRole()).isEqualTo("OWNER");
   assertThat(change.changes().get("ten_danh_muc").get("before")).isEqualTo(label);
   assertThat(change.changes().get("ten_danh_muc").get("after")).isEqualTo(label+" sửa");
   assertThat(service.detail(change.id())).isEqualTo(change);
@@ -51,7 +52,8 @@ class AuditIntegrationTest {
    db.update("update tai_khoan set mat_khau='new_secret_token',email=? where ma_tk=?",user+"_private@example.test",account);
    db.update("insert into khach_hang(ten_kh,ma_tk,sdt,dia_chi) values ('Audit customer',?,'0999912345','private_address')",account);
   });
-  var entry=service.list(filter("ACCOUNT",null,user),0,20).getContent().getFirst();
+  asSystemAdmin();
+  var entry=service.list(filter("ACCOUNT","UPDATE",user),0,20).getContent().stream().filter(e->e.changes().toString().contains("credential_changed")).findFirst().orElseThrow();
   assertThat(entry.changes().toString()).contains("credential_changed","email_changed").doesNotContain("secret","mat_khau","@example.test","private");
   assertThat(db.queryForObject("select string_agg(changes::text,' ') from activity_log where actor_id=?",String.class,account)).doesNotContain("0999912345","private_address","new_secret_token","password_secret");
  }
@@ -111,6 +113,26 @@ class AuditIntegrationTest {
   assertThatThrownBy(()->service.detail(Long.MAX_VALUE)).hasMessageContaining("Không tìm thấy");
   assertThat(Permission.staffDefaults()).doesNotContain(Permission.AUDIT_VIEW);
  }
+ @Test void ownerSeesAccountAuditOfOwnerAndStaffOnlyAndSystemAdminSeesMaskedCustomerNames(){
+  String tag=UUID.randomUUID().toString().substring(0,8);
+  String staffName="nvaudit"+tag,customerName="khachaudit"+tag;
+  long staff=id("insert into tai_khoan(ten_dang_nhap,mat_khau,email,trang_thai,ma_vai_tro) values (?,'x',?,'ACTIVE',(select ma_vai_tro from vai_tro where ten_vai_tro='STAFF')) returning ma_tk",staffName,staffName+"@example.test");
+  long customer=id("insert into tai_khoan(ten_dang_nhap,mat_khau,email,trang_thai,ma_vai_tro) values (?,'x',?,'ACTIVE',(select ma_vai_tro from vai_tro where ten_vai_tro='CUSTOMER')) returning ma_tk",customerName,customerName+"@example.test");
+  var ownerRows=service.list(filter("ACCOUNT",null,tag),0,20).getContent();
+  assertThat(ownerRows).extracting(AuditService.Entry::objectId).contains(String.valueOf(staff)).doesNotContain(String.valueOf(customer));
+  long customerEntry=id("select id from activity_log where object_type='ACCOUNT' and object_id=?",String.valueOf(customer));
+  assertThatThrownBy(()->service.detail(customerEntry)).hasMessageContaining("Quản trị hệ thống");
+  assertThat(service.detail(id("select id from activity_log where object_type='ACCOUNT' and object_id=?",String.valueOf(staff))).objectLabel()).isEqualTo(staffName);
+  assertThat(service.list(filter("SYSTEM_BACKUP",null,null),0,20).getTotalElements()).isZero();
+  asSystemAdmin();
+  var sysRows=service.list(filter("ACCOUNT",null,String.valueOf(customer)),0,20).getContent();
+  assertThat(sysRows).hasSize(1);
+  assertThat(sysRows.getFirst().objectLabel()).isEqualTo(customerName.substring(0,2)+"***");
+  assertThat(sysRows.getFirst().changes().get("ten_dang_nhap").get("after")).isEqualTo(customerName.substring(0,2)+"***");
+  assertThat(service.csv(filter("ACCOUNT",null,String.valueOf(customer)))).doesNotContain(customerName);
+  assertThat(service.list(filter("ACCOUNT",null,customerName),0,20).getTotalElements()).isZero();
+  assertThat(service.list(filter("ACCOUNT",null,staffName),0,20).getContent()).extracting(AuditService.Entry::objectLabel).contains(staffName);
+ }
  @Test void auditRowsAreAppendOnly(){
   String label="immutable-"+UUID.randomUUID();categories.createCategory(new CategoryReq(label));long row=service.list(filter("CATEGORY",null,label),0,20).getContent().getFirst().id();
   assertThatThrownBy(()->db.update("update activity_log set action='UPDATE' where id=?",row)).hasMessageContaining("append-only");
@@ -133,8 +155,9 @@ class AuditIntegrationTest {
 
  @Test void renamingActorKeepsOriginalAuthenticatedIdentity(){
   new TransactionTemplate(manager).executeWithoutResult(s->db.update("update tai_khoan set ten_dang_nhap=? where ma_tk=?",user+"_new",account));
+  asSystemAdmin();
   var entry=service.list(filter("ACCOUNT","UPDATE",user+"_new"),0,20).getContent().getFirst();
-  assertThat(entry.actorId()).isEqualTo(account);assertThat(entry.actorRole()).isEqualTo("ADMIN");assertThat(entry.actorUsername()).isEqualTo(user);
+  assertThat(entry.actorId()).isEqualTo(account);assertThat(entry.actorRole()).isEqualTo("OWNER");assertThat(entry.actorUsername()).isEqualTo(user);
  }
 
 }

@@ -5,17 +5,18 @@ import { PhoneInput } from "@/components/ui/phone-input";
 import { isVnPhone } from "@/lib/phone-vn";
 import { useAdminRole, useIsDemo } from "./use-admin-role";
 import { DEMO_READ_ONLY_TOOLTIP } from "@/lib/demo-guard";
-import { createEmployee, getAccountPage, updateEmployee, PeopleError, roleLabel, type Employee, type InternalAccount } from "@/lib/admin-people-client";
+import { getStaffAccounts } from "@/lib/admin-staff-roles-client";
+import { createEmployee, updateEmployee, PeopleError, roleLabel, type Employee, type InternalAccount } from "@/lib/admin-people-client";
 export function EmployeeForm({ mode, employee, onSaved, onCancel, formId, onBusyChange, leaving }: { leaving?: boolean; mode: "create" | "edit"; employee?: Employee; onSaved: (e: Employee) => void; onCancel: () => void; formId?: string; onBusyChange?: (busy: boolean) => void }) {
-  const role = useAdminRole(); const isAdmin = role === "ADMIN"; const isDemo = useIsDemo();
+  const role = useAdminRole(); const isAdmin = role === "OWNER"; const isDemo = useIsDemo();
   const [firstName, setFirstName] = useState(employee?.firstName ?? ""); const [lastName, setLastName] = useState(employee?.lastName ?? ""); const [phoneNumber, setPhoneNumber] = useState(employee?.phoneNumber ?? ""); const [cccd, setCccd] = useState(employee?.cccd ?? ""); const [gender, setGender] = useState(employee?.gender ?? ""); const [dob, setDob] = useState(employee?.dob ?? ""); const [address, setAddress] = useState(employee?.address ?? ""); const [accountId, setAccountId] = useState(employee?.accountId ? String(employee.accountId) : ""); const [accounts, setAccounts] = useState<InternalAccount[]>([]); const [accountQuery, setAccountQuery] = useState(""); const [accountsError, setAccountsError] = useState(""); const [unlink, setUnlink] = useState(false); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const linked = Boolean(employee?.accountId) && !unlink;
   useEffect(() => {
     if (!isAdmin || linked) return;
     const c = new AbortController();
     const timer = window.setTimeout(() => {
-      const q = new URLSearchParams({ page: "0", size: "20", internal: "true", unlinked: "true" }); if (accountQuery.trim()) q.set("keyword", accountQuery.trim());
-      getAccountPage(q.toString(), c.signal).then((page) => { setAccounts(page.content); setAccountsError(""); }).catch((e) => { if (!c.signal.aborted) setAccountsError(e instanceof Error ? e.message : "Không tải được tài khoản nội bộ."); });
+      const q = new URLSearchParams({ unlinked: "true" }); if (accountQuery.trim()) q.set("keyword", accountQuery.trim());
+      getStaffAccounts(`?${q}`, c.signal).then((list) => { setAccounts(list.map((a) => ({ id: a.accountId, username: a.username, email: "", role: "STAFF", status: a.status, createdAt: "" }))); setAccountsError(""); }).catch((e) => { if (!c.signal.aborted) setAccountsError(e instanceof Error ? e.message : "Không tải được tài khoản nội bộ."); });
     }, accountQuery ? 300 : 0);
     return () => { window.clearTimeout(timer); c.abort(); };
   }, [isAdmin, linked, accountQuery]);

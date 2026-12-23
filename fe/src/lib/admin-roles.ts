@@ -1,9 +1,13 @@
-/** Quản trị viên (ADMIN) và Quản lý (STAFF) là hai vai trò nội bộ; chỉ tài khoản/vai trò là ADMIN. */
-export const canManage = (role: string | null): boolean => role === "ADMIN" || role === "STAFF";
+/** Ba tầng tài khoản nội bộ: Chủ cửa hàng (OWNER), Quản trị hệ thống (SYSTEM_ADMIN), nhân viên (STAFF). */
+export const canManage = (role: string | null): boolean => role === "OWNER" || role === "SYSTEM_ADMIN" || role === "STAFF";
+export const isOwner = (role: string | null | undefined): boolean => role === "OWNER";
+export const isSystemAdmin = (role: string | null | undefined): boolean => role === "SYSTEM_ADMIN";
+/** Tầng có thể có quyền nghiệp vụ (Quản trị hệ thống thì không bao giờ). */
+export const hasBusinessAccess = (role: string | null | undefined): boolean => role === "OWNER" || role === "STAFF";
 
 /**
- * Mã quyền nghiệp vụ (khớp `security/Permission.java` ở BE). ADMIN luôn có mọi quyền; Quản lý có các quyền
- * Quản trị viên bật trong "Vai trò & quyền". FE chỉ dùng để ẩn/hiện; BE luôn kiểm tra lại từng yêu cầu.
+ * Mã quyền nghiệp vụ (khớp `security/Permission.java` ở BE). OWNER luôn có mọi quyền; nhân viên có hợp quyền của
+ * các Vai trò được gán; Quản trị hệ thống không có quyền nghiệp vụ nào. FE chỉ dùng để ẩn/hiện; BE luôn kiểm tra lại.
  */
 export type PermissionCode =
   | "RETURN_VIEW" | "RETURN_PROCESS" | "RETURN_REFUND"
@@ -11,22 +15,23 @@ export type PermissionCode =
   | "CUSTOMER_VIEW" | "CUSTOMER_CREATE" | "CUSTOMER_EDIT" | "CUSTOMER_DELETE"
   | "EMPLOYEE_VIEW" | "EMPLOYEE_CREATE" | "EMPLOYEE_EDIT" | "EMPLOYEE_DELETE"
   | "PRODUCT_VIEW" | "PRODUCT_EDIT" | "PRODUCT_DELETE" | "PRODUCT_PUBLISH" | "PRODUCT_IMPORT" | "CATEGORY_MANAGE" | "REVIEW_MODERATE"
+  | "CATALOG_ENRICH_REVIEW" | "TRANSLATION_EDIT" | "SOURCING_HANDLE" | "QUOTE_APPROVE" | "ROLE_MANAGE"
   | "INVENTORY_VIEW" | "INVENTORY_RECEIPT_CREATE" | "STOCKTAKE_CREATE" | "INVENTORY_RECONCILE"
   | "PROMOTION_VIEW" | "PROMOTION_MANAGE"
   | "LOYALTY_POLICY_VIEW" | "LOYALTY_POLICY_MANAGE" | "LOYALTY_ADJUST"
   | "AUDIT_VIEW" | "REPORT_VIEW" | "DATA_EXPORT"
   | "TRASH_VIEW" | "TRASH_RESTORE";
 
-/** Quyền hiệu lực: ADMIN luôn đúng; Quản lý theo danh sách my-info; vai trò khác luôn sai. */
+/** Quyền hiệu lực: OWNER luôn đúng; nhân viên theo danh sách my-info; Quản trị hệ thống và vai trò khác luôn sai. */
 export function hasPermission(role: string | null, permissions: readonly string[] | null | undefined, code: PermissionCode): boolean {
-  if (role === "ADMIN") return true;
+  if (role === "OWNER") return true;
   if (role !== "STAFF") return false;
   return Array.isArray(permissions) && permissions.includes(code);
 }
 
 /**
  * Quyền cần để mở một trang quản trị (khớp tiền tố dài nhất). null = mọi tài khoản nội bộ.
- * Tài khoản nội bộ (`/quan-tri/tai-khoan-noi-bo`) là ADMIN-only và được khung chặn riêng.
+ * Trang của Quản trị hệ thống (`/quan-tri/tai-khoan-noi-bo`, `/quan-tri/he-thong`) được khung chặn riêng.
  */
 const ROUTE_PERMISSIONS: Array<{ pattern: RegExp; perm: PermissionCode }> = [
   { pattern: /^\/quan-tri\/nhat-ky(\/|$)/, perm: "AUDIT_VIEW" },
@@ -34,6 +39,7 @@ const ROUTE_PERMISSIONS: Array<{ pattern: RegExp; perm: PermissionCode }> = [
   { pattern: /^\/quan-tri\/danh-gia(\/|$)/, perm: "REVIEW_MODERATE" },
   { pattern: /^\/quan-tri\/pos(\/|$)/, perm: "POS_USE" },
   { pattern: /^\/quan-tri\/don-hang(\/|$)/, perm: "ORDER_VIEW" },
+  { pattern: /^\/quan-tri\/yeu-cau-tim-hang(\/|$)/, perm: "SOURCING_HANDLE" },
   { pattern: /^\/quan-tri\/khach-hang\/moi(\/|$)/, perm: "CUSTOMER_CREATE" },
   { pattern: /^\/quan-tri\/khach-hang(\/|$)/, perm: "CUSTOMER_VIEW" },
   { pattern: /^\/quan-tri\/khuyen-mai(\/|$)/, perm: "PROMOTION_VIEW" },
@@ -45,6 +51,7 @@ const ROUTE_PERMISSIONS: Array<{ pattern: RegExp; perm: PermissionCode }> = [
   { pattern: /^\/quan-tri\/san-pham\/nhap(\/|$)/, perm: "PRODUCT_VIEW" },
   { pattern: /^\/quan-tri\/san-pham(\/|$)/, perm: "PRODUCT_VIEW" },
   { pattern: /^\/quan-tri\/danh-muc(\/|$)/, perm: "PRODUCT_VIEW" },
+  { pattern: /^\/quan-tri\/bang-size(\/|$)/, perm: "PRODUCT_VIEW" },
   { pattern: /^\/quan-tri\/in-tem(\/|$)/, perm: "PRODUCT_VIEW" },
   { pattern: /^\/quan-tri\/(phieu-nhap|phieu-xuat)\/moi(\/|$)/, perm: "INVENTORY_RECEIPT_CREATE" },
   { pattern: /^\/quan-tri\/kiem-ke\/moi(\/|$)/, perm: "STOCKTAKE_CREATE" },
@@ -53,7 +60,16 @@ const ROUTE_PERMISSIONS: Array<{ pattern: RegExp; perm: PermissionCode }> = [
   { pattern: /^\/quan-tri\/nhan-vien\/moi(\/|$)/, perm: "EMPLOYEE_CREATE" },
   { pattern: /^\/quan-tri\/nhan-vien(\/|$)/, perm: "EMPLOYEE_VIEW" },
   { pattern: /^\/quan-tri\/thung-rac(\/|$)/, perm: "TRASH_VIEW" },
+  { pattern: /^\/quan-tri\/vai-tro(\/|$)/, perm: "ROLE_MANAGE" },
 ];
+
+/** Trang chỉ dành cho Quản trị hệ thống; mọi trang /quan-tri khác là nghiệp vụ cửa hàng. */
+const SYSTEM_ONLY_PATHS = [/^\/quan-tri\/tai-khoan-noi-bo(\/|$)/, /^\/quan-tri\/he-thong(\/|$)/];
+/** Trang Quản trị hệ thống cũng được dùng (nhật ký hệ thống, thùng rác tài khoản). */
+const SYSTEM_SHARED_PATHS = [/^\/quan-tri\/nhat-ky(\/|$)/, /^\/quan-tri\/thung-rac(\/|$)/];
+export const isSystemOnlyPath = (pathname: string): boolean => SYSTEM_ONLY_PATHS.some((re) => re.test(pathname));
+/** Quản trị hệ thống chỉ vào được trang hệ thống (và nhật ký, thùng rác tab tài khoản). */
+export const systemAdminMayOpen = (pathname: string): boolean => isSystemOnlyPath(pathname) || SYSTEM_SHARED_PATHS.some((re) => re.test(pathname));
 
 export function routePermission(pathname: string): PermissionCode | null {
   for (const rule of ROUTE_PERMISSIONS) if (rule.pattern.test(pathname)) return rule.perm;
@@ -64,6 +80,7 @@ export function missingRoutePermission(pathname: string, role: string | null, pe
   const can = (code: PermissionCode) => hasPermission(role, permissions, code);
   const required = routePermission(pathname);
   if (/^\/quan-tri\/danh-muc(\/|$)/.test(pathname) && can("CATEGORY_MANAGE")) return null;
+  if (/^\/quan-tri\/yeu-cau-tim-hang(\/|$)/.test(pathname) && (can("SOURCING_HANDLE") || can("QUOTE_APPROVE"))) return null;
   if (required && !can(required)) return required;
   if ((required === "INVENTORY_RECEIPT_CREATE" || required === "STOCKTAKE_CREATE") && !can("INVENTORY_VIEW")) return "INVENTORY_VIEW";
   if (/^\/quan-tri\/in-tem(\/|$)/.test(pathname) && !can("INVENTORY_VIEW")) return "INVENTORY_VIEW";

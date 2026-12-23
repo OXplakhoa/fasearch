@@ -7,9 +7,12 @@ import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { StorefrontShell } from "@/components/storefront/storefront-shell";
 import { ProductCard } from "@/components/storefront/product-card";
+import { PhotoCropper } from "@/components/sourcing/photo-cropper";
+import { SourcingRequestModal } from "@/components/sourcing/sourcing-request-modal";
+import { readSourcingDraft, type CropRect } from "@/lib/sourcing";
+import { cropImageFileInBrowser } from "@/lib/sourcing-client";
 import {
   AiGuestLimitBanner,
-  AiReferenceThumb,
   AiScanOverlay,
   AiSearchIcon,
   AiSkeletonGrid,
@@ -204,8 +207,9 @@ export function AiSearchView({
   const [state, setState] = useState<SearchState>(() => previewSearchState(preview, t));
   const [fieldError, setFieldError] = useState<FieldError>(null);
   const [selectedExample, setSelectedExample] = useState("");
-  const [previewFailed, setPreviewFailed] = useState(false);
   const [slowWait, setSlowWait] = useState(false);
+  const [cropRect, setCropRect] = useState<CropRect | null>(null);
+  const [sourcingOpen, setSourcingOpen] = useState(false);
 
   const generationRef = useRef(0);
   const pendingRef = useRef<{ mode: AiMode; query: string; file: File | null } | null>(null);
@@ -232,6 +236,14 @@ export function AiSearchView({
     return () => {
       live = false;
     };
+  }, [isPreview]);
+
+  useEffect(() => {
+    if (isPreview || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("sourcing") !== "1" && !readSourcingDraft(window.sessionStorage, "/tim-kiem-ai")) return;
+    const rafId = requestAnimationFrame(() => setSourcingOpen(true));
+    return () => cancelAnimationFrame(rafId);
   }, [isPreview]);
 
   useEffect(() => {
@@ -305,7 +317,7 @@ export function AiSearchView({
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setFile(next);
     setPreviewUrl(URL.createObjectURL(next));
-    setPreviewFailed(false);
+    setCropRect(null);
     setFieldError(null);
   }
 
@@ -316,7 +328,7 @@ export function AiSearchView({
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setFile(null);
     setPreviewUrl(null);
-    setPreviewFailed(false);
+    setCropRect(null);
     setFieldError(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
     requestAnimationFrame(() => fileInputRef.current?.focus());
@@ -505,7 +517,7 @@ export function AiSearchView({
 
     let label = "";
     let searchMode: AiSearchMode = "text";
-    let body: BodyInit | undefined = undefined;
+    let body: BodyInit | null = null;
     let decodeFile: File | null = null;
     const limit = 12; // Trang AI hiển thị tối đa 12 sản phẩm; BE chỉ trả những gì còn đang bán.
     let recordedQuery = "";
@@ -514,6 +526,7 @@ export function AiSearchView({
 
     // Tab Kết hợp: chỉ có ảnh thì tìm bằng ảnh, chỉ có chữ thì tìm bằng chữ.
     const effectiveMode = composedFallbackMode(mode, query, file);
+    let searchQuery = "";
 
     // Synchronous validation trước khi chiếm lock: lỗi field/auth không để lại lock.
     if (effectiveMode === "text") {
@@ -553,10 +566,6 @@ export function AiSearchView({
       label = "";
       searchMode = "image";
       recordedQuery = file.name;
-      const form = new FormData();
-      form.append("file", file);
-      form.append("limit", String(limit));
-      body = form;
     } else {
       if (!file) {
         setFileError(t("Chế độ kết hợp cần 1 ảnh."));
@@ -577,14 +586,10 @@ export function AiSearchView({
         focusField("query");
         return;
       }
+      searchQuery = q;
       decodeFile = file;
       label = `“${q}”`;
       searchMode = "multimodal";
-      const form = new FormData();
-      form.append("file", file);
-      form.append("query", q);
-      form.append("limit", String(limit));
-      body = form;
     }
 
     pendingRef.current = { mode, query: recordedQuery && effectiveMode !== "image" ? recordedQuery : "", file: decodeFile };
@@ -603,9 +608,25 @@ export function AiSearchView({
     }));
 
     try {
+      if (searchMode !== "text" && file) {
+        let uploadFile = file;
+        if (cropRect) {
+          try {
+            uploadFile = await cropImageFileInBrowser(file, cropRect);
+          } catch {
+            uploadFile = file;
+          }
+          if (!isOwner(owner)) return;
+        }
+        const form = new FormData();
+        form.append("file", uploadFile);
+        if (searchMode === "multimodal") form.append("query", searchQuery);
+        form.append("limit", String(limit));
+        body = form;
+      }
       const outcome = await runAiSearchRequest({
         mode: searchMode,
-        body,
+        body: body!,
         decodeFile,
         controller,
         t,
@@ -702,6 +723,11 @@ export function AiSearchView({
           {shown.mock ? (
             <p className="result-provenance">{t("Kết quả mẫu dùng cho kiểm tra giao diện; không phải sản phẩm thật.")}</p>
           ) : null}
+          <div className="src-results-bar">
+            <button type="button" className="src-trigger-btn is-accent" onClick={() => setSourcingOpen(true)}>
+              {t("Gửi yêu cầu tìm hàng")}
+            </button>
+          </div>
         </>
       );
     }
@@ -728,8 +754,13 @@ export function AiSearchView({
           <div className="empty-state">
             <h3>{t("Không có kết quả")}</h3>
             <p>{t("Thử đổi mô tả hoặc ảnh.")}</p>
-            <button className="text-button" type="button" onClick={focusSearchField}>
-              {t("Sửa tìm kiếm")}</button>
+            <div className="state-actions">
+              <button className="text-button" type="button" onClick={focusSearchField}>
+                {t("Sửa tìm kiếm")}</button>
+              <button type="button" className="src-trigger-btn is-accent" onClick={() => setSourcingOpen(true)}>
+                {t("Gửi yêu cầu tìm hàng")}
+              </button>
+            </div>
           </div>
         </>
       );
@@ -861,23 +892,28 @@ export function AiSearchView({
                     aria-describedby={fileDescribedBy}
                   />
                   {file && previewUrl ? (
-                    <div className="reference-compact">
-                      <AiReferenceThumb
+                    <div className="src-crop-wrap">
+                      <PhotoCropper
                         src={previewUrl}
-                        fileName={file.name}
-                        scanning={busy}
-                        failed={previewFailed}
-                        onError={() => setPreviewFailed(true)}
+                        alt={file.name}
+                        crop={cropRect}
+                        onChange={(next) => {
+                          invalidatePending();
+                          setCropRect(next);
+                        }}
+                        disabled={busy}
                       />
-                      <span className="reference-meta">
-                        <span className="file-name">{file.name}</span>
-                      </span>
-                      <span className="reference-actions">
-                        <button className="mini-button" type="button" onClick={() => fileInputRef.current?.click()}>
-                          {t("Thay ảnh")}</button>
-                        <button className="mini-button" type="button" aria-label={t("Xóa ảnh tham chiếu")} onClick={removeFile}>
-                          {t("Xóa")}</button>
-                      </span>
+                      <div className="reference-compact">
+                        <span className="reference-meta">
+                          <span className="file-name">{file.name}</span>
+                        </span>
+                        <span className="reference-actions">
+                          <button className="mini-button" type="button" onClick={() => fileInputRef.current?.click()}>
+                            {t("Thay ảnh")}</button>
+                          <button className="mini-button" type="button" aria-label={t("Xóa ảnh tham chiếu")} onClick={removeFile}>
+                            {t("Xóa")}</button>
+                        </span>
+                      </div>
                     </div>
                   ) : (
                     <label className="upload-select" htmlFor="ai-file">
@@ -908,6 +944,15 @@ export function AiSearchView({
               {isPreview ? (
                 <p className="panel-note" id="ai-preview-limit">{t("Dạng xem thử: nút tìm kiếm không gửi AI thật.")}</p>
               ) : null}
+
+              <button
+                type="button"
+                className="src-trigger-btn"
+                style={{ width: "100%", justifyContent: "center" }}
+                onClick={() => setSourcingOpen(true)}
+              >
+                {t("Gửi yêu cầu tìm hàng")}
+              </button>
             </form>
           </section>
 
@@ -922,6 +967,13 @@ export function AiSearchView({
           </section>
         </div>
       </div>
+      <SourcingRequestModal
+        open={sourcingOpen}
+        onClose={() => setSourcingOpen(false)}
+        initialDescription={query.trim()}
+        initialPhoto={file && previewUrl ? { file, previewUrl, crop: cropRect } : null}
+        returnPath="/tim-kiem-ai"
+      />
     </StorefrontShell>
   );
 }

@@ -72,12 +72,15 @@ class SoftDeleteServiceTest {
     private ProductServiceImpl productService() {
         return new ProductServiceImpl(productRepository, productVariantRepository, inventoryRepository,
                 categoryRepository, brandRepository, productMapper, deleteGuards,
-                new SoftDeleteRecorder(accountRepository), org.mockito.Mockito.mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class));
+                new SoftDeleteRecorder(accountRepository),
+                org.mockito.Mockito.mock(com.springboot.fasearch.modules.sale.service.SalePricingService.class),
+                org.mockito.Mockito.mock(com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService.class));
     }
 
     private ProductVariantServiceImpl variantService() {
         return new ProductVariantServiceImpl(productRepository, productVariantRepository, productMapper,
-                barcodeService, deleteGuards, new SoftDeleteRecorder(accountRepository), inventoryRepository);
+                barcodeService, deleteGuards, new SoftDeleteRecorder(accountRepository), inventoryRepository,
+                org.mockito.Mockito.mock(com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService.class));
     }
 
     private CategoryServiceImpl categoryService() {
@@ -109,7 +112,7 @@ class SoftDeleteServiceTest {
         Account actor = Account.builder().id(42L).username("chapter5_admin").build();
         when(accountRepository.findByUsername("chapter5_admin")).thenReturn(Optional.of(actor));
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                "chapter5_admin", "n/a", com.springboot.fasearch.security.TestAuthorities.forRole("ADMIN")));
+                "chapter5_admin", "n/a", com.springboot.fasearch.security.TestAuthorities.forRole("OWNER")));
 
         productService().deleteProduct(10L, "  Hết mùa  ");
 

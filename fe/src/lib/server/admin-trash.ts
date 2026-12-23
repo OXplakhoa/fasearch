@@ -28,13 +28,13 @@ function vietnameseFor(status: number, code: number, upstream: string | null, er
   return { message: "Máy chủ chưa xử lý được yêu cầu. Thử lại sau.", code: status || 502 };
 }
 
-/** Tab tài khoản là quản trị tài khoản: STAFF (Quản lý) không thấy tab và BFF cũng không gọi BE. */
-const ADMIN_ONLY_KINDS = new Set(["accounts"]);
+/** Tab tài khoản chỉ của Quản trị hệ thống, và Quản trị hệ thống chỉ có tab này: BFF không gọi BE khi sai tầng. */
+const SYSTEM_ONLY_KINDS = new Set(["accounts"]);
 
 function staffRefusedOnAccounts(kind: string, role: string): Response | null {
-  if (!ADMIN_ONLY_KINDS.has(kind) || role === "ADMIN") return null;
+  if (SYSTEM_ONLY_KINDS.has(kind) === (role === "SYSTEM_ADMIN")) return null;
   return Response.json(
-    { success: false, code: 403, message: "Chỉ Quản trị viên hệ thống được xem thùng rác tài khoản đăng nhập.", result: null },
+    { success: false, code: 403, message: "Thùng rác tài khoản đăng nhập chỉ dành cho Quản trị hệ thống; dữ liệu cửa hàng chỉ dành cho Chủ cửa hàng và nhân viên có quyền.", result: null },
     { status: 403, headers: { "cache-control": "no-store" } },
   );
 }

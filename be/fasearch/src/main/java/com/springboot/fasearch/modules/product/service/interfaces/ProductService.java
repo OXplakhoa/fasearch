@@ -23,6 +23,19 @@ public interface ProductService {
         return getProducts(pageable, keyword, categoryId, minPrice, maxPrice, status, null, null);
     }
 
+    default PageResponse<ProductRes> getProducts(
+            Pageable pageable,
+            String keyword,
+            Long categoryId,
+            BigDecimal minPrice,
+            BigDecimal maxPrice,
+            ProductStatus status,
+            String brand,
+            Long brandId) {
+        return getProducts(pageable, keyword, categoryId, minPrice, maxPrice, status, brand, brandId, null);
+    }
+
+    /** {@code extra} is an additional filter (e.g. catalog attributes); null means none. */
     PageResponse<ProductRes> getProducts(
             Pageable pageable,
             String keyword,
@@ -31,7 +44,8 @@ public interface ProductService {
             BigDecimal maxPrice,
             ProductStatus status,
             String brand,
-            Long brandId);
+            Long brandId,
+            org.springframework.data.jpa.domain.Specification<com.springboot.fasearch.modules.product.entity.Product> extra);
 
     ProductDetailRes getProductById(Long id);
 

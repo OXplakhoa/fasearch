@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 import com.springboot.fasearch.modules.order.entity.Order;
+import com.springboot.fasearch.modules.sourcing.entity.SourcingQuote;
 
 import jakarta.persistence.*;
 import lombok.*;
@@ -22,8 +23,17 @@ public class PaymentAttempt {
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "ma_don_hang", nullable = false)
+    @JoinColumn(name = "ma_don_hang")
     private Order order;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_purpose", length = 30, nullable = false)
+    @Builder.Default
+    private PaymentPurpose paymentPurpose = PaymentPurpose.ORDER;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "sourcing_quote_id")
+    private SourcingQuote sourcingQuote;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "provider", length = 30, nullable = false)

@@ -71,8 +71,8 @@ class Stt6ProductSearchP2ApiIntegrationTest {
     private String baseUrl() { return "http://localhost:" + port; }
 
     private String adminToken() {
-        Account admin = accountRepository.findByUsername("admin").orElseThrow();
-        return jwtProvider.generateToken(admin.getUsername(), "ADMIN", admin.getId());
+        Account admin = accountRepository.findByUsername("owner").orElseThrow();
+        return jwtProvider.generateToken(admin.getUsername(), "OWNER", admin.getId());
     }
 
     private HttpRequest.Builder request(String path) {

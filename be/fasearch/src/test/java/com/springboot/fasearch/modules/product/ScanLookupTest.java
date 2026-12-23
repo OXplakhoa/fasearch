@@ -25,6 +25,7 @@ import com.springboot.fasearch.modules.product.repository.ProductRepository;
 import com.springboot.fasearch.modules.product.repository.ProductVariantRepository;
 import com.springboot.fasearch.modules.product.service.impl.ProductVariantServiceImpl;
 import com.springboot.fasearch.modules.product.service.interfaces.BarcodeService;
+import com.springboot.fasearch.modules.publish.service.impl.AiSyncOutboxService;
 import com.springboot.fasearch.modules.trash.service.impl.DeleteGuards;
 
 /** Scanner lookup: exact barcode first, then SKU id; a SKU without a stock row reads as 0; unknown or blank is refused. */
@@ -34,7 +35,7 @@ class ScanLookupTest {
     private final InventoryRepository inventories = mock(InventoryRepository.class);
     private final ProductVariantServiceImpl service = new ProductVariantServiceImpl(
             mock(ProductRepository.class), variants, mock(ProductMapper.class), mock(BarcodeService.class),
-            mock(DeleteGuards.class), mock(SoftDeleteRecorder.class), inventories);
+            mock(DeleteGuards.class), mock(SoftDeleteRecorder.class), inventories, mock(AiSyncOutboxService.class));
 
     private ProductVariant variant(long id, String barcode) {
         Product p = new Product();

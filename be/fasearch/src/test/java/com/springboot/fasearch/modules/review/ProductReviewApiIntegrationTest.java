@@ -109,8 +109,8 @@ class ProductReviewApiIntegrationTest {
         Account stranger = newCustomerAccount("stranger", "Trần", "Thị Bình");
         buyerToken = jwtProvider.generateToken(buyer.getUsername(), "CUSTOMER", buyer.getId(), buyer.getTokenVersion());
         strangerToken = jwtProvider.generateToken(stranger.getUsername(), "CUSTOMER", stranger.getId(), stranger.getTokenVersion());
-        Account admin = accountRepository.findByUsername("admin").orElseThrow();
-        adminToken = jwtProvider.generateToken("admin", "ADMIN", admin.getId(), admin.getTokenVersion());
+        Account admin = accountRepository.findByUsername("owner").orElseThrow();
+        adminToken = jwtProvider.generateToken("owner", "OWNER", admin.getId(), admin.getTokenVersion());
     }
 
     private Account newCustomerAccount(String tag, String ho, String ten) {

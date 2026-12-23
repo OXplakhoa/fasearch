@@ -64,7 +64,13 @@ export type CatalogProductDetail = CatalogProduct & {
   variants: CatalogVariant[];
   /** Gallery sẵn sàng: BE sau này có thể trả mảng ảnh phụ. Hiện tại chỉ có imageUrl đơn. */
   images?: string[] | null;
+  /** Catalog spec list (attribute labels already in the request language). */
+  attributes?: ProductSpec[];
+  /** True when a brand x category size chart exists for this product. */
+  hasSizeChart?: boolean;
 };
+
+export type ProductSpec = { attributeCode: string; attributeLabel: string; valueCode: string; valueLabel: string };
 
 export type CatalogPage = {
   items: CatalogProduct[];
@@ -84,6 +90,8 @@ export type CatalogQuery = {
   page: number;
   size: number;
   sort: string;
+  /** Attribute filters as `code:value` tokens; values of one attribute are OR-ed. */
+  attrs?: string[];
 };
 
 export type CatalogSort =
@@ -106,6 +114,7 @@ export class CatalogError extends Error {
 
 type Envelope<T> = { success?: boolean; code?: number; message?: string; result?: T };
 
+export const ATTR_TOKEN = /^[a-z][a-z_]{0,48}:[a-z][a-z_]{0,78}$/;
 const SORTS: CatalogSort[] = ["id,desc", "price,asc", "price,desc", "productName,asc", "productName,desc"];
 
 const INVALID_DATA = "Có trục trặc nhỏ. Thử lại sau ít phút nhé.";
@@ -252,6 +261,7 @@ export function buildCatalogQuery(query: CatalogQuery): string {
   if (query.categoryId != null && Number.isFinite(query.categoryId)) params.set("categoryId", String(query.categoryId));
   if (query.minPrice != null && Number.isFinite(query.minPrice)) params.set("minPrice", String(query.minPrice));
   if (query.maxPrice != null && Number.isFinite(query.maxPrice)) params.set("maxPrice", String(query.maxPrice));
+  for (const token of query.attrs ?? []) if (ATTR_TOKEN.test(token)) params.append("attr", token);
   params.set("page", String(Math.max(0, Math.trunc(query.page))));
   params.set("size", String(Math.min(24, Math.max(1, Math.trunc(query.size)))));
   const sort = SORTS.includes(query.sort as CatalogSort) ? query.sort : "id,desc";
@@ -292,7 +302,20 @@ export function normalizeCatalogProductDetail(result: Record<string, unknown>): 
     description: typeof result.description === "string" ? result.description : null,
     variants,
     images,
+    attributes: normalizeSpecs(result.attributes),
+    hasSizeChart: result.hasSizeChart === true,
   };
+}
+
+function normalizeSpecs(raw: unknown): ProductSpec[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item): ProductSpec[] => {
+    const r = item as Record<string, unknown> | null;
+    if (!r || typeof r.attributeCode !== "string" || typeof r.valueCode !== "string") return [];
+    const attributeLabel = typeof r.attributeLabel === "string" ? r.attributeLabel : r.attributeCode;
+    const valueLabel = typeof r.valueLabel === "string" ? r.valueLabel : r.valueCode;
+    return [{ attributeCode: r.attributeCode, attributeLabel, valueCode: r.valueCode, valueLabel }];
+  });
 }
 
 export function formatVnd(value: number): string {

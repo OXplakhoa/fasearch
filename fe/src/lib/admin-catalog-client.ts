@@ -1,5 +1,5 @@
 export type Category = { id: number; categoryName: string; categoryNameEn?: string | null };
-export type Variant = { skuId: number; productId: number; color: string | null; size: string | null; barcode: string | null; additionalPrice: number };
+export type Variant = { skuId: number; productId: number; color: string | null; size: string | null; barcode: string | null; additionalPrice: number; activeAlertCount?: number | null };
 export type Product = { id: number; productName: string; categoryId: number | null; categoryName: string | null; material: string | null; style: string | null; description?: string | null; price: number; imageUrl: string | null; status: string; publicationStatus?: string | null; variants?: Variant[] };
 export type ProductPage = { content: Product[]; pageNumber: number; pageSize: number; totalElements: number; totalPages: number; last: boolean };
 export class CatalogAdminError extends Error { status: number; code: string; errors?: Array<{ field?: string; reason?: string }>; constructor(message: string, status: number, code = "CATALOG_ERROR", errors?: Array<{ field?: string; reason?: string }>) { super(message); this.name = "CatalogAdminError"; this.status = status; this.code = code; this.errors = errors; } }

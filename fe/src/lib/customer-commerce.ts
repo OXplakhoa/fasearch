@@ -59,10 +59,14 @@ export type CustomerOrder = TierSnapshot & {
   earnedPoints: number | null;
   replayed: boolean;
   createdAt: string;
+  sourcingRequestId?: number | null;
+  sourcingQuoteId?: number | null;
+  depositPaidAmount?: number | null;
+  remainingCodAmount?: number | null;
 };
 
 export type CustomerOrderItem = {
-  skuId: number;
+  skuId: number | null;
   productId: number | null;
   productName: string;
   color: string | null;
@@ -339,6 +343,10 @@ export function normalizeOrder(raw: unknown): CustomerOrder {
     redeemCurrencyPerPointSnapshot: v.redeemCurrencyPerPointSnapshot === null || v.redeemCurrencyPerPointSnapshot === undefined ? null : finite(v.redeemCurrencyPerPointSnapshot),
     earnedPoints: v.earnedPoints === null || v.earnedPoints === undefined ? null : integer(v.earnedPoints),
     replayed: v.replayed === true, createdAt: typeof v.createdAt === "string" ? v.createdAt : "",
+    sourcingRequestId: v.sourcingRequestId == null ? null : integer(v.sourcingRequestId, 1),
+    sourcingQuoteId: v.sourcingQuoteId == null ? null : integer(v.sourcingQuoteId, 1),
+    depositPaidAmount: v.depositPaidAmount == null ? null : finite(v.depositPaidAmount),
+    remainingCodAmount: v.remainingCodAmount == null ? null : finite(v.remainingCodAmount),
   };
 }
 
@@ -413,7 +421,8 @@ export function normalizeOrderDetail(raw: unknown): CustomerOrderDetail {
     items: v.items.map((x) => {
       const i = record(x);
       if (base.voucherCode && (i.discountAmount === undefined || i.discountAmount === null)) throw new CommerceError(INVALID, 502);
-      return { skuId: integer(i.skuId, 1), productId: typeof i.productId === "number" && Number.isSafeInteger(i.productId) && i.productId > 0 ? i.productId : null, productName: typeof i.productName === "string" ? i.productName : "", color: text(i.color), size: text(i.size), imageUrl: sameOriginProductImage(text(i.imageUrl)), quantity: integer(i.quantity, 1), unitPrice: finite(i.unitPrice), totalPrice: finite(i.totalPrice), discountAmount: finite(i.discountAmount ?? 0), tierDiscountAmount: finite(i.tierDiscountAmount ?? 0), pointsDiscountAmount: i.pointsDiscountAmount === null || i.pointsDiscountAmount === undefined ? null : finite(i.pointsDiscountAmount) };
+      const skuId = i.skuId === null || i.skuId === undefined ? null : integer(i.skuId, 1);
+      return { skuId, productId: typeof i.productId === "number" && Number.isSafeInteger(i.productId) && i.productId > 0 ? i.productId : null, productName: typeof i.productName === "string" ? i.productName : "", color: text(i.color), size: text(i.size), imageUrl: sameOriginProductImage(text(i.imageUrl)), quantity: integer(i.quantity, 1), unitPrice: finite(i.unitPrice), totalPrice: finite(i.totalPrice), discountAmount: finite(i.discountAmount ?? 0), tierDiscountAmount: finite(i.tierDiscountAmount ?? 0), pointsDiscountAmount: i.pointsDiscountAmount === null || i.pointsDiscountAmount === undefined ? null : finite(i.pointsDiscountAmount) };
     }),
   };
 }
@@ -435,7 +444,9 @@ export function normalizeShipping(raw: unknown): ShippingQuote {
 /** BE trả path ảnh dạng /api/v1/products/images/<file>; FE chỉ phục vụ qua BFF catalog. */
 function sameOriginProductImage(raw: string | null): string | null {
   const m = raw?.match(/^\/api\/v1\/products\/images\/(.+)$/);
-  return m ? `/api/catalog/product-images/${m[1]}` : raw;
+  if (m) return `/api/catalog/product-images/${m[1]}`;
+  const s = raw?.match(/^\/api\/v1\/sourcing\/images\/(.+)$/);
+  return s ? `/api/sourcing/images/${s[1]}` : raw;
 }
 
 /** Tiền cho khách: một kiểu duy nhất "1.450.000đ" (không dấu cách). */
@@ -459,7 +470,12 @@ export function orderStatusTone(status: string): string {
 }
 
 export type PaymentAttempt = {
-  id: number; orderId: number; provider: string; status: string;
+  id: number; orderId: number | null;
+  purpose?: string | null;
+  sourcingQuoteId?: number | null;
+  sourcingRequestId?: number | null;
+  sourcingRequestCode?: string | null;
+  provider: string; status: string;
   amount: number; currency: string; checkoutUrl: string | null;
   createdAt: string; expiresAt: string | null;
 };
@@ -469,7 +485,12 @@ export function normalizePaymentAttempt(raw: unknown): PaymentAttempt {
   const checkoutUrl = text(v.checkoutUrl);
   if (checkoutUrl !== null && !/^https:\/\//.test(checkoutUrl)) throw new CommerceError(INVALID, 502);
   return {
-    id: integer(v.id, 1), orderId: integer(v.orderId, 1),
+    id: integer(v.id, 1),
+    orderId: v.orderId == null ? null : integer(v.orderId, 1),
+    purpose: text(v.purpose),
+    sourcingQuoteId: v.sourcingQuoteId == null ? null : integer(v.sourcingQuoteId, 1),
+    sourcingRequestId: v.sourcingRequestId == null ? null : integer(v.sourcingRequestId, 1),
+    sourcingRequestCode: text(v.sourcingRequestCode),
     provider: typeof v.provider === "string" ? v.provider : "",
     status: typeof v.status === "string" ? v.status : "",
     amount: finite(v.amount), currency: typeof v.currency === "string" ? v.currency : "",

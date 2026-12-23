@@ -43,8 +43,10 @@ import com.springboot.fasearch.modules.publish.dto.request.AdminDraftUpdateReq;
 import com.springboot.fasearch.modules.publish.dto.request.AdminDraftVariantReq;
 import com.springboot.fasearch.modules.publish.dto.response.AdminDraftRes;
 import com.springboot.fasearch.modules.publish.dto.response.AdminDraftVariantRes;
+import com.springboot.fasearch.modules.publish.dto.response.AiReindexRes;
 import com.springboot.fasearch.modules.publish.dto.response.AiSyncRes;
 import com.springboot.fasearch.modules.publish.dto.response.PublishRes;
+import com.springboot.fasearch.modules.publish.entity.AiSyncOperation;
 import com.springboot.fasearch.modules.publish.entity.AiSyncStatus;
 import com.springboot.fasearch.modules.publish.entity.DraftSkuSnapshot;
 import com.springboot.fasearch.modules.publish.entity.ProductAiSync;
@@ -76,7 +78,8 @@ public class PublishServiceImpl implements PublishService {
     private final ProductDraftVariantRepository draftVariantRepository;
     private final ProductAiSyncRepository aiSyncRepository;
     private final FashionAiPublishClient aiPublishClient;
-    private final org.springframework.context.ApplicationEventPublisher eventPublisher;
+    private final AiSyncOutboxService aiSyncOutboxService;
+    private final AiSyncIndexMaintenanceService aiSyncIndexMaintenanceService;
 
     @Value("${product.image.upload-dir:uploads/products}")
     private String uploadDir;
@@ -203,6 +206,7 @@ public class PublishServiceImpl implements PublishService {
         List<ProductDraftVariant> wanted = draftVariantRepository.findByDraft_Id(draftId);
         validateDraftComplete(draft, wanted);
         final Product product;
+        final String aiSyncStatus;
         if (draft.getProduct() == null) {
             Product created = new Product();
             created.setProductName(draft.getProductName());
@@ -250,30 +254,46 @@ public class PublishServiceImpl implements PublishService {
                 draft.setOpeningStockReceiptId(receipt.getReceiptId());
             }
             product = created;
+            aiSyncOutboxService.enqueueUpsert(product.getId(), product.getPublicationVersion());
+            aiSyncStatus = AiSyncStatus.PENDING.name();
         } else {
             Product target = productRepository.findByIdForUpdate(draft.getProduct().getId())
                     .orElseThrow(() -> new AppException(ErrorCode.PRODUCT_NOT_FOUND));
+            boolean wasPublished = target.getPublicationStatus() == PublicationStatus.PUBLISHED;
+            IndexSnapshot before = IndexSnapshot.of(target);
             // Set the publication version before SKU queries can auto-flush the new price.
             target.setPublicationStatus(PublicationStatus.PUBLISHED);
             target.setPublicationVersion(target.getPublicationVersion() == null ? 1L : target.getPublicationVersion() + 1);
             mergeScalars(target, draft);
-            mergeVariants(target, draft, wanted);
+            VariantMergeOutcome variantOutcome = mergeVariants(target, draft, wanted);
             if (draft.getImageUrl() != null && draft.getImageUrl().contains("/drafts/")) {
                 target.setImageUrl(publishImage(draft));
             }
             product = productRepository.save(target);
+            if (variantOutcome.allRemoved()) {
+                aiSyncOutboxService.enqueueDelete(product.getId(), product.getPublicationVersion());
+                aiSyncStatus = AiSyncStatus.PENDING.name();
+            } else if (!wasPublished || !before.equals(IndexSnapshot.of(product)) || variantOutcome.indexChanged()) {
+                aiSyncOutboxService.enqueueUpsert(product.getId(), product.getPublicationVersion());
+                aiSyncStatus = AiSyncStatus.PENDING.name();
+            } else {
+                aiSyncStatus = aiSyncRepository.findById(product.getId())
+                        .map(s -> s.getStatus().name())
+                        .orElse(AiSyncStatus.READY.name());
+            }
         }
         draft.setDraftState("PUBLISHED");
         draft.setVersion(draft.getVersion() + 1);
         draftRepository.save(draft);
-        enqueueAiSync(product.getId(), product.getPublicationVersion());
-        eventPublisher.publishEvent(new com.springboot.fasearch.modules.publish.ProductPublishedEvent(product.getId()));
-        return publishResponse(product.getId(), product.getPublicationVersion());
+        return publishResponse(product.getId(), product.getPublicationVersion(), aiSyncStatus);
     }
 
     private static PublishRes publishResponse(Long productId, Long version) {
+        return publishResponse(productId, version, AiSyncStatus.PENDING.name());
+    }
+
+    private static PublishRes publishResponse(Long productId, Long version, String aiSyncStatus) {
         String publicationStatus = PublicationStatus.PUBLISHED.name();
-        String aiSyncStatus = AiSyncStatus.PENDING.name();
         return PublishRes.builder().productId(productId).version(version)
                 .publicationStatus(publicationStatus).aiSyncStatus(aiSyncStatus)
                 .status(publicationStatus).aiSync(aiSyncStatus).build();
@@ -290,9 +310,8 @@ public class PublishServiceImpl implements PublishService {
         product.setPublicationStatus(PublicationStatus.UNPUBLISHED);
         product.setPublicationVersion(product.getPublicationVersion() + 1);
         productRepository.save(product);
-        enqueueAiSync(product.getId(), product.getPublicationVersion());
+        aiSyncOutboxService.enqueueDelete(product.getId(), product.getPublicationVersion());
         log.info("Unpublished product [{}]: {}", productId, reason);
-        eventPublisher.publishEvent(new com.springboot.fasearch.modules.publish.ProductPublishedEvent(product.getId()));
         return PublishRes.builder().productId(product.getId()).version(product.getPublicationVersion())
                 .publicationStatus(PublicationStatus.UNPUBLISHED.name()).aiSyncStatus(AiSyncStatus.PENDING.name())
                 .status(PublicationStatus.UNPUBLISHED.name()).aiSync(AiSyncStatus.PENDING.name()).build();
@@ -328,6 +347,11 @@ public class PublishServiceImpl implements PublishService {
     }
 
     @Override
+    public AiReindexRes reindexAllPublished() {
+        return aiSyncIndexMaintenanceService.enqueueFullReindex();
+    }
+
+    @Override
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void reconcilePending(Long productId) {
         ProductAiSync sync = aiSyncRepository.findByIdForUpdate(productId).orElse(null);
@@ -335,6 +359,19 @@ public class PublishServiceImpl implements PublishService {
             return;
         }
         Product product = productRepository.findById(productId).orElse(null);
+        AiSyncOperation operation = sync.getOperation() == null ? AiSyncOperation.UPSERT : sync.getOperation();
+        if (operation == AiSyncOperation.DELETE) {
+            if (product != null && !Boolean.TRUE.equals(product.getIsDeleted())
+                    && product.getPublicationStatus() == PublicationStatus.PUBLISHED
+                    && !sync.getVersion().equals(product.getPublicationVersion())) {
+                sync.setStatus(AiSyncStatus.FAILED);
+                sync.setLastError("Superseded by newer published version " + product.getPublicationVersion());
+                aiSyncRepository.save(sync);
+                return;
+            }
+            executeSync(sync, () -> aiPublishClient.deleteProduct(productId));
+            return;
+        }
         if (product == null || Boolean.TRUE.equals(product.getIsDeleted())) {
             sync.setStatus(AiSyncStatus.FAILED);
             sync.setLastError("Product missing or deleted");
@@ -347,10 +384,7 @@ public class PublishServiceImpl implements PublishService {
             aiSyncRepository.save(sync);
             return;
         }
-        sync.setStatus(AiSyncStatus.RUNNING);
-        sync.setAttempts(sync.getAttempts() + 1);
-        aiSyncRepository.saveAndFlush(sync);
-        try {
+        executeSync(sync, () -> {
             if (product.getPublicationStatus() != PublicationStatus.PUBLISHED) {
                 aiPublishClient.deleteProduct(product.getId());
             } else {
@@ -360,6 +394,15 @@ public class PublishServiceImpl implements PublishService {
                         product.getBrand() == null ? null : product.getBrand().getSlug(),
                         product.getModelCode(), imageBytes, imageFileName(product.getImageUrl()));
             }
+        });
+    }
+
+    private void executeSync(ProductAiSync sync, Runnable remoteCall) {
+        sync.setStatus(AiSyncStatus.RUNNING);
+        sync.setAttempts(sync.getAttempts() + 1);
+        aiSyncRepository.saveAndFlush(sync);
+        try {
+            remoteCall.run();
             sync.setStatus(AiSyncStatus.READY);
             sync.setLastError(null);
         } catch (AppException e) {
@@ -393,17 +436,22 @@ public class PublishServiceImpl implements PublishService {
         return createDraft(mapped);
     }
 
-    private void enqueueAiSync(Long productId, Long version) {
-        ProductAiSync sync = aiSyncRepository.findById(productId).orElse(null);
-        if (sync == null) {
-            Product product = productRepository.findById(productId)
-                    .orElseThrow(() -> new AppException(ErrorCode.PRODUCT_NOT_FOUND));
-            sync = ProductAiSync.builder().productId(productId).build();
+    private record IndexSnapshot(String productName, String description, Long categoryId, Long brandId,
+            String modelCode, String material, String style, String imageUrl) {
+        static IndexSnapshot of(Product product) {
+            return new IndexSnapshot(
+                    product.getProductName(),
+                    product.getDescription(),
+                    product.getCategory() == null ? null : product.getCategory().getId(),
+                    product.getBrand() == null ? null : product.getBrand().getId(),
+                    product.getModelCode(),
+                    product.getMaterial(),
+                    product.getStyle(),
+                    product.getImageUrl());
         }
-        sync.setVersion(version);
-        sync.setStatus(AiSyncStatus.PENDING);
-        sync.setLastError(null);
-        aiSyncRepository.save(sync);
+    }
+
+    private record VariantMergeOutcome(boolean indexChanged, boolean allRemoved) {
     }
 
     private void requireOpen(ProductDraft draft) {
@@ -684,7 +732,7 @@ public class PublishServiceImpl implements PublishService {
         }
     }
 
-    private void mergeVariants(Product product, ProductDraft draft, List<ProductDraftVariant> wanted) {
+    private VariantMergeOutcome mergeVariants(Product product, ProductDraft draft, List<ProductDraftVariant> wanted) {
         List<DraftSkuSnapshot> snapshot = draft.getVariantSnapshot();
         Set<Long> keptIds = wanted.stream().map(ProductDraftVariant::getSnapshotSkuId)
                 .filter(java.util.Objects::nonNull).collect(Collectors.toSet());
@@ -694,6 +742,10 @@ public class PublishServiceImpl implements PublishService {
         // Follow checkout's lock order. No existing stock balance is modified here.
         omitted.forEach(inventoryRepository::findByVariantIdForUpdate);
         List<ProductVariant> current = productVariantRepository.findByProductIdForUpdate(product.getId());
+        int activeBefore = (int) current.stream().filter(v -> !Boolean.TRUE.equals(v.getIsDeleted())).count();
+        int hiddenCount = 0;
+        int createdCount = 0;
+        boolean indexChanged = false;
         Map<Long, ProductVariant> byId = current.stream()
                 .collect(Collectors.toMap(ProductVariant::getId, Function.identity()));
         if (!omitted.isEmpty()) {
@@ -701,7 +753,12 @@ public class PublishServiceImpl implements PublishService {
             for (Long skuId : omitted) {
                 ProductVariant variant = byId.get(skuId);
                 if (variant != null && !protectedIds.contains(skuId)) {
+                    boolean wasActive = !Boolean.TRUE.equals(variant.getIsDeleted());
                     softDeleteRecorder.mark(variant, "Ẩn khi xuất bản bản nháp #" + draft.getId());
+                    if (wasActive) {
+                        hiddenCount++;
+                        indexChanged = true;
+                    }
                 }
             }
         }
@@ -725,6 +782,8 @@ public class PublishServiceImpl implements PublishService {
             boolean isNew = target == null;
             if (isNew) {
                 target = ProductVariant.builder().product(product).build();
+                createdCount++;
+                indexChanged = true;
             }
             VariantKey combo = VariantKey.combination(row.getColor(), row.getSize());
             if ((row.getColor() != null || row.getSize() != null) && unaffectedCombos.contains(combo)
@@ -736,6 +795,10 @@ public class PublishServiceImpl implements PublishService {
                     && productVariantRepository.existsByNormalizedBarcodeIncludingDeleted(barcode)) {
                 throw new AppException(ErrorCode.DATA_CONFLICT, "Mã vạch đã tồn tại.");
             }
+            if (!isNew && (!java.util.Objects.equals(target.getColor(), row.getColor())
+                    || !java.util.Objects.equals(target.getSize(), row.getSize()))) {
+                indexChanged = true;
+            }
             target.setColor(row.getColor());
             target.setSize(row.getSize());
             if (isNew || !barcode.equals(norm(target.getBarcode()))) {
@@ -746,6 +809,8 @@ public class PublishServiceImpl implements PublishService {
                 createZeroStock(productVariantRepository.save(target).getId());
             }
         }
+        int activeAfter = Math.max(0, activeBefore - hiddenCount) + createdCount;
+        return new VariantMergeOutcome(indexChanged, activeBefore > 0 && activeAfter == 0);
     }
 
     private ProductVariant matchLegacyVariant(List<ProductVariant> variants, ProductDraftVariant row) {
@@ -919,8 +984,9 @@ public class PublishServiceImpl implements PublishService {
     }
 
     private AiSyncRes aiSyncResponse(ProductAiSync sync) {
+        String op = sync.getOperation() == null ? AiSyncOperation.UPSERT.name() : sync.getOperation().name();
         return AiSyncRes.builder().productId(sync.getProductId()).version(sync.getVersion())
-                .status(sync.getStatus().name()).attempts(sync.getAttempts())
+                .operation(op).status(sync.getStatus().name()).attempts(sync.getAttempts())
                 .updatedAt(sync.getUpdatedAt()).lastError(sync.getLastError()).build();
     }
 

@@ -84,9 +84,9 @@ class DemoSortScopeTest {
 
     private static void loginAdmin(boolean demo) {
         List<SimpleGrantedAuthority> authorities = demo
-                ? List.of(new SimpleGrantedAuthority("ROLE_ADMIN"),
+                ? List.of(new SimpleGrantedAuthority("ROLE_OWNER"),
                         new SimpleGrantedAuthority(SecurityUtils.DEMO_AUTHORITY))
-                : List.of(new SimpleGrantedAuthority("ROLE_ADMIN"));
+                : List.of(new SimpleGrantedAuthority("ROLE_OWNER"));
         SecurityContextHolder.getContext().setAuthentication(
                 UsernamePasswordAuthenticationToken.authenticated(
                         demo ? "demo_admin" : "real_admin", null, authorities));
@@ -230,7 +230,8 @@ class DemoSortScopeTest {
                 repo, mock(RoleRepository.class), mock(UserRepository.class), mock(EmployeeRepository.class),
                 mock(PasswordEncoder.class), mock(JwtProvider.class), mock(JwtConfig.class),
                 mock(AccountMapper.class), mock(EmailTokenService.class), mock(DeleteGuards.class),
-                mock(SoftDeleteRecorder.class), mock(RolePermissionResolver.class), mock(LoginAttemptGuard.class));
+                mock(SoftDeleteRecorder.class), mock(RolePermissionResolver.class), mock(LoginAttemptGuard.class),
+                mock(com.springboot.fasearch.modules.auth.repository.StaffRoleRepository.class));
 
         loginAdmin(true);
         service.getAccounts(PageRequest.of(0, 10, Sort.by(Sort.Order.asc("email"))), null, null, null, false, false);
