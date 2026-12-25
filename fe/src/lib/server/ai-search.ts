@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { toPhotoKind } from "@/lib/ai-full";
 import { normalizeSale } from "@/lib/customer-catalog";
 import { authCookie, readJsonObject } from "@/lib/server/customer-auth";
 
@@ -6,8 +7,8 @@ const BE = process.env.FASEARCH_BACKEND_URL?.replace(/\/+$/, "") || "http://127.
 const MAX_FILE = 5 * 1024 * 1024;
 const MAX_QUERY = 200;
 
-type UpstreamItem = { id?: unknown; score?: unknown; productId?: unknown; productName?: unknown; brandName?: unknown; price?: unknown; imageUrl?: unknown; colors?: unknown; inStock?: unknown; salePrice?: unknown; salePercent?: unknown; saleEndsAt?: unknown };
-type Upstream = { success?: boolean; message?: string; result?: { total?: unknown; items?: unknown } };
+type UpstreamItem = { id?: unknown; score?: unknown; productId?: unknown; productName?: unknown; brandName?: unknown; price?: unknown; imageUrl?: unknown; colors?: unknown; inStock?: unknown; salePrice?: unknown; salePercent?: unknown; saleEndsAt?: unknown; match?: unknown };
+type Upstream = { success?: boolean; message?: string; result?: { total?: unknown; items?: unknown; photoKind?: unknown } };
 
 function jsonError(message: string, status: number, code = "AI_SEARCH_ERROR") {
   return Response.json({ success: false, code, message, result: null }, { status, headers: { "cache-control": "no-store" } });
@@ -33,6 +34,7 @@ function normalize(payload: Upstream) {
     const sale = normalizeSale(item, price);
     return {
       sourceId, score, productId, name, price,
+      ...(item.match === "EXACT" || item.match === "NEAR" ? { match: item.match } : {}),
       ...(item.inStock === false ? { inStock: false } : {}),
       ...(sale?.endsAt ? { salePrice: sale.salePrice, salePercent: sale.percent, saleEndsAt: sale.endsAt } : {}),
       brandName: typeof item.brandName === "string" && item.brandName ? item.brandName : null,
@@ -40,7 +42,8 @@ function normalize(payload: Upstream) {
       colors: Array.isArray(item.colors) ? item.colors.filter((c): c is string => typeof c === "string" && c.length > 0) : [],
     };
   });
-  return { total: results.length, results };
+  const photoKind = toPhotoKind(payload.result?.photoKind);
+  return { total: results.length, results, ...(photoKind ? { photoKind } : {}) };
 }
 
 const IP_LITERAL = /^[0-9a-fA-F:.]{2,45}$/;
@@ -101,6 +104,9 @@ export async function aiSearch(request: NextRequest, mode: string): Promise<Resp
     const query = typeof form.get("query") === "string" ? String(form.get("query")).trim() : "";
     if (!query || [...query].length > MAX_QUERY) return jsonError("Nhập mô tả bổ sung 1–200 ký tự.", 400, "INVALID_QUERY");
     const weight = Number(form.get("text_weight") ?? 0.5);
+    const kind = form.get("photo_kind");
+    if (kind !== null && kind !== "" && !toPhotoKind(kind)) return jsonError("Loại món trong ảnh chưa hợp lệ.", 400, "INVALID_PHOTO_KIND");
+    if (kind) out.append("photo_kind", String(kind));
     out.append("query", query); out.append("text_weight", String(Number.isFinite(weight) && weight >= 0 && weight <= 1 ? weight : 0.5));
     return forward("/api/v1/search/multimodal", out, identity);
   }

@@ -92,7 +92,8 @@ public class FashionAiClient {
         }
     }
 
-    public AiApiResponse<AiSearchData> searchMultimodal(MultipartFile file, String query, int limit, float textWeight) {
+    public AiApiResponse<AiSearchData> searchMultimodal(MultipartFile file, String query, int limit, float textWeight,
+            String photoKind) {
         try {
             MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
             ByteArrayResource fileResource = new ByteArrayResource(file.getBytes()) {
@@ -105,6 +106,9 @@ public class FashionAiClient {
             body.add("query", query);
             body.add("limit", limit);
             body.add("text_weight", textWeight);
+            if (photoKind != null) {
+                body.add("photo_kind", photoKind);
+            }
 
             return restClient.post()
                     .uri("/api/search/multimodal")

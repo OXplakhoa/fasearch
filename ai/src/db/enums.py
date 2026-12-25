@@ -15,3 +15,9 @@ class CatalogCategory(StrEnum):
     TOPWEAR = "TOPWEAR"
     BOTTOMWEAR = "BOTTOMWEAR"
     FOOTWEAR = "FOOTWEAR"
+
+
+class MatchGroup(StrEnum):
+    """Nhóm kết quả của tìm kiếm ảnh kèm câu nói (Remix)."""
+    EXACT = "EXACT"
+    NEAR = "NEAR"

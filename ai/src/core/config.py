@@ -72,10 +72,17 @@ class AppConfig(ConfigSection):
     vector_size: int = 512
 
 
+class RemixConfig(ConfigSection):
+    # Rỗng = tắt, /search/multimodal chạy hoàn toàn bằng CLIP
+    url: str = Field(default_factory=lambda: os.getenv("REMIX_URL", "").strip().rstrip("/"))
+    timeout_seconds: float = Field(default_factory=lambda: float(os.getenv("REMIX_TIMEOUT_SECONDS", 18)))
+
+
 class AppSettings(ConfigSection):
     qdrant: QdrantConfig = Field(default_factory=QdrantConfig)
     model: ModelConfig = Field(default_factory=ModelConfig)
     app: AppConfig = Field(default_factory=AppConfig)
+    remix: RemixConfig = Field(default_factory=RemixConfig)
 
 
 def load_settings() -> AppSettings:

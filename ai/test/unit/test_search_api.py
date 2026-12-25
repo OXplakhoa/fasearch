@@ -43,7 +43,8 @@ def test_text_results_include_product_id_and_metadata(client, seeded):
     # Point dataset (UUID) không có product_id -> null, metadata rỗng (không lỗi)
     uuid_item = items["b7363b77-af4c-5e58-8d43-1d5a9f9e8a51"]
     assert uuid_item["product_id"] is None and uuid_item["metadata"] in ({}, None)
-    assert set(uuid_item) == {"id", "score", "image_path", "file_name", "catalog", "product_id", "metadata"}
+    assert set(uuid_item) == {"id", "score", "image_path", "file_name", "catalog", "product_id", "metadata", "match"}
+    assert uuid_item["match"] is None
 
 
 def test_image_and_multimodal_include_product_id(client, seeded):

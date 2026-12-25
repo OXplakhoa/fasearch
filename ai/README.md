@@ -237,6 +237,8 @@ streamlit run admin_app/app.py
   - `query`: Chuỗi mô tả bổ trợ hoặc điều chỉnh phong cách (vd: *"nhưng màu xanh"*, *"dáng oversize"*).
   - `limit`: Số lượng kết quả tối đa (mặc định: 5).
   - `text_weight`: Trọng số ưu tiên văn bản từ `0.0` đến `1.0` (mặc định: `0.5` cân bằng 50% ảnh + 50% chữ).
+  - `photo_kind`: Món trong ảnh do khách chọn (tùy chọn): `t-shirt`, `shirt`, `polo`, `sweater`, `hoodie`, `jacket`, `blazer`, `pants`, `jeans`, `shorts`, `skirt`, `dress`, `shoes`, `bag`, `hat`, `other`.
+- **Remix:** Đặt `REMIX_URL` để endpoint này gọi dịch vụ [Remix](remix/README.md) (`POST /remix`), kết quả có thêm `match` (`EXACT`/`NEAR`), `photo_kind`, `photo_kinds`. Bỏ trống `REMIX_URL`, Remix lỗi hoặc quá `REMIX_TIMEOUT_SECONDS` (mặc định 18 giây) thì dùng CLIP với `text_weight`.
 - **Response:** Chuẩn hóa theo phong bì `ApiResponse[SearchData]`.
 
 ### 6.4. Static Mounts

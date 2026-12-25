@@ -84,6 +84,7 @@ public class SearchController {
             @RequestParam(value = "textQuery", required = false) String textQuery,
             @RequestParam(value = "limit", defaultValue = "12") Integer limit,
             @RequestParam(value = "text_weight", defaultValue = "0.5") Float textWeight,
+            @RequestParam(value = "photo_kind", required = false) String photoKind,
             Authentication auth,
             HttpServletRequest http
     ) {
@@ -96,7 +97,7 @@ public class SearchController {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Vui lòng nhập câu mô tả bổ sung");
         }
         guestSearchLimiter.checkAndRecord(auth, http);
-        AiSearchRes result = searchService.searchMultimodal(uploadFile, searchQuery, limit, textWeight);
+        AiSearchRes result = searchService.searchMultimodal(uploadFile, searchQuery, limit, textWeight, photoKind);
         return ApiResponse.success(200, "Tìm kiếm đa phương thức kết hợp thành công", result);
     }
 }

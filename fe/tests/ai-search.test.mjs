@@ -1,9 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { parseAiResults, toCatalogImageUrl, validateLimit, validateQuery } from "../src/lib/ai-search.ts";
+import { groupByMatch, parseAiResults, toCatalogImageUrl, validateLimit, validateQuery } from "../src/lib/ai-search.ts";
 import { colorSwatch } from "../src/lib/color-swatch.ts";
-import { checkImageDimensions, composedFallbackMode, validateComposed, validateImageFile } from "../src/lib/ai-full.ts";
+import { checkImageDimensions, composedFallbackMode, PHOTO_KINDS, PHOTO_KIND_LABELS, toPhotoKind, validateComposed, validateImageFile } from "../src/lib/ai-full.ts";
 import {
   AI_HANDOFF_KEY,
   AI_HANDOFF_TTL_MS,
@@ -192,4 +192,32 @@ it("historyRerunHref re-runs only TEXT entries with a valid query", () => {
   assert.equal(historyRerunHref({ mode: "TEXT", query: "a".repeat(201) }), null);
   assert.equal(historyRerunHref({ mode: "TEXT", query: "áo & quần #1 100% + sale" }).includes("&"), false);
   assert.equal(new URL(historyRerunHref({ mode: "TEXT", query: "áo & quần #1 100% + sale" }), "http://x").searchParams.get("q"), "áo & quần #1 100% + sale");
+});
+
+describe("photo + words result groups", () => {
+  it("keeps EXACT and NEAR apart and leaves ungrouped answers as one list", () => {
+    const hits = parseAiResults(envelope([
+      hit({ sourceId: "a", match: "EXACT" }), hit({ sourceId: "b", match: "NEAR" }), hit({ sourceId: "c", match: "EXACT" }),
+    ]));
+    const groups = groupByMatch(hits);
+    assert.deepEqual(groups.exact.map((h) => h.sourceId), ["a", "c"]);
+    assert.deepEqual(groups.near.map((h) => h.sourceId), ["b"]);
+    assert.equal(groupByMatch(parseAiResults(envelope([hit()]))), null);
+    assert.equal("match" in parseAiResults(envelope([hit({ match: "BEST" })]))[0], false);
+  });
+
+  it("accepts only the photo kinds the backend knows, each with a label", () => {
+    assert.equal(PHOTO_KINDS.length, 16);
+    for (const kind of PHOTO_KINDS) assert.equal(toPhotoKind(kind), kind);
+    for (const bad of ["", "Shirt", "toString", null, 3]) assert.equal(toPhotoKind(bad), null);
+    assert.equal(PHOTO_KIND_LABELS.skirt, "Chân váy");
+  });
+});
+
+it("hitToCard shows each colour dot once and still counts colours it cannot draw", () => {
+  const card = (colors) => hitToCard({ sourceId: "p", score: 1, productId: 7, name: "Balo", brandName: null, price: 1, imageUrl: null, colors });
+  const same = card(["Đen", "Black", "Trắng"]);
+  assert.equal(same.colors.length, 2);
+  assert.equal(same.moreColors, undefined);
+  assert.equal(card(["Đen", "Họa tiết lạ"]).moreColors, 1);
 });
