@@ -8,7 +8,15 @@ import re
 import unicodedata
 from pathlib import Path
 
-from remix.vocabulary import COLOR_WORDS, COLOR_WORDS_JA, KIND_WORDS, SHADES
+from remix.vocabulary import (
+    COLOR_WORDS,
+    COLOR_WORDS_JA,
+    KIND_WORDS,
+    SHADES,
+    UNDERSTOOD_EN,
+    UNDERSTOOD_JA,
+    UNDERSTOOD_VI,
+)
 
 Wish = dict[str, str]
 
@@ -28,6 +36,21 @@ SLEEVE_WORDS = re.compile(r"tay (áo )?(dài|ngắn)|(dài|ngắn) tay|(long|sho
 LONG_DRESS = re.compile(r"\bdài\b|\blong\b|\bmaxi\b")
 SHORT_DRESS = re.compile(r"\bngắn\b|\bshort\b|\bmini\b")
 LONG_TROUSERS = re.compile(r"dài|\blong|trouser|ロング|長|スラックス", re.I)
+
+JAPANESE = re.compile("[\u3040-\u30ff\u4e00-\u9fff]")
+
+
+def _any_word(words: list[str]) -> str:
+    return "|".join(re.escape(word.lower()) for word in sorted(words, key=len, reverse=True))
+
+
+_NAMES = [word for group in (KIND_WORDS, COLOR_WORDS, COLOR_WORDS_JA) for words in group.values() for word in words.split("|")]
+_NAMES_JA = re.compile(_any_word([word for word in _NAMES if JAPANESE.search(word)]))
+_UNDERSTOOD_JA = re.compile(UNDERSTOOD_JA)
+_UNDERSTOOD = [
+    re.compile(rf"(?<!\w)({words})(?!\w)")
+    for words in (_any_word([word for word in _NAMES if not JAPANESE.search(word)]), UNDERSTOOD_VI, UNDERSTOOD_EN)
+]
 
 
 class LanguageModel:
@@ -82,6 +105,16 @@ def _named_colors(sentence: str) -> list[str]:
 def _names_kind(sentence: str, kind: str) -> bool:
     plain = _strip_accents(sentence)
     return any(_strip_accents(word) in plain for word in KIND_WORDS[kind].split("|"))
+
+
+def has_other_words(sentence: str) -> bool:
+    """Câu còn chữ nào ngoài màu, tay áo, độ dài, loại món... không, ví dụ "có hình con mèo"."""
+    rest = _NAMES_JA.sub(" ", sentence.lower())
+    if JAPANESE.search(rest):
+        rest = _UNDERSTOOD_JA.sub(" ", rest)
+    for words in _UNDERSTOOD:
+        rest = words.sub(" ", rest)
+    return bool(re.search(r"\w", rest))
 
 
 def refine(guess: Wish, sentence: str, photo_kind: str) -> Wish:

@@ -69,6 +69,29 @@ COLOR_FAMILIES = {
     "orange": {"orange"},
     "brown": {"brown"},
 }
+# Màu sáng tới đâu: 0 là đen, 1 là trắng.
+LIGHTNESS = {
+    "black": 0.0,
+    "navy": 0.15,
+    "charcoal": 0.2,
+    "burgundy": 0.3,
+    "brown": 0.35,
+    "olive": 0.4,
+    "blue": 0.4,
+    "purple": 0.4,
+    "red": 0.45,
+    "green": 0.45,
+    "grey": 0.5,
+    "orange": 0.6,
+    "silver": 0.7,
+    "pink": 0.75,
+    "beige": 0.8,
+    "yellow": 0.8,
+    "light blue": 0.8,
+    "light green": 0.8,
+    "cream": 0.95,
+    "white": 1.0,
+}
 SHADE_TAGS = ("navy", "olive", "light blue", "burgundy")  # sắc độ có nhãn riêng trong shop
 EVERYDAY_FABRICS = {
     "cotton jersey",
@@ -134,6 +157,17 @@ class Photo:
     colors: dict[str, float]  # màu -> xác suất
 
 
+def lightness(colors: Mapping[str, float], color_tag: str | None) -> float:
+    """Trung bình giữa các màu nhìn thấy và nhãn màu; không biết gì thì 0.5."""
+    found = []
+    seen = sum(colors.get(color, 0.0) for color in COLOR_FAMILIES)
+    if seen > 0.05:
+        found.append(sum(colors.get(color, 0.0) * LIGHTNESS[color] for color in COLOR_FAMILIES) / seen)
+    if color_tag in LIGHTNESS:
+        found.append(LIGHTNESS[color_tag])
+    return sum(found) / len(found) if found else 0.5
+
+
 def _unit(vectors: np.ndarray) -> np.ndarray:
     vectors = np.asarray(vectors, "float32")
     return vectors / np.maximum(np.linalg.norm(vectors, axis=-1, keepdims=True), 1e-6)
@@ -159,6 +193,8 @@ class Shop:
         self.several_colors = np.array([bool(t.get("several_colours_shown")) for t in item_tags], "float32")
         colors = [attributes.get(item, {}).get("color") or {} for item in self.ids]
         self.colors = {c: np.array([found.get(c, 0.0) for found in colors], "float32") for c in COLOR_FAMILIES}
+        pairs = zip(colors, self.tags["color"])
+        self.lightness = np.array([lightness(found, tag) for found, tag in pairs], "float32")
         self.full, self.cut, self.base = _unit(full), _unit(cut), _unit(base)
 
 
@@ -289,7 +325,7 @@ def build_table(shop: Shop, photo: Photo, wish: Wish) -> tuple[np.ndarray, np.nd
     table.add("color_p", shop.colors[color][rows] if family else np.nan)
     own_colors = np.array([photo.colors.get(c, 0.0) for c in COLOR_FAMILIES])
     item_colors = np.stack([shop.colors[c][rows] for c in COLOR_FAMILIES], 1)
-    table.add("color_overlap", np.nan if family else (item_colors * own_colors).sum(1))
+    table.add("color_overlap", np.nan if family or color in ("light", "dark") else (item_colors * own_colors).sum(1))
     table.add("multi_shown", shop.several_colors[rows])
     table.add("multi_tag", tags["color"] == "multicolour")
     unwanted = wish.get("not_color")

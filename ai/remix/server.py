@@ -1,6 +1,6 @@
 """Dịch vụ Remix, chỉ AI service trên cùng máy gọi tới (biến REMIX_URL).
 
-POST /remix?q=<câu nói>&kind=<loại món, tùy chọn>, thân là ảnh
+POST /remix?q=<câu nói>&en=<câu nói bằng tiếng Anh, tùy chọn>&kind=<loại món, tùy chọn>, thân là ảnh
   -> {"kind", "kinds", "exact": [mã sản phẩm], "near": [mã sản phẩm]}
 GET /health
 """
@@ -23,8 +23,9 @@ import torch
 from PIL import Image, UnidentifiedImageError
 
 from remix.photo import PhotoReader, PhotoTooLarge, Reading
-from remix.question import LanguageModel, refine
+from remix.question import LanguageModel, has_other_words, refine
 from remix.ranker import Ranker, Trees, load_shop
+from remix.sentence import SentenceReader
 from remix.vocabulary import KIND_WORDS
 
 logger = logging.getLogger("remix")
@@ -51,6 +52,7 @@ class Remix:
         self.language = LanguageModel(data_dir / "language.pt")
         self.ranker = Ranker(Trees(HERE / "ranker.npz"), load_shop(data_dir / "shop-items.npz"))
         self.reader = PhotoReader(data_dir)
+        self.sentence_reader = SentenceReader()
         self.readings: OrderedDict[tuple[str, str | None], Reading] = OrderedDict()
         self.lock = threading.Lock()  # mỗi lần một ảnh, để không vượt bộ nhớ
         release_memory()
@@ -65,13 +67,14 @@ class Remix:
         self.readings.move_to_end(key)
         return self.readings[key]
 
-    def search(self, data: bytes, question: str, kind: str | None) -> dict[str, Any]:
+    def search(self, data: bytes, question: str, kind: str | None, english: str | None = None) -> dict[str, Any]:
         if not self.lock.acquire(timeout=MAX_WAIT_SECONDS):
             raise Busy
         try:
             reading = self._read(data, kind)
             wish = refine(self.language(question), question, reading.photo.kind)
-            exact, near = self.ranker.search(reading.photo, wish)
+            sentence = self.sentence_reader(english or question) if has_other_words(question) else None
+            exact, near = self.ranker.search(reading.photo, wish, sentence)
         finally:
             self.lock.release()
         return {"kind": reading.photo.kind, "kinds": reading.kinds, "exact": exact, "near": near}
@@ -105,6 +108,7 @@ def make_handler(remix: Remix) -> type[BaseHTTPRequestHandler]:
             params = {name: values[0].strip() for name, values in parse_qs(url.query).items()}
             question = params.get("q", "")[:MAX_QUESTION]
             kind = params.get("kind") or None
+            english = params.get("en", "")[:MAX_QUESTION] or None
             length = self.headers.get("Content-Length", "")
             size = int(length) if length.isdecimal() else 0
             if not question or not 0 < size <= MAX_PHOTO_BYTES or (kind and kind not in KINDS):
@@ -112,7 +116,7 @@ def make_handler(remix: Remix) -> type[BaseHTTPRequestHandler]:
             data = self.rfile.read(size)
             started = time.monotonic()
             try:
-                answer = remix.search(data, question, kind)
+                answer = remix.search(data, question, kind, english)
             except Busy:
                 return self._reply({"error": "busy"}, 503)
             except (UnidentifiedImageError, Image.DecompressionBombError, PhotoTooLarge, OSError, SyntaxError):

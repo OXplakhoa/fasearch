@@ -55,3 +55,20 @@ SHADES = {
     "light blue": r"light blue|sky blue|baby blue|xanh nhạt|xanh da trời|xanh biển nhạt|水色|ライトブルー|スカイブルー",
     "mint": r"\bmint\b|xanh bạc hà|ミント",
 }
+
+# Chữ mà question.py đã hiểu, hoặc không mang ý nghĩa gì về món đồ. Còn chữ nào ngoài đây
+# ("hình con mèo", "ruffles") thì ranker.py so thêm cả câu với ảnh của từng món.
+UNDERSTOOD_VI = (
+    "không hình in|không họa tiết|không hoạ tiết|trơn|tay dài|tay ngắn|dài tay|ngắn tay|sát nách|tay|dài|ngắn"
+    "|màu sắc|màu|xanh|da trời|nhạt|đậm|sẫm|tối|sáng|hơn|chút|một|tí|vẫn|giữ|nhưng|mà|và|cái|chiếc|này|đó|kiểu|loại"
+    "|giống|như|thế|vậy|cho|mình|tôi|em|muốn|tìm|đổi|sang|thành|có|là|bản|nha|nhé|ạ|với|áo|nón|mũ|món|đồ|thôi"
+)
+UNDERSTOOD_EN = (
+    "no print|without print|plain|solid|long|short|sleeves?|sleeved|sleeveless|longer|shorter|light|lighter|dark|darker"
+    "|pale|bright|brighter|colou?rs?|in|this|that|these|it|the|a|an|but|and|with|of|is|are|be|has|have|to|more|less|bit"
+    "|little|same|like|one|please|want|i|make|just|version|style|still|keep|hat|top|item|piece|thing"
+)
+UNDERSTOOD_JA = (
+    "無地|柄なし|長袖|半袖|ノースリーブ|長い|短い|長め|短め|もっと|少し|明るい|暗い|薄い|濃い|色|この|これ|みたいな|同じ"
+    "|にして|して|ください|欲しい|で|の|を|が|に|は|と|も|い"
+)

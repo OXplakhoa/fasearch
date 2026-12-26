@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from remix.features import Photo, Shop, build_table
-from remix.question import refine
+from remix.question import has_other_words, refine
 from remix.ranker import NEAR_MINIMUM, Ranker, Trees
 
 RANKER_FILE = Path(__file__).resolve().parents[2] / "remix" / "ranker.npz"
@@ -42,6 +42,24 @@ def test_refine_does_not_change_the_guess():
     guess = {"kind": "jacket"}
     refine(guess, "màu đỏ", "hoodie")
     assert guess == {"kind": "jacket"}
+
+
+@pytest.mark.parametrize(
+    "sentence, expected",
+    [
+        ("áo này màu đen", False),
+        ("tối hơn một chút", False),
+        ("nón này màu be", False),
+        ("the same item with long sleeves", False),
+        ("this hat in blue", False),
+        ("もっと明るい色", False),
+        ("có hình con mèo", True),
+        ("with ruffles", True),
+        ("リボン付き", True),
+    ],
+)
+def test_words_outside_the_lists_are_noticed(sentence, expected):
+    assert has_other_words(sentence) is expected
 
 
 def _vectors(rng, count):
@@ -95,6 +113,26 @@ def test_unmentioned_color_stays_like_the_photo(ranker, photo):
     assert all(item.startswith("red") for item in order[:6])
 
 
+@pytest.mark.parametrize("name", ["color", "shade"])
+def test_darker_and_lighter_pull_items_apart(ranker, photo, name):
+    darker, lighter = (dict(ranker.rank(photo, {name: way})) for way in ("dark", "light"))
+    assert darker["black1"] > lighter["black1"]
+    assert darker["red1"] == pytest.approx(lighter["red1"])  # đỏ như trong ảnh: không sáng hơn, không tối hơn
+
+
+def test_sentence_lifts_the_item_it_describes(ranker, shop, photo):
+    before = [item for item, _ in ranker.rank(photo, {})]
+    described = before[-1]
+    sentence = shop.base[shop.ids.index(described), 0] - shop.base[shop.ids.index(before[0]), 0]
+    after = [item for item, _ in ranker.rank(photo, {}, sentence / np.linalg.norm(sentence))]
+    assert after.index(described) < before.index(described)
+
+
+def test_nothing_is_called_exact_when_some_words_are_not_understood(ranker, shop, photo):
+    exact, near = ranker.search(photo, {"color": "black"}, shop.base[0, 0])
+    assert exact == [] and len(near) >= NEAR_MINIMUM
+
+
 def test_groups_never_overlap_and_are_not_empty(ranker, photo):
     exact, near = ranker.search(photo, {"color": "purple"})
     assert not set(exact) & set(near)
@@ -114,10 +152,10 @@ def service():
         error: Exception | None = None
         calls: list = []
 
-        def search(self, data, question, kind):
+        def search(self, data, question, kind, english):
             if self.error:
                 raise self.error
-            self.calls.append((data, question, kind))
+            self.calls.append((data, question, kind, english))
             return {"kind": "hat", "kinds": ["hat"], "exact": ["1"], "near": []}
 
     remix = FakeRemix()
@@ -140,9 +178,9 @@ def service():
 
 
 def test_service_passes_photo_question_and_kind(service):
-    status, body = service(b"photo", q="màu đen", kind="hat")
+    status, body = service(b"photo", q="màu đen", en="black", kind="hat")
     assert status == 200 and body["exact"] == ["1"]
-    assert service.remix.calls == [(b"photo", "màu đen", "hat")]
+    assert service.remix.calls == [(b"photo", "màu đen", "hat", "black")]
 
 
 @pytest.mark.parametrize("body, params", [(b"", {"q": "đen"}), (b"x", {}), (b"x", {"q": "đen", "kind": "car"})])

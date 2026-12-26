@@ -45,7 +45,7 @@ class Reading:
     kinds: list[str]  # các loại món có thể, chắc nhất đứng đầu
 
 
-def _halve(model: torch.nn.Module) -> torch.nn.Module:
+def halve(model: torch.nn.Module) -> torch.nn.Module:
     """Giữ trọng số ở nửa độ chính xác, tính ở độ chính xác đầy đủ: bớt nửa bộ nhớ, kết quả gần như không đổi."""
 
     def full_precision(layer: torch.nn.Linear):
@@ -64,7 +64,7 @@ def _load_encoder(weights: dict[str, torch.Tensor]) -> torch.nn.Module:
     with torch.device("meta"):
         encoder = timm.create_model("vit_base_patch16_siglip_224", num_classes=0)
     encoder.load_state_dict({name: value.float() for name, value in weights.items()}, assign=True)
-    return _halve(encoder.eval())
+    return halve(encoder.eval())
 
 
 def _to_square(image: Image.Image) -> np.ndarray:

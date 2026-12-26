@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 from src.core.config import settings
 from src.core.exceptions import InvalidInputError
 from src.db.enums import MatchGroup
+from src.services.query_translation import translate_for_search
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,9 @@ def search_remix(photo: bytes, query: str, limit: int, kind: Optional[str] = Non
     if not settings.remix.url:
         return None
     params = {"q": query}
+    english = translate_for_search(query)
+    if english and english != query:
+        params["en"] = english
     if kind:
         params["kind"] = kind
     request = urllib.request.Request(

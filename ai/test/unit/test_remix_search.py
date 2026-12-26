@@ -32,6 +32,7 @@ def remix(monkeypatch):
 
     server = HTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr("src.services.remix_client.translate_for_search", lambda query: "black shirt")
     monkeypatch.setattr(settings.remix, "url", f"http://127.0.0.1:{server.server_port}")
     yield state
     server.shutdown()
@@ -53,7 +54,7 @@ def test_remix_results_keep_order_groups_and_photo_kind(client, seeded, remix):
     assert scores == sorted(scores, reverse=True) and len(set(scores)) == 3
     assert data["photo_kind"] == "shirt" and data["photo_kinds"] == ["shirt", "jacket"]
     params, photo = remix["calls"][0]
-    assert params == {"q": ["áo này màu đen"]} and photo == make_image_bytes()
+    assert params == {"q": ["áo này màu đen"], "en": ["black shirt"]} and photo == make_image_bytes()
 
 
 def test_customer_kind_is_forwarded_and_limit_applies(client, seeded, remix):

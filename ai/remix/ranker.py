@@ -5,10 +5,12 @@ from pathlib import Path
 
 import numpy as np
 
-from remix.features import Photo, Shop, build_table
+from remix.features import Photo, Shop, build_table, lightness
 from remix.question import Wish
 
 LIKENESS_WEIGHT = 0.15  # cộng thêm độ giống ảnh vào điểm đã học
+LIGHTER_DARKER_WEIGHT = 0.2  # cộng cho món sáng/tối hơn ảnh khi khách xin đổi sắc độ
+SENTENCE_WEIGHT = 0.2  # cộng độ khớp giữa cả câu và ảnh của món, khi câu có chữ ngoài danh sách
 EXACT_SCORE = 0.70  # từ đây trở lên là "đúng ý"
 NEAR_SCORE = 0.50  # dưới mức này gần như không có món nào đúng
 NEAR_MINIMUM = 5  # luôn giữ ít nhất chừng này món để kết quả không trống
@@ -56,23 +58,37 @@ class Ranker:
         self.trees = trees
         self.shop = shop
 
-    def rank(self, photo: Photo, wish: Wish) -> list[tuple[str, float]]:
-        """(mã sản phẩm, điểm), tốt nhất đứng đầu."""
+    def _score(self, photo: Photo, wish: Wish) -> tuple[np.ndarray, np.ndarray]:
+        """(vị trí các món có thể trả lời, điểm theo những gì đã hiểu từ ảnh và câu)."""
         rows, table, names = build_table(self.shop, photo, wish)
         if not len(rows):
-            return []
+            return rows, np.empty(0)
         likeness = np.clip(np.nan_to_num(table[:, names.index("sim_z")]), -3, 3)
         scores = self.trees.predict(table.astype("float64")) + LIKENESS_WEIGHT * likeness
+        asked = (wish.get("color"), wish.get("shade"))
+        direction = 1 if "light" in asked else -1 if "dark" in asked else 0
+        if direction:
+            own = lightness(photo.colors, (photo.tags.get("color") or (None,))[0])
+            scores += LIGHTER_DARKER_WEIGHT * direction * np.clip(2 * (self.shop.lightness[rows] - own), -1, 1)
+        return rows, scores
+
+    def rank(self, photo: Photo, wish: Wish, sentence: np.ndarray | None = None) -> list[tuple[str, float]]:
+        """(mã sản phẩm, điểm), tốt nhất đứng đầu. `sentence`: vector của cả câu, cùng không gian với `shop.base`."""
+        rows, scores = self._score(photo, wish)
+        if sentence is not None and len(rows):
+            match = self.shop.base[rows, 0] @ sentence
+            scores += SENTENCE_WEIGHT * np.clip((match - match.mean()) / (match.std() + 1e-6), -4, 4)
         order = np.argsort(-scores, kind="stable")
         return [(self.shop.ids[rows[n]], float(scores[n])) for n in order]
 
-    def search(self, photo: Photo, wish: Wish) -> tuple[list[str], list[str]]:
+    def search(self, photo: Photo, wish: Wish, sentence: np.ndarray | None = None) -> tuple[list[str], list[str]]:
         """(đúng ý, gần giống)."""
-        ranked = self.rank(photo, wish)[:MAX_RESULTS]
-        exact = [item for item, score in ranked if score >= EXACT_SCORE]
+        ranked = self.rank(photo, wish, sentence)[:MAX_RESULTS]
+        # Có chữ ngoài danh sách thì không chắc món nào đúng hẳn, nên chỉ nói là gần giống.
+        exact = [item for item, score in ranked if score >= EXACT_SCORE and sentence is None]
         near = [
             item
             for position, (item, score) in enumerate(ranked)
-            if score < EXACT_SCORE and (score >= NEAR_SCORE or position < NEAR_MINIMUM)
+            if item not in exact and (score >= NEAR_SCORE or position < NEAR_MINIMUM)
         ]
         return exact, near
