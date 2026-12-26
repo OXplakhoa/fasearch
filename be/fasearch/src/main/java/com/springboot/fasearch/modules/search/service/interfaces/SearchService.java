@@ -15,6 +15,6 @@ public interface SearchService {
 
     AiSearchRes searchByImage(MultipartFile file, Integer limit);
 
-    AiSearchRes searchMultimodal(MultipartFile file, String query, Integer limit, Float textWeight);
+    AiSearchRes searchMultimodal(MultipartFile file, String query, Integer limit, Float textWeight, String photoKind);
 }
 

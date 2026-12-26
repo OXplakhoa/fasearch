@@ -7,6 +7,32 @@ export type AiMode = "text" | "image" | "composed";
 export const AI_COMBINED_ENABLED = true;
 export const AI_MODES: AiMode[] = AI_COMBINED_ENABLED ? ["text", "image", "composed"] : ["text", "image"];
 
+/** Loại món AI nhận trong ảnh khách gửi (khớp PHOTO_KINDS của BE) và nhãn tiếng Việt; đặt theo thứ tự hiển thị. */
+export const PHOTO_KIND_LABELS = {
+  "t-shirt": "Áo thun",
+  shirt: "Áo sơ mi",
+  polo: "Áo polo",
+  sweater: "Áo len",
+  hoodie: "Hoodie",
+  jacket: "Áo khoác",
+  blazer: "Blazer",
+  pants: "Quần dài",
+  jeans: "Quần jean",
+  shorts: "Quần short",
+  skirt: "Chân váy",
+  dress: "Đầm",
+  shoes: "Giày",
+  bag: "Túi, balo",
+  hat: "Nón",
+  other: "Khác",
+} as const;
+export type PhotoKind = keyof typeof PHOTO_KIND_LABELS;
+export const PHOTO_KINDS = Object.keys(PHOTO_KIND_LABELS) as PhotoKind[];
+
+export function toPhotoKind(raw: unknown): PhotoKind | null {
+  return typeof raw === "string" && Object.hasOwn(PHOTO_KIND_LABELS, raw) ? (raw as PhotoKind) : null;
+}
+
 export type AiDatasetMeta = {
   sourceId: string;
   score: number;

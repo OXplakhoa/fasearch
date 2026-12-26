@@ -3,8 +3,10 @@ import math
 import uuid
 import shutil
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from src.schemas.common import ApiResponse
 from src.schemas.search import SearchTextRequest, SearchData
+from src.services.remix_client import search_remix, validate_photo_kind
 from src.services.search_service import SearchService
 from src.services.query_translation import translate_query
 from src.core.config import settings, BASE_DIR
@@ -113,13 +115,17 @@ async def api_search_multimodal(
     query: str = Form(...),
     limit: int = Form(5),
     text_weight: float = Form(0.5),
+    photo_kind: str = Form(""),
 ):
     """
     Endpoint tìm kiếm đa phương thức kết hợp cả Hình ảnh và Văn bản mô tả.
     - file: Ảnh thời trang mẫu làm gốc
     - query: Chuỗi mô tả bổ trợ hoặc điều chỉnh phong cách (vd: 'màu xanh', 'phong cách vintage')
     - limit: Số lượng kết quả tối đa trả về
-    - text_weight: Trọng số ưu tiên văn bản (0.0: 100% theo ảnh, 1.0: 100% theo chữ, 0.5: cân bằng)
+    - text_weight: Trọng số ưu tiên văn bản (0.0: 100% theo ảnh, 1.0: 100% theo chữ, 0.5: cân bằng), chỉ dùng cho CLIP
+    - photo_kind: Loại món trong ảnh do khách chọn (vd: 'shirt'); bỏ trống thì Remix tự đoán
+
+    Remix trả lời khi được bật (REMIX_URL); nếu không thì CLIP.
     """
     if not file.filename:
         raise HTTPException(status_code=400, detail="Không tìm thấy file đính kèm")
@@ -149,7 +155,24 @@ async def api_search_multimodal(
             detail="Tham số text_weight phải nằm trong khoảng từ 0.0 đến 1.0"
         )
 
-    # 4. Tạo tên file tạm ngẫu nhiên bằng UUID để chống Race Condition
+    # 4. Remix hiểu câu muốn đổi gì; không trả lời được thì đi tiếp với CLIP bên dưới
+    try:
+        kind = validate_photo_kind(photo_kind)
+    except InvalidInputError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    photo = await file.read()
+    await file.seek(0)
+    remix = await run_in_threadpool(search_remix, photo, query.strip(), limit, kind)
+    if remix:
+        return {
+            "success": True,
+            "status_code": 200,
+            "message": "Tìm kiếm đa phương thức kết hợp thành công",
+            "data": {"total": len(remix["results"]), **remix},
+            "errors": None,
+        }
+
+    # 5. Tạo tên file tạm ngẫu nhiên bằng UUID để chống Race Condition
     # Chỉ dùng phần mở rộng đã kiểm tra: tên file do client gửi (có thể chứa ../ hoặc ký tự lạ) không đi vào đường dẫn
     unique_filename = f"{uuid.uuid4()}{file_ext}"
     file_location = os.path.join(UPLOAD_DIR, unique_filename)
@@ -185,7 +208,7 @@ async def api_search_multimodal(
             "errors": None
         }
     finally:
-        # 5. Đảm bảo file tạm luôn được dọn dẹp an toàn
+        # 6. Đảm bảo file tạm luôn được dọn dẹp an toàn
         if os.path.exists(file_location):
             os.remove(file_location)
 

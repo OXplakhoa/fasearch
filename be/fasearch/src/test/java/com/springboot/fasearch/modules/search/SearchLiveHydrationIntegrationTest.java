@@ -1,9 +1,11 @@
 package com.springboot.fasearch.modules.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -13,11 +15,13 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.springboot.fasearch.common.enums.ProductStatus;
+import com.springboot.fasearch.exception.AppException;
 import com.springboot.fasearch.modules.inventory.entity.Inventory;
 import com.springboot.fasearch.modules.inventory.repository.InventoryRepository;
 import com.springboot.fasearch.modules.product.entity.Category;
@@ -31,6 +35,7 @@ import com.springboot.fasearch.modules.search.client.FashionAiClient;
 import com.springboot.fasearch.modules.search.dto.ai.AiApiResponse;
 import com.springboot.fasearch.modules.search.dto.ai.AiSearchData;
 import com.springboot.fasearch.modules.search.dto.ai.AiSearchResultItem;
+import com.springboot.fasearch.modules.search.dto.ai.MatchGroup;
 import com.springboot.fasearch.modules.search.dto.request.TextSearchReq;
 import com.springboot.fasearch.modules.search.dto.response.AiSearchRes;
 import com.springboot.fasearch.modules.search.service.interfaces.SearchService;
@@ -202,5 +207,52 @@ class SearchLiveHydrationIntegrationTest {
 
         verify(fashionAiClient).searchByText("ao thun trang", 24); // 3 x 12 = 36, trần AI = 24
         assertThat(res.getItems()).isEmpty();
+    }
+
+    @Test
+    void multimodalSearch_putsExactBeforeNear_andInStockFirstInsideEachGroup() {
+        String u = UUID.randomUUID().toString().substring(0, 8);
+        Category cat = categoryRepository.saveAndFlush(Category.builder().categoryName("Live Cat " + u).isDeleted(false).build());
+        Product exactSoldOut = product(cat, "Exact OOS " + u, ProductStatus.ACTIVE, PublicationStatus.PUBLISHED, false);
+        variant(exactSoldOut, "Đen", 0);
+        Product exact = product(cat, "Exact " + u, ProductStatus.ACTIVE, PublicationStatus.PUBLISHED, false);
+        variant(exact, "Đen", 2);
+        Product nearSoldOut = product(cat, "Near OOS " + u, ProductStatus.ACTIVE, PublicationStatus.PUBLISHED, false);
+        variant(nearSoldOut, "Đen", 0);
+        Product near = product(cat, "Near " + u, ProductStatus.ACTIVE, PublicationStatus.PUBLISHED, false);
+        variant(near, "Đen", 2);
+        AiSearchData data = new AiSearchData();
+        data.setResults(List.of(
+                grouped(exactSoldOut, 1.0, MatchGroup.EXACT), grouped(exact, 0.99, MatchGroup.EXACT),
+                grouped(nearSoldOut, 0.98, MatchGroup.NEAR), grouped(near, 0.97, MatchGroup.NEAR)));
+        data.setPhotoKind("shirt");
+        data.setPhotoKinds(List.of("shirt", "jacket"));
+        AiApiResponse<AiSearchData> resp = new AiApiResponse<>();
+        resp.setData(data);
+        MockMultipartFile photo = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[] {1});
+        when(fashionAiClient.searchMultimodal(photo, "màu đen", 12, 0.5f, "shirt")).thenReturn(resp);
+
+        AiSearchRes res = searchService.searchMultimodal(photo, " màu đen ", 4, null, " Shirt ");
+
+        assertThat(res.getItems()).extracting(i -> i.getProductId())
+                .containsExactly(exact.getId(), exactSoldOut.getId(), near.getId(), nearSoldOut.getId());
+        assertThat(res.getItems()).extracting(i -> i.getMatch())
+                .containsExactly(MatchGroup.EXACT, MatchGroup.EXACT, MatchGroup.NEAR, MatchGroup.NEAR);
+        assertThat(res.getPhotoKind()).isEqualTo("shirt");
+        assertThat(res.getPhotoKinds()).containsExactly("shirt", "jacket");
+    }
+
+    @Test
+    void multimodalSearch_rejectsUnknownPhotoKindBeforeCallingAi() {
+        MockMultipartFile photo = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[] {1});
+        assertThatThrownBy(() -> searchService.searchMultimodal(photo, "màu đen", 4, null, "../x"))
+                .isInstanceOf(AppException.class);
+        verifyNoInteractions(fashionAiClient);
+    }
+
+    private static AiSearchResultItem grouped(Product p, double score, MatchGroup match) {
+        AiSearchResultItem item = hit("g" + p.getId(), p.getId(), score);
+        item.setMatch(match);
+        return item;
     }
 }

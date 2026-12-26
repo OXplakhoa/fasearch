@@ -106,8 +106,10 @@ export function consumeAiHandoff(
 
 /** Convert an AI catalog hit into `ProductCard` props (up to 4 color dots). */
 export function hitToCard(hit: AiHit): CardProduct {
-  const swatches = hit.colors.map(colorSwatch).filter((c): c is string => c !== null);
-  const dots = swatches.slice(0, 4);
+  // Nhiều tên màu có thể cùng một chấm ("Đen", "Đen nhám"): mỗi chấm chỉ hiện một lần.
+  const swatches = hit.colors.map(colorSwatch);
+  const dots = [...new Set(swatches.filter((c): c is string => c !== null))].slice(0, 4);
+  const hidden = swatches.filter((c) => c === null || !dots.includes(c)).length;
   return {
     id: hit.productId,
     name: hit.name,
@@ -115,7 +117,7 @@ export function hitToCard(hit: AiHit): CardProduct {
     sale: hit.sale,
     image: hit.imageUrl ?? undefined,
     colors: dots,
-    moreColors: hit.colors.length > dots.length ? hit.colors.length - dots.length : undefined,
+    moreColors: hidden > 0 ? hidden : undefined,
     ...(hit.inStock === false ? { badges: [{ text: "Hết hàng", kind: "plain" }] } : {}),
     href: `/san-pham/${hit.productId}`,
   };

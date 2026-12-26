@@ -18,6 +18,8 @@ export type AiHit = {
   imageUrl: string | null;
   /** Tên các màu còn hàng. */
   colors: string[];
+  /** Chỉ có khi tìm bằng ảnh kèm câu nói. */
+  match?: "EXACT" | "NEAR";
   /** Present and false when all variants of the product are out of stock. */
   inStock?: boolean;
 };
@@ -53,6 +55,7 @@ type RawHit = {
   saleEndsAt?: unknown;
   imageUrl?: unknown;
   colors?: unknown;
+  match?: unknown;
 };
 
 /** Chỉ nhận ảnh sản phẩm catalog qua BFF cùng origin, tên file an toàn. */
@@ -98,8 +101,15 @@ export function parseAiResults(payload: unknown): AiHit[] {
       price: raw.price,
       ...(raw.inStock === false ? { inStock: false } : {}),
       ...(sale?.endsAt ? { sale } : {}),
+      ...(raw.match === "EXACT" || raw.match === "NEAR" ? { match: raw.match } : {}),
       imageUrl: toCatalogImageUrl(raw.imageUrl),
       colors: Array.isArray(raw.colors) ? raw.colors.filter((c): c is string => typeof c === "string" && c.length > 0) : [],
     };
   });
+}
+
+/** Chia kết quả ảnh kèm câu nói thành đúng ý và gần giống; null khi AI không chia nhóm. */
+export function groupByMatch(hits: AiHit[]): { exact: AiHit[]; near: AiHit[] } | null {
+  if (!hits.some((hit) => hit.match)) return null;
+  return { exact: hits.filter((hit) => hit.match === "EXACT"), near: hits.filter((hit) => hit.match !== "EXACT") };
 }

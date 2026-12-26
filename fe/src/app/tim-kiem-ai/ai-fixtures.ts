@@ -55,8 +55,11 @@ export const AI_EXAMPLES: AiExample[] = [
 export const AI_MODE_HINTS = {
   text: "Mô tả món đồ bằng tiếng Việt hoặc tiếng Anh — ví dụ: áo thun trắng dáng rộng.",
   image: "Tải lên hoặc dán ảnh để tìm sản phẩm tương tự.",
-  composed: "Chọn ảnh tham chiếu, rồi thêm vài từ để thu hẹp.",
+  composed: "Chọn ảnh, rồi nói muốn đổi gì.",
 } as const;
+
+/** Gợi ý nhanh cho ô "Muốn đổi gì?". */
+export const AI_CHANGE_EXAMPLES = ["màu đen", "màu trắng", "tay dài", "dài hơn", "không hình in"] as const;
 
 export type PreviewState =
   | "idle"

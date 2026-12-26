@@ -32,13 +32,15 @@ import {
   consumeAiHandoff,
   hitToCard,
 } from "@/lib/ai-handoff";
-import { validateQuery, type AiHit } from "@/lib/ai-search";
+import { groupByMatch, validateQuery, type AiHit } from "@/lib/ai-search";
 import {
   composedFallbackMode,
   validateComposed,
   validateImageFile,
-  type AiMode, AI_MODES, AI_COMBINED_ENABLED } from "@/lib/ai-full";
+  toPhotoKind,
+  type AiMode, type PhotoKind, AI_MODES, AI_COMBINED_ENABLED, PHOTO_KINDS, PHOTO_KIND_LABELS } from "@/lib/ai-full";
 import {
+  AI_CHANGE_EXAMPLES,
   AI_EXAMPLES,
   AI_MODE_HINTS,
   AI_PHOTOS,
@@ -210,6 +212,9 @@ export function AiSearchView({
   const [slowWait, setSlowWait] = useState(false);
   const [cropRect, setCropRect] = useState<CropRect | null>(null);
   const [sourcingOpen, setSourcingOpen] = useState(false);
+  // Loại món trong ảnh: AI đoán, khách sửa được. Chỉ gửi lên khi khách tự chọn.
+  const [photoKind, setPhotoKind] = useState<PhotoKind | null>(null);
+  const [kindChosen, setKindChosen] = useState(false);
 
   const generationRef = useRef(0);
   const pendingRef = useRef<{ mode: AiMode; query: string; file: File | null } | null>(null);
@@ -280,6 +285,11 @@ export function AiSearchView({
     setState((current) => (current.kind === "loading" ? current.previous ?? { kind: "idle" } : current));
   }
 
+  function forgetPhotoKind() {
+    setPhotoKind(null);
+    setKindChosen(false);
+  }
+
   function isOwner(owner: number) {
     return generationRef.current === owner && opRef.current === owner;
   }
@@ -318,6 +328,7 @@ export function AiSearchView({
     setFile(next);
     setPreviewUrl(URL.createObjectURL(next));
     setCropRect(null);
+    forgetPhotoKind();
     setFieldError(null);
   }
 
@@ -329,6 +340,7 @@ export function AiSearchView({
     setFile(null);
     setPreviewUrl(null);
     setCropRect(null);
+    forgetPhotoKind();
     setFieldError(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
     requestAnimationFrame(() => fileInputRef.current?.focus());
@@ -620,7 +632,10 @@ export function AiSearchView({
         }
         const form = new FormData();
         form.append("file", uploadFile);
-        if (searchMode === "multimodal") form.append("query", searchQuery);
+        if (searchMode === "multimodal") {
+          form.append("query", searchQuery);
+          if (kindChosen && photoKind) form.append("photo_kind", photoKind);
+        }
         form.append("limit", String(limit));
         body = form;
       }
@@ -654,6 +669,7 @@ export function AiSearchView({
         return;
       }
       setState({ kind: "done", hits: outcome.hits, label });
+      if (searchMode === "multimodal") setPhotoKind(outcome.photoKind);
       // Record successful real search to per-account history (fire-and-forget).
       // Only SUCCESS is recorded here; failures/cancellations are not faked.
       const modeMap: Record<string, "TEXT" | "IMAGE" | "MULTIMODAL"> = { text: "TEXT", image: "IMAGE", multimodal: "MULTIMODAL" };
@@ -705,20 +721,38 @@ export function AiSearchView({
       </div>
     );
 
+    const resultGrid = (hits: AiHit[], best: boolean) => (
+      <div className={`pgGrid ai-results-grid${best ? " ai-ranked" : ""}`} aria-busy={busy}>
+        {hits.map((hit, index) => (
+          <ProductCard key={hit.sourceId} product={hitToCard(hit)} priority={best && index === 0} />
+        ))}
+        {/* Góc ngắm khóa vào kết quả hạng 1 (đặt cuối để không lệch :nth-child). */}
+        {best ? <span className="ai-rank-lock" aria-hidden="true" /> : null}
+      </div>
+    );
+    const resultGroup = (title: string, hits: AiHit[], best: boolean) => (
+      <section className="result-group" aria-label={title}>
+        <h3>{title}</h3>
+        {resultGrid(hits, best)}
+      </section>
+    );
+
     if (shown && shownCount > 0) {
+      const groups = groupByMatch(shown.hits);
       return (
         <>
           {heading}
           {shown.label ? <p className="results-query">{shown.label}</p> : null}
           <div className="ai-scan-stage">
             {busy ? <AiScanOverlay /> : null}
-            <div className="pgGrid ai-results-grid ai-ranked" aria-busy={busy} key={resultSetKey(shown)}>
-              {shown.hits.map((hit, index) => (
-                <ProductCard key={hit.sourceId} product={hitToCard(hit)} priority={index === 0} />
-              ))}
-              {/* Góc ngắm khóa vào kết quả hạng 1 (đặt cuối để không lệch :nth-child). */}
-              <span className="ai-rank-lock" aria-hidden="true" />
-            </div>
+            {groups ? (
+              <div key={resultSetKey(shown)}>
+                {groups.exact.length > 0 ? resultGroup(t("Đúng ý"), groups.exact, true) : null}
+                {groups.near.length > 0 ? resultGroup(t("Gần giống"), groups.near, false) : null}
+              </div>
+            ) : (
+              <div key={resultSetKey(shown)}>{resultGrid(shown.hits, true)}</div>
+            )}
           </div>
           {shown.mock ? (
             <p className="result-provenance">{t("Kết quả mẫu dùng cho kiểm tra giao diện; không phải sản phẩm thật.")}</p>
@@ -822,6 +856,116 @@ export function AiSearchView({
     );
   }
 
+  const queryField = (
+    <div className="field query-field">
+      <label htmlFor="ai-query">{mode === "composed" ? t("Muốn đổi gì?") : t("Mô tả")}</label>
+      <textarea
+        ref={queryRef}
+        className="textarea"
+        id="ai-query"
+        name="q"
+        value={query}
+        onChange={(event) => {
+          invalidatePending();
+          setQuery(event.target.value);
+          if (fieldErrorOnQuery) setFieldError(null);
+        }}
+        maxLength={200}
+        placeholder={mode === "composed" ? t("áo này màu đen…") : t("áo khoác đen dáng rộng…")}
+        aria-invalid={fieldErrorOnQuery || undefined}
+        aria-describedby={queryDescribedBy}
+      />
+      {mode === "composed" ? (
+        <div className="change-examples">
+          {AI_CHANGE_EXAMPLES.map((example) => (
+            <button
+              key={example}
+              className="mini-button"
+              type="button"
+              onClick={() => {
+                invalidatePending();
+                setQuery(t(example));
+                if (fieldErrorOnQuery) setFieldError(null);
+              }}
+            >
+              {t(example)}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+
+  const uploadField = (
+    <div className="field upload-field">
+      <span className="ai-sr-only" id="ai-image-label">{t("Ảnh tham chiếu")}</span>
+      <input
+        ref={fileInputRef}
+        className="ai-sr-only"
+        id="ai-file"
+        name="file"
+        type="file"
+        accept="image/*"
+        onChange={(event) => onFile(event.target.files)}
+        aria-labelledby="ai-image-label"
+        aria-invalid={fieldErrorOnFile || undefined}
+        aria-describedby={fileDescribedBy}
+      />
+      {file && previewUrl ? (
+        <div className="src-crop-wrap">
+          <PhotoCropper
+            src={previewUrl}
+            alt={file.name}
+            crop={cropRect}
+            onChange={(next) => {
+              invalidatePending();
+              setCropRect(next);
+              forgetPhotoKind();
+            }}
+            disabled={busy}
+          />
+          <div className="reference-compact">
+            <span className="reference-meta">
+              <span className="file-name">{file.name}</span>
+            </span>
+            <span className="reference-actions">
+              <button className="mini-button" type="button" onClick={() => fileInputRef.current?.click()}>
+                {t("Thay ảnh")}</button>
+              <button className="mini-button" type="button" aria-label={t("Xóa ảnh tham chiếu")} onClick={removeFile}>
+                {t("Xóa")}</button>
+            </span>
+          </div>
+        </div>
+      ) : (
+        <label className="upload-select" htmlFor="ai-file">
+          <AiUploadIcon />
+          <span>{t("Chọn ảnh")}</span>
+          <span className="upload-paste-hint">{t("hoặc dán Ctrl+V")}</span>
+        </label>
+      )}
+      {mode === "composed" && file && photoKind ? (
+        <label className="photo-kind">
+          <span>{t("Món trong ảnh")}</span>
+          <select
+            value={photoKind}
+            disabled={busy}
+            onChange={(event) => {
+              const next = toPhotoKind(event.target.value);
+              if (!next) return;
+              setPhotoKind(next);
+              setKindChosen(true);
+              if (query.trim()) setAutoRun(true);
+            }}
+          >
+            {PHOTO_KINDS.filter((kind) => kind !== "other" || photoKind === "other").map((kind) => (
+              <option key={kind} value={kind}>{t(PHOTO_KIND_LABELS[kind])}</option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+    </div>
+  );
+
   return (
     <StorefrontShell active="/tim-kiem-ai" themed palette="customer" header="customer">
       <div className="aiPage">
@@ -854,76 +998,7 @@ export function AiSearchView({
               </div>
               <p className="mode-hint" id="ai-mode-hint">{t.text(AI_MODE_HINTS[mode])}</p>
 
-              {mode !== "image" ? (
-                <div className="field query-field">
-                  <label htmlFor="ai-query">{t("Mô tả")}</label>
-                  <textarea
-                    ref={queryRef}
-                    className="textarea"
-                    id="ai-query"
-                    name="q"
-                    value={query}
-                    onChange={(event) => {
-                      invalidatePending();
-                      setQuery(event.target.value);
-                      if (fieldErrorOnQuery) setFieldError(null);
-                    }}
-                    maxLength={200}
-                    placeholder={t("áo khoác đen dáng rộng…")}
-                    aria-invalid={fieldErrorOnQuery || undefined}
-                    aria-describedby={queryDescribedBy}
-                  />
-                </div>
-              ) : null}
-
-              {mode !== "text" ? (
-                <div className="field upload-field">
-                  <span className="ai-sr-only" id="ai-image-label">{t("Ảnh tham chiếu")}</span>
-                  <input
-                    ref={fileInputRef}
-                    className="ai-sr-only"
-                    id="ai-file"
-                    name="file"
-                    type="file"
-                    accept="image/*"
-                    onChange={(event) => onFile(event.target.files)}
-                    aria-labelledby="ai-image-label"
-                    aria-invalid={fieldErrorOnFile || undefined}
-                    aria-describedby={fileDescribedBy}
-                  />
-                  {file && previewUrl ? (
-                    <div className="src-crop-wrap">
-                      <PhotoCropper
-                        src={previewUrl}
-                        alt={file.name}
-                        crop={cropRect}
-                        onChange={(next) => {
-                          invalidatePending();
-                          setCropRect(next);
-                        }}
-                        disabled={busy}
-                      />
-                      <div className="reference-compact">
-                        <span className="reference-meta">
-                          <span className="file-name">{file.name}</span>
-                        </span>
-                        <span className="reference-actions">
-                          <button className="mini-button" type="button" onClick={() => fileInputRef.current?.click()}>
-                            {t("Thay ảnh")}</button>
-                          <button className="mini-button" type="button" aria-label={t("Xóa ảnh tham chiếu")} onClick={removeFile}>
-                            {t("Xóa")}</button>
-                        </span>
-                      </div>
-                    </div>
-                  ) : (
-                    <label className="upload-select" htmlFor="ai-file">
-                      <AiUploadIcon />
-                      <span>{t("Chọn ảnh")}</span>
-                      <span className="upload-paste-hint">{t("hoặc dán Ctrl+V")}</span>
-                    </label>
-                  )}
-                </div>
-              ) : null}
+              {mode === "text" ? queryField : mode === "image" ? uploadField : <>{uploadField}{queryField}</>}
 
               {fieldError ? (
                 <p className="panel-error" id="ai-field-error" role="alert">{t.text(fieldError.message)}</p>

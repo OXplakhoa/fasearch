@@ -5,7 +5,7 @@ import type { CSSProperties, Ref } from "react";
 import { useT } from "@/i18n/provider";
 import type { Translator } from "@/i18n/translate";
 import { searchAi, type AiSearchMode } from "@/lib/ai-client";
-import { checkImageDimensions } from "@/lib/ai-full";
+import { checkImageDimensions, toPhotoKind, type PhotoKind } from "@/lib/ai-full";
 import { parseAiResults, type AiHit } from "@/lib/ai-search";
 import { AI_REQUEST_TIMEOUT_MS, aiErrorMessage } from "@/lib/ai-handoff";
 import "./ai-search-shared.css";
@@ -172,7 +172,7 @@ export function fileToDataUrl(file: File): Promise<string> {
 }
 
 export type AiSearchOutcome =
-  | { kind: "done"; hits: AiHit[] }
+  | { kind: "done"; hits: AiHit[]; photoKind: PhotoKind | null }
   | { kind: "limit" }
   | { kind: "session"; message: string }
   | { kind: "forbidden"; message: string }
@@ -242,7 +242,7 @@ export async function runAiSearchRequest({
     const payload = await response.json();
     if (controller.signal.aborted) return { kind: "aborted" };
     const hits = parseAiResults(payload);
-    return { kind: "done", hits };
+    return { kind: "done", hits, photoKind: toPhotoKind(payload?.result?.photoKind) };
   } catch (error) {
     if (timedOut) {
       return { kind: "error", message: t("Tìm hơi lâu. Thử lại nhé.") };

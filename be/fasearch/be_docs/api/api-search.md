@@ -164,6 +164,13 @@ $$\mathbf{v}_{\text{query}} = \alpha \cdot \mathbf{v}_{\text{text}} + (1 - \alph
 | `textQuery` | `String` | Không | - | Văn bản thay thế khi không có `query` |
 | `limit` | `Integer` | Không | `12` | Số lượng kết quả tối đa; ngoài khoảng 1–24 dùng 12 |
 | `text_weight` | `Float` | Không | `0.5` | Trọng số chữ ($0.0 \le text\_weight \le 1.0$), ngoài khoảng dùng `0.5` (cân bằng 50% ảnh + 50% chữ) |
+| `photo_kind` | `String` | Không | - | Món trong ảnh do khách tự chọn; bỏ trống thì AI tự nhận. Nhận: `t-shirt`, `shirt`, `polo`, `sweater`, `hoodie`, `jacket`, `blazer`, `pants`, `jeans`, `shorts`, `skirt`, `dress`, `shoes`, `bag`, `hat`, `other` |
+
+### Quy tắc chia nhóm
+- Khi AI bật dịch vụ Remix (`REMIX_URL`), mỗi sản phẩm có thêm `match`: `EXACT` (đúng ý) hoặc `NEAR` (gần giống). Mọi `EXACT` đứng trước `NEAR`; trong mỗi nhóm, sản phẩm còn hàng đứng trước.
+- `photoKind` là món AI nhận trong ảnh (hoặc món khách chọn), `photoKinds` là các món có thể có trong ảnh.
+- Remix tắt, lỗi hoặc không có kết quả: AI dùng công thức trọng số ở trên; response không có `match`, `photoKind`, `photoKinds`.
+- `text_weight` chỉ có tác dụng khi dùng công thức trọng số.
 
 ### Response Thành công (HTTP 200 OK)
 ```json
@@ -183,7 +190,8 @@ $$\mathbf{v}_{\text{query}} = \alpha \cdot \mathbf{v}_{\text{text}} + (1 - \alph
         "price": 199000.00,
         "imageUrl": "/api/v1/products/images/davies-2313.jpg",
         "colors": ["Trắng", "Đen"],
-        "status": "ACTIVE"
+        "status": "ACTIVE",
+        "match": "EXACT"
       },
       {
         "id": "aa360090-9cd3-40f4-a740-8a7cab80d045",
@@ -194,16 +202,19 @@ $$\mathbf{v}_{\text{query}} = \alpha \cdot \mathbf{v}_{\text{text}} + (1 - \alph
         "price": 350000.00,
         "imageUrl": "/api/v1/products/images/routine-1204.jpg",
         "colors": ["Xanh"],
-        "status": "ACTIVE"
+        "status": "ACTIVE",
+        "match": "NEAR"
       }
-    ]
+    ],
+    "photoKind": "t-shirt",
+    "photoKinds": ["t-shirt", "pants"]
   },
   "timestamp": "2026-10-30T00:30:00"
 }
 ```
 
 ### Response Lỗi thường gặp
-- **HTTP 400:** `INVALID_REQUEST` (400, thông điệp chuẩn: "Dữ liệu yêu cầu không hợp lệ.") khi thiếu ảnh hoặc mô tả, ảnh rỗng, thiếu tên, quá 10MB hoặc không đọc được; thông điệp thực tế mô tả nguyên nhân. `INVALID_IMAGE_FILE` (400): "Định dạng file ảnh không hợp lệ. Chỉ chấp nhận các file: .png, .jpg, .jpeg, .webp".
+- **HTTP 400:** `INVALID_REQUEST` (400, thông điệp chuẩn: "Dữ liệu yêu cầu không hợp lệ.") khi thiếu ảnh hoặc mô tả, ảnh rỗng, thiếu tên, quá 10MB hoặc không đọc được, hoặc `photo_kind` không hợp lệ; thông điệp thực tế mô tả nguyên nhân. `INVALID_IMAGE_FILE` (400): "Định dạng file ảnh không hợp lệ. Chỉ chấp nhận các file: .png, .jpg, .jpeg, .webp".
 - **HTTP 413:** Vượt giới hạn multipart cấu hình (mặc định 5MB/file, 6MB/request): "Tệp vượt quá 5MB. Chọn tệp nhỏ hơn rồi thử lại."
 - **HTTP 429:** `GUEST_SEARCH_LIMIT` (code `4501`, thông điệp chuẩn: "Bạn đã hết lượt tìm AI cho khách. Đăng nhập để tìm tiếp") khi khách chưa đăng nhập vượt giới hạn tìm AI; kèm header `Retry-After` (giây). Xem mục "Giới hạn tìm AI cho khách".
 - **HTTP 503:** `AI_SERVICE_UNAVAILABLE` (503, thông điệp chuẩn: "Dịch vụ tìm kiếm AI hiện không khả dụng. Vui lòng thử lại sau"); client thay bằng chi tiết lỗi hoặc lỗi kết nối.

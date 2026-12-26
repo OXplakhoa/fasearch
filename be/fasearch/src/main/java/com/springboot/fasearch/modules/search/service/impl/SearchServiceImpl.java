@@ -23,6 +23,7 @@ import com.springboot.fasearch.modules.search.client.FashionAiClient;
 import com.springboot.fasearch.modules.search.dto.ai.AiApiResponse;
 import com.springboot.fasearch.modules.search.dto.ai.AiSearchData;
 import com.springboot.fasearch.modules.search.dto.ai.AiSearchResultItem;
+import com.springboot.fasearch.modules.search.dto.ai.MatchGroup;
 import com.springboot.fasearch.modules.search.dto.request.TextSearchReq;
 import com.springboot.fasearch.modules.search.dto.response.AiSearchRes;
 import com.springboot.fasearch.modules.search.dto.response.ProductSearchItemRes;
@@ -40,6 +41,9 @@ public class SearchServiceImpl implements SearchService {
     private static final int OVERFETCH_FACTOR = 3;
     /** Giá trị placeholder của biến thể, không phải màu thật (khớp ProductMapper). */
     private static final String SENTINEL_COLOR = "Default Title";
+    /** Các loại món AI nhận trong ảnh (khớp PHOTO_KINDS của AI service). */
+    private static final Set<String> PHOTO_KINDS = Set.of("bag", "blazer", "dress", "hat", "hoodie", "jacket", "jeans",
+            "other", "pants", "polo", "shirt", "shoes", "shorts", "skirt", "sweater", "t-shirt");
 
     private final FashionAiClient fashionAiClient;
     private final ProductRepository productRepository;
@@ -77,7 +81,7 @@ public class SearchServiceImpl implements SearchService {
 
     @Override
     @Transactional(readOnly = true)
-    public AiSearchRes searchMultimodal(MultipartFile file, String query, Integer limit, Float textWeight) {
+    public AiSearchRes searchMultimodal(MultipartFile file, String query, Integer limit, Float textWeight, String photoKind) {
         validateImageFile(file);
 
         if (query == null || query.isBlank()) {
@@ -87,8 +91,20 @@ public class SearchServiceImpl implements SearchService {
         int lim = (limit != null && limit >= 1 && limit <= 24) ? limit : 12;
         float weight = (textWeight != null && textWeight >= 0.0f && textWeight <= 1.0f) ? textWeight : 0.5f;
 
-        AiApiResponse<AiSearchData> aiResponse = fashionAiClient.searchMultimodal(file, query.trim(), aiFetchLimit(lim), weight);
+        AiApiResponse<AiSearchData> aiResponse = fashionAiClient.searchMultimodal(file, query.trim(), aiFetchLimit(lim), weight,
+                normalizePhotoKind(photoKind));
         return toLiveSearchRes(aiResponse, lim);
+    }
+
+    private static String normalizePhotoKind(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String kind = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!PHOTO_KINDS.contains(kind)) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Loại món trong ảnh không hợp lệ");
+        }
+        return kind;
     }
 
     private void validateImageFile(MultipartFile file) {
@@ -116,7 +132,7 @@ public class SearchServiceImpl implements SearchService {
      * Làm giàu kết quả vector từ danh mục đang hiển thị (một truy vấn gộp, không N+1): giữ sản phẩm
      * PUBLISHED + ACTIVE/OUT_OF_STOCK + chưa xóa mềm; gộp trùng theo productId (giữ điểm cao nhất);
      * xếp sản phẩm còn hàng lên trước sản phẩm hết hàng (giữ nguyên thứ tự điểm AI trong mỗi nhóm);
-     * cắt về {@code limit}.
+     * khi AI chia nhóm (EXACT/NEAR) thì nhóm EXACT đứng trước; cắt về {@code limit}.
      */
     private AiSearchRes toLiveSearchRes(AiApiResponse<AiSearchData> aiResponse, int limit) {
         if (aiResponse == null || aiResponse.getData() == null || aiResponse.getData().getResults() == null) {
@@ -177,6 +193,7 @@ public class SearchServiceImpl implements SearchService {
                             .colors(new ArrayList<>(colors.getOrDefault(p.getId(), Collections.emptySet())))
                             .status(p.getStatus())
                             .inStock(inStock)
+                            .match(hit.getMatch())
                             .build();
                     if (inStock) {
                         inStockItems.add(item);
@@ -188,6 +205,8 @@ public class SearchServiceImpl implements SearchService {
         List<ProductSearchItemRes> combined = new ArrayList<>(inStockItems.size() + outOfStockItems.size());
         combined.addAll(inStockItems);
         combined.addAll(outOfStockItems);
+        // Món đúng ý luôn đứng trước món gần giống; sort ổn định nên trong mỗi nhóm hàng còn vẫn trước hàng hết.
+        combined.sort(java.util.Comparator.comparing(item -> item.getMatch() == MatchGroup.NEAR));
         List<ProductSearchItemRes> items = combined.size() > limit
                 ? new ArrayList<>(combined.subList(0, limit))
                 : combined;
@@ -203,7 +222,10 @@ public class SearchServiceImpl implements SearchService {
                 item.setSaleEndsAt(sale.endsAt());
             }
         }
-        return AiSearchRes.builder().total(items.size()).items(items).build();
+        return AiSearchRes.builder().total(items.size()).items(items)
+                .photoKind(aiResponse.getData().getPhotoKind())
+                .photoKinds(aiResponse.getData().getPhotoKinds())
+                .build();
     }
 
     private static Long parseProductId(String raw) {

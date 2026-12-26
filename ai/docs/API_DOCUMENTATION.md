@@ -160,6 +160,9 @@ Kết hợp cả **Ảnh gốc** và **Câu mô tả bổ sung** để điều h
 | `query` | `String` | **Có** | - | Văn bản bổ sung hoặc yêu cầu thay đổi thuộc tính. |
 | `limit` | `Integer` | Không | `5` | Số lượng kết quả tối đa ($1 \le limit \le 24$). |
 | `text_weight` | `Float` | Không | `0.5` | Trọng số chữ ($0.0 \le text\_weight \le 1.0$). `0.5` là cân bằng 50% ảnh + 50% chữ. |
+| `photo_kind` | `String` | Không | - | Món trong ảnh do khách chọn: `t-shirt`, `shirt`, `polo`, `sweater`, `hoodie`, `jacket`, `blazer`, `pants`, `jeans`, `shorts`, `skirt`, `dress`, `shoes`, `bag`, `hat`, `other`. |
+
+Khi `REMIX_URL` được đặt và Remix trả lời, kết quả có thêm `match` (`EXACT`/`NEAR`), `photo_kind`, `photo_kinds`; ngược lại dùng CLIP và các trường này là `null`.
 
 #### Response (JSON)
 ```json

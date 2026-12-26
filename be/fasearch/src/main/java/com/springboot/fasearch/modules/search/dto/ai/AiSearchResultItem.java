@@ -32,5 +32,8 @@ public class AiSearchResultItem {
     private String productId;
 
     private Map<String, Object> metadata;
+
+    /** Chỉ có khi tìm bằng ảnh kèm câu nói. */
+    private MatchGroup match;
 }
 

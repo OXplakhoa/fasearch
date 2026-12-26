@@ -6,6 +6,7 @@ import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.springboot.fasearch.common.enums.ProductStatus;
+import com.springboot.fasearch.modules.search.dto.ai.MatchGroup;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -38,6 +39,8 @@ public class ProductSearchItemRes {
     private List<String> colors;
     private ProductStatus status;
     private Boolean inStock;
+    /** EXACT hoặc NEAR khi tìm bằng ảnh kèm câu nói; không có ở các cách tìm khác. */
+    private MatchGroup match;
     /** Present only while a live sale campaign discounts this product. */
     private BigDecimal salePrice;
     private Integer salePercent;

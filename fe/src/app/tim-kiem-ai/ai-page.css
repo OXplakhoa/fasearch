@@ -158,11 +158,55 @@ html[data-theme="dark"] .aiPage .ai-input {
 .aiPage .upload-select span {
   font-size: 14px;
 }
+.aiPage .search-form > .src-trigger-btn {
+  margin-top: 12px;
+}
+/* Ảnh + câu nói: ảnh đứng trước, ô "Muốn đổi gì?" theo sau. */
+.aiPage .mode-hint + .upload-field {
+  margin-top: 0;
+}
+.aiPage .upload-field + .query-field {
+  margin-top: 22px;
+}
+.aiPage .change-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.aiPage .change-examples .mini-button {
+  min-height: 40px;
+  padding-inline: 12px;
+  font-size: 13px;
+}
+.aiPage .photo-kind {
+  display: grid;
+  gap: 6px;
+}
+.aiPage .photo-kind select {
+  width: 100%;
+  min-height: 46px;
+  padding: 9px 12px;
+  border: 1px solid var(--panel-field-border);
+  border-radius: 7px;
+  color: var(--panel-text);
+  background-color: var(--panel-bg);
+  font: inherit;
+  font-size: 16px;
+}
+.aiPage .result-group + .result-group {
+  margin-top: 40px;
+}
+.aiPage .result-group h3 {
+  margin: 0 0 16px;
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
 .aiPage .reference-compact {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
-  grid-template-areas: "thumb meta" "thumb actions";
-  gap: 8px 11px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "meta" "actions";
+  gap: 8px;
   align-items: center;
   padding: 9px;
   border: 1px solid var(--panel-line);
@@ -845,3 +889,8 @@ html[data-motion="off"] .aiPage .search-submit:not(:disabled):active {
   justify-items: end;
 }
 .aiPage .ai-result-status > span { grid-area: 1 / 1; }
+
+/* Chữ dưới ảnh nằm trên nền xanh của khung nhập. */
+.aiPage .ai-input .src-crop-bar > span {
+  color: var(--panel-muted);
+}
